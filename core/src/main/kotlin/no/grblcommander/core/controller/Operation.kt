@@ -58,9 +58,6 @@ class Operation internal constructor(
     private var execution: Job? = null
     private var buffer: CommandBuffer? = null
     private var lastSnapshot: MachineSnapshot? = null
-    private var holdSequence = -1L
-    private var held = false
-    private var resumeAfter: Long? = null
     private var finalAckSequence = Long.MAX_VALUE
     private var interruption: String? = null
 
@@ -72,7 +69,6 @@ class Operation internal constructor(
         check(state.value.phase == Phase.READY) { "Operation already accepted" }
         commandBuffer.bindReport(::record)
         lastSnapshot = initialSnapshot
-        holdSequence = initialSnapshot.lastHoldSequence
         buffer = commandBuffer
         execution = parent.launch(start = CoroutineStart.LAZY) { executor() }
     }
@@ -84,7 +80,6 @@ class Operation internal constructor(
         commandBuffer.use {
             synchronized(gate) {
                 ensureActive()
-                if (held) commandBuffer.`suspend`()
                 commandBuffer.start(this)
             }
 
@@ -139,20 +134,6 @@ class Operation internal constructor(
 
     internal suspend fun awaitFinished() = finished.await()
 
-    internal fun pauseDispatch() = synchronized(gate) {
-        holdDispatch()
-    }
-
-    internal fun cycleStarted(hold: Long, after: Long) = synchronized(gate) {
-        if (interruption == null && holdSequence <= hold) {
-            if (holdSequence < hold) {
-                holdSequence = hold
-                holdDispatch()
-            }
-            resumeAfter = after
-        }
-    }
-
     internal fun stateHandler(snapshot: MachineSnapshot) {
         val invalidated = synchronized(gate) { !observeSnapshot(snapshot, reevaluateDuplicate = false) }
         if (invalidated) interrupt("Controller session or command correlation lost")
@@ -198,36 +179,20 @@ class Operation internal constructor(
         if (snapshot == lastSnapshot && !reevaluateDuplicate) return true
         if (snapshot != lastSnapshot) lastSnapshot = snapshot
 
-        if (snapshot.lastHoldSequence > holdSequence) {
-            holdSequence = snapshot.lastHoldSequence
-            holdDispatch()
-        }
         val mode = snapshot.status?.executionState?.substringBefore(':')
         val sequence = snapshot.reportSequence
         val fresh = snapshot.isFresh(now)
-        val after = resumeAfter
-        if (after != null && fresh && sequence > after && (mode == "Run" || mode == "Idle")) {
-            resumeAfter = null
-            held = false
-            buffer?.resume()
-        }
 
         val position = program.lineNumbers[snapshot.status?.executingLineNumber]?.takeIf {
             fresh && (mode == "Run" || mode == "Hold") && sequence > sentAfterReport[it - 1]
         }
         state.update {
             val phase = if (it.phase == Phase.WAITING_FOR_IDLE && fresh && mode == "Idle" &&
-                !held && sequence > finalAckSequence
+                sequence > finalAckSequence
             ) Phase.COMPLETED else it.phase
             it.copy(phase = phase, executing = position.takeIf { phase !in terminal })
         }
         return true
-    }
-
-    private fun holdDispatch() {
-        held = true
-        resumeAfter = null
-        buffer?.`suspend`()
     }
 
     private companion object {

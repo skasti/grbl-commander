@@ -154,6 +154,9 @@ the buffer and waits for its worker to settle.
 
 Preparation binds the buffer while the operation remains in the READY phase.
 Starting changes it to RUNNING immediately before launching the execution job.
+The operation records command results and sampled execution progress. Hold-based
+dispatch suspension and resumption belong to the [command buffer](controller.md),
+which follows machine status independently of the operation's progress logic.
 
 `Controller` and `Operation` use an injectable clock for the shared
 `MachineSnapshot.isFresh` policy.

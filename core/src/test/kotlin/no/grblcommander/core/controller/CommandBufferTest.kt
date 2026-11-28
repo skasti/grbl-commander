@@ -2,6 +2,7 @@ package no.grblcommander.core.controller
 
 import java.io.IOException
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import no.grblcommander.core.commands.Command
 import no.grblcommander.core.commands.CommandBuffer
 import no.grblcommander.core.commands.CommandResult
@@ -66,6 +67,71 @@ class CommandBufferTest {
         assertEquals("G1 X2\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         buffer.finishProduction()
+        buffer.awaitClosed()
+    }
+
+    @Test fun holdStatusSuspendsDispatchUntilRunOrIdleStatus() = exercise { transport, session ->
+        var lineNumber = 1
+        for (resumeMode in listOf("Run", "Idle")) {
+            val firstLine = lineNumber++
+            val secondLine = lineNumber++
+            val firstReply = CompletableDeferred<Unit>()
+            val buffer = CommandBuffer(session, 1)
+            buffer.bindReport { command, outcome, _ ->
+                if (command.line == firstLine && outcome is CommandResult.Reply) firstReply.complete(Unit)
+            }
+            buffer.enqueue(line(firstLine))
+            buffer.start(this)
+            assertEquals("G1 X$firstLine\n", transport.nextNonStatusWrite())
+            buffer.enqueue(line(secondLine))
+
+            val previousSequence = session.state.value.reportSequence
+            transport.emit("<Hold:0>\n")
+            val hold = session.state.first {
+                it.reportSequence > previousSequence && it.status?.executionState == "Hold:0"
+            }
+            awaitSuspended(buffer)
+            transport.emit("ok\n")
+            firstReply.await()
+            assertTrue(transport.drainWrites().isEmpty())
+
+            transport.emit("<$resumeMode>\n")
+            session.state.first {
+                it.reportSequence > hold.reportSequence && it.status?.executionState == resumeMode
+            }
+            awaitOpen(buffer)
+            assertEquals("G1 X$secondLine\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            buffer.finishProduction()
+            buffer.awaitClosed()
+        }
+    }
+
+    @Test fun machineResumeDoesNotReleaseManualSuspension() = exercise { transport, session ->
+        val buffer = CommandBuffer(session, 1)
+        buffer.bindReport { _, _, _ -> }
+        buffer.enqueue(line(1))
+        buffer.start(this)
+        assertEquals("G1 X1\n", transport.nextNonStatusWrite())
+        buffer.enqueue(line(2))
+
+        val previousSequence = session.state.value.reportSequence
+        transport.emit("<Hold:0>\n")
+        val hold = session.state.first {
+            it.reportSequence > previousSequence && it.status?.executionState == "Hold:0"
+        }
+        awaitSuspended(buffer)
+        buffer.`suspend`()
+        transport.emit("ok\n")
+        transport.emit("<Run>\n")
+        session.state.first { it.reportSequence > hold.reportSequence && it.status?.executionState == "Run" }
+        assertTrue(buffer.suspended)
+        assertTrue(transport.drainWrites().isEmpty())
+
+        buffer.resume()
+        awaitOpen(buffer)
+        assertEquals("G1 X2\n", transport.nextNonStatusWrite())
+        buffer.close()
         buffer.awaitClosed()
     }
 
@@ -251,4 +317,12 @@ class CommandBufferTest {
     }
 
     private fun line(n: Int) = Command(CommandSource.MDI, n, "G1 X$n")
+
+    private suspend fun awaitSuspended(buffer: CommandBuffer) = withTimeout(1000.milliseconds) {
+        while (!buffer.suspended) yield()
+    }
+
+    private suspend fun awaitOpen(buffer: CommandBuffer) = withTimeout(1000.milliseconds) {
+        while (buffer.suspended) yield()
+    }
 }

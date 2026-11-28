@@ -69,7 +69,7 @@ class Controller(
         val snapshot = current.state.value
         check(owner.isActive && !transitioning && active.value == null && snapshot.usable() &&
             snapshot.isFresh(now) && snapshot.status?.executionState == "Idle" && snapshot.reportSequence > readyAfter)
-        val commandBuffer = CommandBuffer(current, operation.bufferCapacity, epoch)
+        val commandBuffer = CommandBuffer(current, operation.bufferCapacity, epoch, now)
         try {
             operation.prepare(commandBuffer, scope, snapshot)
         } catch (failure: Throwable) {
@@ -134,7 +134,6 @@ class Controller(
                 current = checkNotNull(session)
                 check(!transitioning)
                 operation = active.value
-                if (command == RealtimeCommand.FEED_HOLD) operation?.pauseDispatch()
                 cycleHold = if (command == RealtimeCommand.CYCLE_START && operation != null) {
                     val snapshot = current.state.value
                     check(snapshot.usable() && snapshot.isFresh(now) && snapshot.status?.executionState == "Hold:0")
@@ -148,8 +147,7 @@ class Controller(
                     if (transitioning || session !== current || active.value !== operation ||
                         snapshot.lastHoldSequence != cycleHold
                     ) return@withLock
-                    operation.cycleStarted(cycleHold, snapshot.reportSequence)
-                    // Request another sample if Run or Idle arrived before the write returned.
+                    // Ask for a fresh sample if the controller already left Hold during the realtime write.
                     val mode = snapshot.status?.executionState?.substringBefore(':')
                     mode == "Run" || mode == "Idle"
                 }

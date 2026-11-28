@@ -45,38 +45,49 @@ class ControllerTest {
         assertFails { controller.run(winner) }
     }
 
-    @Test fun heldQueueRequiresExplicitStartAndSubsequentReadiness() = scenario { controller, transport ->
-        val operation = Operation(List(4) { "G0 X$it" }, CommandSource.Program("program.nc"), bufferCapacity = 1)
+    @Test fun softwareFeedHoldDoesNotPauseUntilControllerReportsHold() = scenario { controller, transport ->
+        val operation = Operation(listOf("G0 X1", "G0 X2"), CommandSource.Program("program.nc"), bufferCapacity = 1)
         controller.run(operation)
-        assertEquals("N1 G0 X0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
+
         controller.sendRealtime(RealtimeCommand.FEED_HOLD)
         assertEquals("!", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 1 }
-        report(controller, transport, "Run")
-        assertFails { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
-        report(controller, transport, "Hold:0")
-        controller.sendRealtime(RealtimeCommand.CYCLE_START)
-        assertEquals("~", transport.nextNonStatusWrite())
-        assertTrue(transport.drainWrites().isEmpty())
-        report(controller, transport, "Run")
-        assertEquals("N2 G0 X1\n", transport.nextNonStatusWrite())
-        controller.reset()
-        assertNull(controller.activeOperation.value)
-        assertEquals(Operation.Phase.INTERRUPTED, operation.progress.value.phase)
+
+        // No Hold status has arrived, so the buffer still has permission to send.
+        assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        operation.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
+        report(controller, transport, "Idle")
+        controller.activeOperation.first { it == null }
     }
 
-    @Test fun transientHoldCannotBeLostBetweenStatusCollections() = scenario { controller, transport ->
+    @Test fun holdStatusPausesUntilLaterRunStatus() = scenario { controller, transport ->
+        val operation = Operation(listOf("G0 X0", "G0 X1"), CommandSource.Program("program.nc"), bufferCapacity = 1)
+        controller.run(operation)
+        assertEquals("N1 G0 X0\n", transport.nextNonStatusWrite())
+
+        report(controller, transport, "Hold:0")
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 1 }
+        assertTrue(transport.drainWrites().isEmpty())
+
+        // This Run report can come from the machine's physical Cycle Start button.
+        report(controller, transport, "Run")
+        assertEquals("N2 G0 X1\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        operation.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
+        report(controller, transport, "Idle")
+        controller.activeOperation.first { it == null }
+    }
+
+    @Test fun runStatusAfterTransientHoldResumesDispatch() = scenario { controller, transport ->
         val operation = Operation(listOf("G1 X1", "G1 X2"), CommandSource.MDI)
         controller.run(operation)
         transport.nextNonStatusWrite()
         transport.emit("<Hold:0>\n<Run>\nok\n")
         operation.progress.first { it.acknowledged == 1 }
-        assertTrue(transport.drainWrites().isEmpty())
-        report(controller, transport, "Hold:0")
-        controller.sendRealtime(RealtimeCommand.CYCLE_START)
-        assertEquals("~", transport.nextNonStatusWrite())
-        report(controller, transport, "Run")
         assertEquals("N2 G1 X2\n", transport.nextNonStatusWrite())
     }
 

@@ -19,6 +19,15 @@ with their source position, and stops on rejection or failure. A successful
 write can still have an unknown reply. A failed write can have an uncertain
 transmission outcome.
 
+While active, the buffer observes session status and checks the current snapshot
+again before each dispatch claim. A Hold status pauses queued dispatch without
+cancelling a line already sent. A later fresh, connected, synchronized Run or
+Idle status clears the machine hold gate when no alarm or reset blocks normal
+commands. This applies whether the machine entered or left Hold through software
+or physical controls. Sending Feed Hold alone does not pause the buffer; the
+reported Hold state does. Manual `suspend()` and `resume()` remain a separate
+gate, so `resume()` cannot release a machine hold.
+
 Finishing production drains the FIFO. Closing cancels the worker, discards
 queued commands and wakes suspended enqueue calls. Awaiting closure observes
 worker termination, including settlement of the in-flight session call.
@@ -38,13 +47,16 @@ seconds old. Controller supplies the parent scope independently of the caller.
 Its active-operation flow retains the handle until the operation has finished
 and its dispatch worker has terminated.
 
-Controller sends realtime commands and coordinates the active operation's
-dispatch. Feed Hold pauses dispatch before the realtime write. An explicit Cycle
-Start from fresh Hold:0 authorizes the operation to resume once it observes a
-later fresh Run or Idle for the same hold. Reset, replacement, disconnect and
-shutdown interrupt the operation and await its cleanup. A session failure or
-invalidated command epoch also interrupts the affected operation. Controller
-forwards session snapshots to the operation; command-buffer reports carry the
-snapshot current at the event as well. The operation consumes these snapshots
-without reading the session, and ignores duplicate status observations. It
-reevaluates the event snapshot after command results update operation progress.
+Controller sends realtime commands and owns admission and lifecycle for the
+active operation. It does not pause or resume operation dispatch in response to
+Feed Hold or Cycle Start writes; the buffer follows reported machine status as
+described above. An app-issued Cycle Start during an operation is accepted only
+from a fresh, usable Hold:0 status. The buffer can also resume from a later
+usable Run or Idle report caused by a physical Cycle Start button. Reset,
+replacement, disconnect and shutdown interrupt the operation and await its
+cleanup. A session failure or invalidated command epoch also interrupts the
+affected operation. Controller forwards session snapshots to the operation;
+command-buffer reports carry the snapshot current at the event as well. The
+operation consumes these snapshots without reading the session, and ignores
+duplicate status observations. It reevaluates the event snapshot after command
+results update operation progress.

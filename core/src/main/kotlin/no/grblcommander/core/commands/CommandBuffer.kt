@@ -1,12 +1,16 @@
 package no.grblcommander.core.commands
 
 import java.io.Closeable
+import java.time.Duration
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
@@ -20,21 +24,58 @@ internal class CommandBuffer(
     private val session: MachineSession,
     capacity: Int = DEFAULT_CAPACITY,
     private val epoch: Long = session.normalCommandEpoch,
+    private val now: () -> Instant = Instant::now,
 ) : Closeable {
     init { require(capacity in 1 until Channel.UNLIMITED) }
 
     private enum class Gate { OPEN, SUSPENDED, CLOSED }
-    private val gate = MutableStateFlow(Gate.OPEN)
+    private val initialSnapshot = session.state.value
+    private val gate = MutableStateFlow(
+        if (initialSnapshot.status?.executionState?.substringBefore(':') == "Hold") Gate.SUSPENDED else Gate.OPEN,
+    )
+    private var explicitlySuspended = false
+    private val initialHoldSequence = initialSnapshot.lastHoldSequence
+    private var holdSequence: Long? = initialSnapshot.takeIf {
+        it.status?.executionState?.substringBefore(':') == "Hold"
+    }?.lastHoldSequence
 
-    var suspended: Boolean
-        get() = gate.value == Gate.SUSPENDED
-        private set(value) {
-            if (value) gate.compareAndSet(Gate.OPEN, Gate.SUSPENDED)
-            else gate.compareAndSet(Gate.SUSPENDED, Gate.OPEN)
+    val suspended: Boolean get() = gate.value == Gate.SUSPENDED
+
+    @Synchronized
+    fun `suspend`() {
+        if (gate.value != Gate.CLOSED) {
+            explicitlySuspended = true
+            updateGate()
         }
+    }
 
-    fun `suspend`() { suspended = true }
-    fun resume() { suspended = false }
+    @Synchronized
+    fun resume() {
+        explicitlySuspended = false
+        updateGate()
+    }
+
+    @Synchronized
+    private fun observeMachineState(snapshot: MachineSnapshot) {
+        if (gate.value == Gate.CLOSED) return
+        val mode = snapshot.status?.executionState?.substringBefore(':')
+        if (mode == "Hold" || snapshot.lastHoldSequence > initialHoldSequence) {
+            holdSequence = maxOf(holdSequence ?: Long.MIN_VALUE, snapshot.lastHoldSequence)
+        }
+        if (mode == "Run" || mode == "Idle") {
+            val heldAt = holdSequence
+            if (heldAt != null && snapshot.reportSequence > heldAt && snapshot.canResumeDispatch(now)) {
+                holdSequence = null
+            }
+        }
+        updateGate()
+    }
+
+    private fun updateGate() {
+        if (gate.value != Gate.CLOSED) {
+            gate.value = if (explicitlySuspended || holdSequence != null) Gate.SUSPENDED else Gate.OPEN
+        }
+    }
 
     private var reportHandler: ((Command, CommandResult, MachineSnapshot) -> Unit)? = null
     private var worker: Job? = null
@@ -53,6 +94,9 @@ internal class CommandBuffer(
 
     internal suspend fun awaitDispatchEligibility() {
         while (true) {
+            // StateFlow collectors can be scheduled after an acknowledgment wakes the worker.
+            // Re-read the session snapshot at each claim so a published Hold cannot be skipped.
+            observeMachineState(session.state.value)
             when (gate.value) {
                 Gate.OPEN -> return // For the worker, this read admits its current command.
                 Gate.CLOSED -> throw CancellationException("Buffer closed")
@@ -64,27 +108,36 @@ internal class CommandBuffer(
     private val queue = Channel<Command>(capacity)
     private val terminated = CompletableDeferred<Unit>()
     private fun createWorker(executionScope: CoroutineScope) = executionScope.launch(start = CoroutineStart.LAZY) {
-        for (command in queue) {
-            val reply = try {
-                awaitDispatchEligibility()
-                currentCoroutineContext().ensureActive()
-                session.executeLine(command.text, epoch,
-                    onUncertainWrite = { report(command, CommandResult.UncertainWrite) },
-                    onSent = { report(command, CommandResult.Sent) },
-                )
-            } catch (error: Exception) {
-                report(command, CommandResult.Interrupted(error))
-                if (error is CancellationException) throw error
-                break
+        val stateObserver = launch(start = CoroutineStart.UNDISPATCHED) {
+            session.state.collect(::observeMachineState)
+        }
+        try {
+            for (command in queue) {
+                val reply = try {
+                    awaitDispatchEligibility()
+                    currentCoroutineContext().ensureActive()
+                    session.executeLine(command.text, epoch,
+                        onUncertainWrite = { report(command, CommandResult.UncertainWrite) },
+                        onSent = { report(command, CommandResult.Sent) },
+                    )
+                } catch (error: Exception) {
+                    report(command, CommandResult.Interrupted(error))
+                    if (error is CancellationException) throw error
+                    break
+                }
+                report(command, CommandResult.Reply(reply))
+                if (!reply.accepted) break
             }
-            report(command, CommandResult.Reply(reply))
-            if (!reply.accepted) break
+        } finally {
+            stateObserver.cancelAndJoin()
         }
     }.also { task ->
         task.invokeOnCompletion {
-            gate.value = Gate.CLOSED
-            queue.cancel()
-            terminated.complete(Unit)
+            synchronized(this) {
+                gate.value = Gate.CLOSED
+                queue.cancel()
+                terminated.complete(Unit)
+            }
         }
     }
 
@@ -114,3 +167,11 @@ internal class CommandBuffer(
         const val DEFAULT_CAPACITY = 8
     }
 }
+
+private fun MachineSnapshot.canResumeDispatch(now: () -> Instant) =
+    connection == MachineSnapshot.Connection.CONNECTED && reportedAt?.let {
+        val age = Duration.between(it, now())
+        !age.isNegative && age <= Duration.ofSeconds(3)
+    } == true &&
+        normalCommandsSynchronized && !resetInProgress && !resetRequired &&
+        alarmCode == null && status?.isAlarm != true
