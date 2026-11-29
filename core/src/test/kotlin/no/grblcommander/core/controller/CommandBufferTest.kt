@@ -58,7 +58,7 @@ class CommandBufferTest {
         buffer.start(this)
         assertEquals("G1 X1\n", transport.nextNonStatusWrite())
         buffer.enqueue(line(2))
-        buffer.`suspend`()
+        buffer.hold()
         assertTrue(buffer.suspended)
         transport.emit("ok\n")
         firstReply.await()
@@ -107,6 +107,26 @@ class CommandBufferTest {
         }
     }
 
+    @Test fun initializesSuspendedForAlarmSnapshotWithoutStatus() = exercise { transport, session ->
+        transport.emit("ALARM:1\n")
+        session.state.first { it.status == null && it.alarmCode == 1 }
+
+        val buffer = CommandBuffer(session)
+        assertTrue(buffer.suspended)
+        buffer.close()
+        buffer.awaitClosed()
+    }
+
+    @Test fun initializesSuspendedForAlarmStatusWithoutCode() = exercise { transport, session ->
+        transport.emit("<Alarm>\n")
+        session.state.first { it.status?.isAlarm == true && it.alarmCode == null }
+
+        val buffer = CommandBuffer(session)
+        assertTrue(buffer.suspended)
+        buffer.close()
+        buffer.awaitClosed()
+    }
+
     @Test fun machineResumeDoesNotReleaseManualSuspension() = exercise { transport, session ->
         val buffer = CommandBuffer(session, 1)
         buffer.bindReport { _, _, _ -> }
@@ -121,7 +141,7 @@ class CommandBufferTest {
             it.reportSequence > previousSequence && it.status?.executionState == "Hold:0"
         }
         awaitSuspended(buffer)
-        buffer.`suspend`()
+        buffer.hold()
         transport.emit("ok\n")
         transport.emit("<Run>\n")
         session.state.first { it.reportSequence > hold.reportSequence && it.status?.executionState == "Run" }
@@ -135,10 +155,10 @@ class CommandBufferTest {
         buffer.awaitClosed()
     }
 
-    @Test fun suspendAndResumeAreIdempotent() = exercise { _, session ->
+    @Test fun holdAndResumeAreIdempotent() = exercise { _, session ->
         val buffer = CommandBuffer(session)
-        buffer.`suspend`()
-        buffer.`suspend`()
+        buffer.hold()
+        buffer.hold()
         assertTrue(buffer.suspended)
         buffer.resume()
         buffer.resume()
@@ -289,12 +309,12 @@ class CommandBufferTest {
     @Test fun resuspendingBeforeWorkerDispatchKeepsCommandBlocked() = exercise { transport, session ->
         val buffer = CommandBuffer(session, 1)
         buffer.bindReport { _, _, _ -> }
-        buffer.`suspend`()
+        buffer.hold()
         buffer.enqueue(line(1))
         buffer.start(this)
         buffer.enqueue(line(2)) // First command has left the single queue slot.
         buffer.resume()
-        buffer.`suspend`() // Revoke permission before the worker can claim on this dispatcher.
+        buffer.hold() // Revoke permission before the worker can claim on this dispatcher.
         yield()
         assertTrue(buffer.suspended)
         assertTrue(transport.drainWrites().isEmpty())
@@ -305,7 +325,7 @@ class CommandBufferTest {
     @Test fun closingSuspendedBufferPreventsTransmissionEvenAfterResume() = exercise { transport, session ->
         val buffer = CommandBuffer(session, 1)
         buffer.bindReport { _, _, _ -> }
-        buffer.`suspend`()
+        buffer.hold()
         buffer.enqueue(line(1))
         buffer.start(this)
         buffer.enqueue(line(2)) // The worker has taken line 1 and is waiting at the suspension gate.

@@ -69,7 +69,7 @@ class Controller(
         val snapshot = current.state.value
         check(owner.isActive && !transitioning && active.value == null && snapshot.usable() &&
             snapshot.isFresh(now) && snapshot.status?.executionState == "Idle" && snapshot.reportSequence > readyAfter)
-        val commandBuffer = CommandBuffer(current, operation.bufferCapacity, epoch, now)
+        val commandBuffer = CommandBuffer(current, operation.bufferCapacity, epoch)
         try {
             operation.prepare(commandBuffer, scope, snapshot)
         } catch (failure: Throwable) {

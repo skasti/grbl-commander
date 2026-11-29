@@ -1,8 +1,6 @@
 package no.grblcommander.core.commands
 
 import java.io.Closeable
-import java.time.Duration
-import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -10,7 +8,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
@@ -24,57 +21,50 @@ internal class CommandBuffer(
     private val session: MachineSession,
     capacity: Int = DEFAULT_CAPACITY,
     private val epoch: Long = session.normalCommandEpoch,
-    private val now: () -> Instant = Instant::now,
 ) : Closeable {
     init { require(capacity in 1 until Channel.UNLIMITED) }
 
     private enum class Gate { OPEN, SUSPENDED, CLOSED }
-    private val initialSnapshot = session.state.value
-    private val gate = MutableStateFlow(
-        if (initialSnapshot.status?.executionState?.substringBefore(':') == "Hold") Gate.SUSPENDED else Gate.OPEN,
-    )
-    private var explicitlySuspended = false
-    private val initialHoldSequence = initialSnapshot.lastHoldSequence
-    private var holdSequence: Long? = initialSnapshot.takeIf {
-        it.status?.executionState?.substringBefore(':') == "Hold"
-    }?.lastHoldSequence
+    private var snapshot = session.state.value
+    private val gate = MutableStateFlow(Gate.OPEN)
+    private var explicitlyHeld = false
+    private val controllerMode get() = snapshot.status?.executionState?.substringBefore(':')
+    private val controllerHold get() = snapshot.alarm != null || snapshot.status?.isAlarm == true ||
+        controllerMode == "Hold" || controllerMode == null
+
+    init { updateGate() }
 
     val suspended: Boolean get() = gate.value == Gate.SUSPENDED
 
     @Synchronized
-    fun `suspend`() {
-        if (gate.value != Gate.CLOSED) {
-            explicitlySuspended = true
-            updateGate()
+    fun hold() {
+        if (gate.value == Gate.CLOSED) {
+            return
         }
+        explicitlyHeld = true
+        updateGate()
     }
 
     @Synchronized
     fun resume() {
-        explicitlySuspended = false
+        explicitlyHeld = false
         updateGate()
     }
 
     @Synchronized
     private fun observeMachineState(snapshot: MachineSnapshot) {
         if (gate.value == Gate.CLOSED) return
-        val mode = snapshot.status?.executionState?.substringBefore(':')
-        if (mode == "Hold" || snapshot.lastHoldSequence > initialHoldSequence) {
-            holdSequence = maxOf(holdSequence ?: Long.MIN_VALUE, snapshot.lastHoldSequence)
-        }
-        if (mode == "Run" || mode == "Idle") {
-            val heldAt = holdSequence
-            if (heldAt != null && snapshot.reportSequence > heldAt && snapshot.canResumeDispatch(now)) {
-                holdSequence = null
-            }
-        }
+        this.snapshot = snapshot
+
         updateGate()
     }
 
     private fun updateGate() {
-        if (gate.value != Gate.CLOSED) {
-            gate.value = if (explicitlySuspended || holdSequence != null) Gate.SUSPENDED else Gate.OPEN
+        if (gate.value == Gate.CLOSED) {
+            return
         }
+
+        gate.value = if (explicitlyHeld || controllerHold) Gate.SUSPENDED else Gate.OPEN
     }
 
     private var reportHandler: ((Command, CommandResult, MachineSnapshot) -> Unit)? = null
@@ -167,11 +157,3 @@ internal class CommandBuffer(
         const val DEFAULT_CAPACITY = 8
     }
 }
-
-private fun MachineSnapshot.canResumeDispatch(now: () -> Instant) =
-    connection == MachineSnapshot.Connection.CONNECTED && reportedAt?.let {
-        val age = Duration.between(it, now())
-        !age.isNegative && age <= Duration.ofSeconds(3)
-    } == true &&
-        normalCommandsSynchronized && !resetInProgress && !resetRequired &&
-        alarmCode == null && status?.isAlarm != true

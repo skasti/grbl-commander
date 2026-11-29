@@ -8,11 +8,12 @@ while enqueueing its next line. The desktop uses the separate
 
 The operation supplies its execution scope and starts the buffer once. The buffer creates and manages its private worker as a child of that
 execution. Cancelling the execution retires the buffer even while it waits for
-an acknowledgment. Calling `suspend()` gates new sends and retains queued and
+an acknowledgment. Calling `hold()` gates new sends and retains queued and
 worker-held lines.
 The worker claims each send by atomically observing the open gate. A claimed
-send can settle while suspended. The read-only `suspended` property reports
-a temporary hold. Calling `resume()` releases that hold. Closure permanently
+send can settle while held. The read-only `suspended` property reports either
+a caller hold or a controller state that blocks dispatch. Calling `resume()`
+releases the caller hold but does not override controller state. Closure permanently
 prevents further claims. The worker executes the
 line through the session, reports transmission and reply events synchronously
 with their source position, and stops on rejection or failure. A successful
@@ -21,12 +22,12 @@ transmission outcome.
 
 While active, the buffer observes session status and checks the current snapshot
 again before each dispatch claim. A Hold status pauses queued dispatch without
-cancelling a line already sent. A later fresh, connected, synchronized Run or
-Idle status clears the machine hold gate when no alarm or reset blocks normal
-commands. This applies whether the machine entered or left Hold through software
-or physical controls. Sending Feed Hold alone does not pause the buffer; the
-reported Hold state does. Manual `suspend()` and `resume()` remain a separate
-gate, so `resume()` cannot release a machine hold.
+cancelling a line already sent. Alarm and missing status also keep the controller
+gate closed. A later status outside Hold and Alarm clears that gate; in normal
+operation this is Run or Idle. This applies whether the machine entered or left
+Hold through software or physical controls. Sending Feed Hold alone does not
+pause the buffer; the reported Hold state does. Manual `hold()` and `resume()`
+remain a separate gate, so `resume()` cannot release a controller hold.
 
 Finishing production drains the FIFO. Closing cancels the worker, discards
 queued commands and wakes suspended enqueue calls. Awaiting closure observes
