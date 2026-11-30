@@ -344,9 +344,6 @@ class GrblMachineSession(
                     status = message.report, reportedAt = Instant.now(),
                     reportSequence = previous.reportSequence + 1, alarmCode = code,
                     alarmDescription = code?.let { alarmDescriptions[it] },
-                    lastHoldSequence = if (message.report.executionState.substringBefore(':') == "Hold" &&
-                        previous.status?.executionState?.substringBefore(':') != "Hold")
-                        previous.reportSequence + 1 else previous.lastHoldSequence,
                 )
                 if (message.report.blockingCriticalEvent == true && !blockingAlarmLatched) {
                     blockingAlarmLatched = true

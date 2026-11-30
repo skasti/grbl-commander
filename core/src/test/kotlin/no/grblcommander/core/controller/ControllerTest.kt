@@ -82,6 +82,17 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
+    @Test fun cycleStartIsForwardedWhileAnOperationReportsHoldOne() = scenario { controller, transport ->
+        val operation = Operation(listOf("G1 X1", "G1 X2"), CommandSource.MDI, bufferCapacity = 1)
+        controller.run(operation)
+        assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
+
+        report(controller, transport, "Hold:1")
+        controller.sendRealtime(RealtimeCommand.CYCLE_START)
+
+        assertEquals("~", transport.nextNonStatusWrite())
+    }
+
     @Test fun runStatusAfterTransientHoldResumesDispatch() = scenario { controller, transport ->
         val operation = Operation(listOf("G1 X1", "G1 X2"), CommandSource.MDI)
         controller.run(operation)

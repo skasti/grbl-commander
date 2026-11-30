@@ -133,33 +133,11 @@ class Controller(
         if (command == RealtimeCommand.SOFT_RESET) return reset()
         realtime.withLock {
             val current: MachineSession
-            val operation: Operation?
-            val cycleHold: Long?
             synchronized(gate) {
                 current = checkNotNull(session)
                 check(!transitioning)
-                operation = active.value
-                cycleHold = if (command == RealtimeCommand.CYCLE_START && operation != null) {
-                    val snapshot = current.state.value
-                    check(snapshot.usable() && snapshot.isFresh(now) && snapshot.status?.let {
-                        it.state.type == ControllerStateType.HOLD && it.state.code == 0
-                    } == true)
-                    snapshot.lastHoldSequence
-                } else null
             }
             current.sendRealtime(command)
-            if (cycleHold != null && operation != null) {
-                val requestStatus = synchronized(gate) {
-                    val snapshot = current.state.value
-                    if (transitioning || session !== current || active.value !== operation ||
-                        snapshot.lastHoldSequence != cycleHold
-                    ) return@withLock
-                    // Ask for a fresh sample if the controller already left Hold during the realtime write.
-                    val state = snapshot.status?.state
-                    state?.type == ControllerStateType.RUN || state?.type == ControllerStateType.IDLE
-                }
-                if (requestStatus) current.sendRealtime(RealtimeCommand.STATUS_QUERY)
-            }
         }
     }
 
