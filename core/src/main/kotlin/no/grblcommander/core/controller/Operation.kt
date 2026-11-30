@@ -136,7 +136,7 @@ class Operation internal constructor(
     internal suspend fun awaitFinished() = finished.await()
 
     internal fun stateHandler(snapshot: MachineSnapshot) {
-        val invalidated = synchronized(gate) { !observeSnapshot(snapshot, reevaluateDuplicate = false) }
+        val invalidated = synchronized(gate) { !observeSnapshot(snapshot) }
         if (invalidated) interrupt("Controller session or command correlation lost")
     }
 
@@ -168,17 +168,16 @@ class Operation internal constructor(
                     }
                 }
             }
-            // Re-evaluate after the command result changes progress, even if the flow saw this snapshot first.
-            !observeSnapshot(snapshot, reevaluateDuplicate = true)
+            !observeSnapshot(snapshot)
         }
         if (invalidated) interrupt("Controller session or command correlation lost")
     }
 
-    private fun observeSnapshot(snapshot: MachineSnapshot, reevaluateDuplicate: Boolean): Boolean {
+    private fun observeSnapshot(snapshot: MachineSnapshot): Boolean {
         if (interruption != null) return true
         if (!snapshot.usable()) return false
-        if (snapshot == lastSnapshot && !reevaluateDuplicate) return true
-        if (snapshot != lastSnapshot) lastSnapshot = snapshot
+        if (snapshot == lastSnapshot) return true
+        lastSnapshot = snapshot
 
         val controllerState = snapshot.status?.state?.type
         val sequence = snapshot.reportSequence

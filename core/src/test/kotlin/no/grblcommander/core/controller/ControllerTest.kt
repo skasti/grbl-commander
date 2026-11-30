@@ -102,7 +102,7 @@ class ControllerTest {
         assertEquals("N2 G1 X2\n", transport.nextNonStatusWrite())
     }
 
-    @Test fun idleInSameReadAsFinalAckCompletesOperation() = scenario { controller, transport ->
+    @Test fun idleInSameReadAsFinalAckEventuallyCompletesOperation() = scenario { controller, transport ->
         val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         transport.nextNonStatusWrite()
