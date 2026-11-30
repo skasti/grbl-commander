@@ -11,6 +11,7 @@ import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.controllerSession
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.*
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Exclusive owner of one connection and at most one accepted execution. */
 class Controller(
@@ -48,19 +49,33 @@ class Controller(
                 readyAfter = -1
                 session = next
                 machine.value = next.state.value
-                observer = scope.launch {
-                    next.state.collect {
-                        synchronized(gate) {
-                            if (session === next) observe(next)
-                        }
-                    }
-                }
+                observer = scope.launch { observeState(next) }
                 statusPoller = scope.launch { pollStatus(next) }
             }
         } catch (failure: Throwable) {
             next.close()
             withContext(NonCancellable) { next.awaitClosed() }
             throw failure
+        }
+    }
+
+    private suspend fun observeState(observedSession: MachineSession) {
+        observedSession.state.collect { state ->
+            synchronized(gate) {
+                if (this.session !== observedSession) return@collect
+
+                machine.value = state
+
+                if (transitioning) return@collect
+
+                active.value?.let { operation ->
+                    if (observedSession.normalCommandEpoch != activeEpoch) {
+                        operation.interrupt("Controller session or command correlation lost")
+                    } else {
+                        operation.stateHandler(state)
+                    }
+                }
+            }
         }
     }
 
@@ -94,29 +109,17 @@ class Controller(
         }
     }
 
-    private fun observe(current: MachineSession) {
-        val snapshot = current.state.value
-        machine.value = snapshot
-        if (!transitioning) active.value?.let { operation ->
-            if (current.normalCommandEpoch != activeEpoch) {
-                operation.interrupt("Controller session or command correlation lost")
-            } else {
-                operation.stateHandler(snapshot)
-            }
-        }
-    }
-
-    private suspend fun pollStatus(current: MachineSession) {
+    private suspend fun pollStatus(observedSession: MachineSession) {
         while (currentCoroutineContext().isActive) {
-            delay(500)
-            if (current.state.value.connection != MachineSnapshot.Connection.CONNECTED) return
+            delay(500.milliseconds)
+            if (observedSession.state.value.connection != MachineSnapshot.Connection.CONNECTED) return
             realtime.withLock {
                 val shouldPoll = synchronized(gate) {
-                    session === current && !transitioning && !current.state.value.resetInProgress
+                    session === observedSession && !transitioning && !observedSession.state.value.resetInProgress
                 }
                 if (shouldPoll) {
                     try {
-                        current.sendRealtime(RealtimeCommand.STATUS_QUERY)
+                        observedSession.sendRealtime(RealtimeCommand.STATUS_QUERY)
                     } catch (_: Exception) {
                         // The session records write failures. Preserve cancellation.
                         currentCoroutineContext().ensureActive()
