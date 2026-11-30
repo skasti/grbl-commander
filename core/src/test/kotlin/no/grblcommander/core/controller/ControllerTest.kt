@@ -37,7 +37,7 @@ class ControllerTest {
         assertSame(winner, controller.activeOperation.value)
         assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        winner.progress.first { it.phase == Operation.Phase.RUNNING }
+        winner.progress.first { it.acknowledged == 1 }
         report(controller, transport, "Run")
         assertSame(winner, controller.activeOperation.value)
         report(controller, transport, "Idle")
@@ -59,7 +59,7 @@ class ControllerTest {
         // No Hold status has arrived, so the buffer still has permission to send.
         assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.RUNNING }
+        operation.progress.first { it.acknowledged == 2 }
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
     }
@@ -78,7 +78,7 @@ class ControllerTest {
         report(controller, transport, "Run")
         assertEquals("N2 G0 X1\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.RUNNING }
+        operation.progress.first { it.acknowledged == 2 }
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
     }
@@ -141,7 +141,7 @@ class ControllerTest {
         controller.run(operation)
         transport.nextNonStatusWrite()
         transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.RUNNING }
+        operation.progress.first { it.acknowledged == 1 }
         transport.disconnect()
         controller.activeOperation.first { it == null }
         assertEquals(Operation.Phase.INTERRUPTED, operation.progress.value.phase)

@@ -50,7 +50,7 @@ class OperationTest {
         }
         operation.progress.first { it.sent == 1 }
         transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.RUNNING }
+        operation.progress.first { it.acknowledged == 1 }
         assertNull(operation.progress.value.executing)
         report(controller, transport, "Run|Ln:1")
         operation.progress.first { it.executing == 1 }
