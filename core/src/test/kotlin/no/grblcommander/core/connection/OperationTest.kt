@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.transport.MachineTransport
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 
 class OperationTest {
     private val endpoint = ControllerEndpoint.Tcp("localhost", 1234, noPostConnectActions())
@@ -24,9 +25,12 @@ class OperationTest {
         run.state.first { it.lastSentLineNumber == 1 && it.reply == BufferState.Reply.Pending }
         report(owner, transport, "<Run|Ln:1>")
         assertEquals(Duration.ZERO, run.state.first { it.executingLineNumber == 1 }.activeLineElapsed)
-        val first = run.state.value.observedAt
+        // The operation records wall-clock timestamps. Separate the samples so
+        // this assertion does not depend on the clock's resolution.
+        delay(10.milliseconds)
         report(owner, transport, "<Run|Ln:1>")
-        assertTrue(run.state.first { it.observedAt != first }.activeLineElapsed!! > Duration.ZERO)
+        val elapsed = assertNotNull(run.state.value.activeLineElapsed, "Progress after the second Run report: ${run.state.value}")
+        assertTrue(elapsed > Duration.ZERO)
         report(owner, transport, "<Hold:1|Ln:1>")
         assertFailsWith<IllegalStateException> { owner.resumeFeedHold() }
         report(owner, transport, "<Hold:0|Ln:1>")
@@ -70,7 +74,7 @@ class OperationTest {
     }
 
     @Test fun disconnectAndReconnectPreserveOutcomeWithoutReplay() = runBlocking {
-        withTimeout(5000) {
+        withTimeout(5000.milliseconds) {
             val initial = ConnectionTestTransport()
             val replacement = ConnectionTestTransport()
             val owner = ControllerConnection(this, { endpoint, scope ->
@@ -231,7 +235,7 @@ class OperationTest {
         wrapTransport: (ConnectionTestTransport) -> MachineTransport = { it },
         block: suspend (ControllerConnection, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
-            withTimeout(7000) {
+            withTimeout(7000.milliseconds) {
                 val transport = ConnectionTestTransport()
                 val owner = ControllerConnection(this, { _, scope ->
                     GrblMachineSession(wrapTransport(transport), scope, commandTimeoutMillis = timeoutMillis)
