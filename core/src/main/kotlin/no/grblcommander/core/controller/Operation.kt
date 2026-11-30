@@ -192,7 +192,7 @@ class Operation internal constructor(
 
             val phase = if (it.phase == Phase.RUNNING
                 && controllerState == ControllerStateType.IDLE
-                && sequence >= finalAckSequence
+                && sequence > finalAckSequence
             ) Phase.COMPLETED else it.phase
             it.copy(phase = phase, executing = executing.takeIf { phase !== Phase.COMPLETED })
         }
