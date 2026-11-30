@@ -49,14 +49,15 @@ seconds old. Controller supplies the parent scope independently of the caller.
 Its active-operation flow retains the handle until the operation has finished
 and its dispatch worker has terminated.
 
-Controller sends realtime commands and owns admission and lifecycle for the
-active operation. It does not pause or resume operation dispatch in response to
-Feed Hold or Cycle Start writes; the buffer follows reported machine status as
-described above. An app-issued Cycle Start during an operation is accepted only
-from a fresh, usable Hold:0 status. The buffer can also resume from a later
-usable Run or Idle report caused by a physical Cycle Start button. Reset,
-replacement, disconnect and shutdown interrupt the operation and await its
-cleanup. A session failure or invalidated command epoch also interrupts the
+Controller forwards realtime commands to the current session without validating
+Cycle Start against the reported controller state. It does not pause or resume
+operation dispatch in response to Feed Hold or Cycle Start writes; the buffer
+follows reported machine status as described above. It can resume from a later
+usable Run or Idle report caused by either software or physical Cycle Start.
+The application-facing `ControllerConnection` applies its own Cycle Start
+admission policy; see the [manual command admission contract](controller-connection.md#manual-command-admission).
+Reset, replacement, disconnect and shutdown interrupt the operation and await
+its cleanup. A session failure or invalidated command epoch also interrupts the
 affected operation. Controller forwards session snapshots to the operation;
 command-buffer reports carry the snapshot current at the event as well. The
 operation consumes these snapshots without reading the session, and ignores
