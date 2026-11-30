@@ -39,7 +39,7 @@ class Operation internal constructor(
     private val program = LineProgram(lines)
     val lines get() = program.source
 
-    enum class Phase { READY, RUNNING, WAITING_FOR_IDLE, COMPLETED, FAILED, INTERRUPTED }
+    enum class Phase { READY, RUNNING, COMPLETED, FAILED, INTERRUPTED }
     data class Progress(
         val phase: Phase = Phase.READY,
         val enqueued: Int? = null,
@@ -54,7 +54,6 @@ class Operation internal constructor(
     private val state = MutableStateFlow(Progress())
     val progress = state.asStateFlow()
     private val gate = Any()
-    private val sentAfterReport = LongArray(lines.size) { Long.MAX_VALUE }
     private val finished = CompletableDeferred<Unit>()
     private var execution: Job? = null
     private var buffer: CommandBuffer? = null
@@ -148,7 +147,6 @@ class Operation internal constructor(
         val invalidated = synchronized(gate) {
             val line = checkNotNull(command.line) { "Operation command must have a source line" }
             val sequence = snapshot.reportSequence
-            if (outcome == CommandResult.Sent) sentAfterReport[line - 1] = sequence
             if (outcome is CommandResult.Reply && outcome.acknowledgment.accepted && line == lines.size) {
                 finalAckSequence = outcome.acknowledgment.reportSequence ?: sequence
             }
@@ -163,7 +161,6 @@ class Operation internal constructor(
                         !outcome.acknowledgment.accepted -> it.copy(
                             phase = Phase.FAILED, failedLine = line, error = "error:${outcome.acknowledgment.errorCode}",
                         )
-                        line == lines.size -> it.copy(acknowledged = line, phase = Phase.WAITING_FOR_IDLE)
                         else -> it.copy(acknowledged = line)
                     }
                 }
@@ -181,17 +178,23 @@ class Operation internal constructor(
 
         val controllerState = snapshot.status?.state?.type
         val sequence = snapshot.reportSequence
-        val fresh = snapshot.isFresh(now)
 
-        val position = program.lineNumbers[snapshot.status?.executingLineNumber]?.takeIf {
-            fresh && (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.HOLD) &&
-                sequence > sentAfterReport[it - 1]
+        if (!snapshot.isFresh(now)) {
+            return true
         }
+
         state.update {
-            val phase = if (it.phase == Phase.WAITING_FOR_IDLE && fresh && controllerState == ControllerStateType.IDLE &&
-                sequence > finalAckSequence
+            val executing = program.lineNumbers[snapshot.status?.executingLineNumber]?.takeIf { line ->
+                     (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.HOLD)
+                        && line <= (state.value.acknowledged ?: 0)
+                        && line > (state.value.executing ?: -1)
+            } ?: it.executing
+
+            val phase = if (it.phase == Phase.RUNNING
+                && controllerState == ControllerStateType.IDLE
+                && sequence >= finalAckSequence
             ) Phase.COMPLETED else it.phase
-            it.copy(phase = phase, executing = position.takeIf { phase !in terminal })
+            it.copy(phase = phase, executing = executing.takeIf { phase !== Phase.COMPLETED })
         }
         return true
     }

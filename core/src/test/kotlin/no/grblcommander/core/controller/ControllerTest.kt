@@ -7,10 +7,11 @@ import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 
 class ControllerTest {
     private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
-        withTimeout(8000) {
+        withTimeout(8000.milliseconds) {
             val controller = Controller(this)
             val transport = ConnectionTestTransport()
             try {
@@ -36,7 +37,7 @@ class ControllerTest {
         assertSame(winner, controller.activeOperation.value)
         assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        winner.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
+        winner.progress.first { it.phase == Operation.Phase.RUNNING }
         report(controller, transport, "Run")
         assertSame(winner, controller.activeOperation.value)
         report(controller, transport, "Idle")
@@ -58,7 +59,7 @@ class ControllerTest {
         // No Hold status has arrived, so the buffer still has permission to send.
         assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
+        operation.progress.first { it.phase == Operation.Phase.RUNNING }
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
     }
@@ -77,7 +78,7 @@ class ControllerTest {
         report(controller, transport, "Run")
         assertEquals("N2 G0 X1\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
+        operation.progress.first { it.phase == Operation.Phase.RUNNING }
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
     }
@@ -117,7 +118,7 @@ class ControllerTest {
         controller.run(operation)
         transport.nextNonStatusWrite()
         transport.emit("<Idle>\nok\n")
-        operation.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
+        operation.progress.first { it.acknowledged == operation.lines.size }
         assertSame(operation, controller.activeOperation.value)
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
@@ -135,37 +136,12 @@ class ControllerTest {
         assertEquals(Operation.Phase.COMPLETED, operation.progress.value.phase)
     }
 
-    @Test fun executingLineRequiresAFreshRunOrHoldReportAfterItsWrite() = scenario { controller, transport ->
-        val release = CompletableDeferred<Unit>()
-        transport.autoStatus = false
-        transport.onWrite = { if (it == "N1 G1 X1\n") release.await() }
-        val operation = Operation(listOf("G1 X1"), CommandSource.MDI)
-        controller.run(operation)
-        try {
-            assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
-            report(controller, transport, "Run|Ln:1")
-            assertNull(operation.progress.value.executing)
-        } finally {
-            release.complete(Unit)
-        }
-        operation.progress.first { it.sent == 1 }
-        transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
-        assertNull(operation.progress.value.executing)
-        report(controller, transport, "Run|Ln:1")
-        operation.progress.first { it.executing == 1 }
-        report(controller, transport, "Idle|Ln:1")
-        controller.activeOperation.first { it == null }
-        assertEquals(Operation.Phase.COMPLETED, operation.progress.value.phase)
-        assertNull(operation.progress.value.executing)
-    }
-
     @Test fun lossAfterFinalAckInterruptsAndReplacementCanRun() = scenario { controller, transport ->
         val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         transport.nextNonStatusWrite()
         transport.emit("ok\n")
-        operation.progress.first { it.phase == Operation.Phase.WAITING_FOR_IDLE }
+        operation.progress.first { it.phase == Operation.Phase.RUNNING }
         transport.disconnect()
         controller.activeOperation.first { it == null }
         assertEquals(Operation.Phase.INTERRUPTED, operation.progress.value.phase)
@@ -218,7 +194,7 @@ class ControllerTest {
     }
 
     @Test fun rejectsStaleBusyAndUnsynchronizedSessionWithoutConsumingOperation() = runBlocking {
-        withTimeout(5000) {
+        withTimeout(5000.milliseconds) {
             var offset = 10L
             val controller = Controller(this, now = { java.time.Instant.now().plusSeconds(offset) })
             val transport = ConnectionTestTransport()

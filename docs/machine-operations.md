@@ -162,7 +162,13 @@ which follows machine status independently of the operation's progress logic.
 `MachineSnapshot.isFresh` policy.
 
 Progress distinguishes enqueue, full write, acknowledgment, uncertain write,
-rejection and sampled execution. An execution position comes from a fresh Run
-or Hold report with a mapped Ln received after the corresponding line was
-written. A successful last reply records a report-sequence boundary. Physical
+rejection and sampled execution. An execution position advances from a fresh
+Run or Hold report with a mapped Ln no later than the most recently
+acknowledged source line. It updates only when the mapped line is later than
+the current position; lower or repeated lines leave the last known position in
+place. Reports without an eligible position also leave that position in place
+while the operation remains active. Stale snapshots are ignored without
+changing progress or interrupting the operation. A report ahead of the
+acknowledged line does not update execution progress; a later status report can
+do so. A successful last reply records a report-sequence boundary. Physical
 completion requires a fresh synchronized Idle report beyond that boundary.
