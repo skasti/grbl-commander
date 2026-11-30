@@ -44,6 +44,14 @@ the sampled `Ln` value from that report. A missing or invalid value yields
 `null`. The observation does not establish acknowledgment or completion. An application must distinguish
 retained observations, stale reports and live data.
 
+`ControllerStatus.executionState` retains the raw mode token for display, while
+`ControllerStatus.state` exposes a case-insensitive `ControllerState` with a
+`ControllerStateType` and an optional integer `code`. For example, `Hold:0` and
+`Hold:1` have type `HOLD` and codes `0` and `1`; `Alarm:3` and `Alarm:5` have
+type `ALARM` and codes `3` and `5`. The raw `executionState` retains the full
+token, including suffixes that are not numeric. Unknown mode names remain
+available in the raw token and map to type `UNKNOWN`.
+
 ## Handshake and command acknowledgment
 
 `GrblMachineSession` owns one transport and one reader. It connects by requesting

@@ -16,6 +16,7 @@ import no.grblcommander.core.commands.Command
 import no.grblcommander.core.commands.CommandBuffer
 import no.grblcommander.core.commands.CommandResult
 import no.grblcommander.core.commands.CommandSource
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot
 
 class Operation internal constructor(
@@ -179,15 +180,16 @@ class Operation internal constructor(
         if (snapshot == lastSnapshot && !reevaluateDuplicate) return true
         if (snapshot != lastSnapshot) lastSnapshot = snapshot
 
-        val mode = snapshot.status?.executionState?.substringBefore(':')
+        val controllerState = snapshot.status?.state?.type
         val sequence = snapshot.reportSequence
         val fresh = snapshot.isFresh(now)
 
         val position = program.lineNumbers[snapshot.status?.executingLineNumber]?.takeIf {
-            fresh && (mode == "Run" || mode == "Hold") && sequence > sentAfterReport[it - 1]
+            fresh && (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.HOLD) &&
+                sequence > sentAfterReport[it - 1]
         }
         state.update {
-            val phase = if (it.phase == Phase.WAITING_FOR_IDLE && fresh && mode == "Idle" &&
+            val phase = if (it.phase == Phase.WAITING_FOR_IDLE && fresh && controllerState == ControllerStateType.IDLE &&
                 sequence > finalAckSequence
             ) Phase.COMPLETED else it.phase
             it.copy(phase = phase, executing = position.takeIf { phase !in terminal })

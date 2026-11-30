@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 
@@ -28,9 +29,9 @@ internal class CommandBuffer(
     private var snapshot = session.state.value
     private val gate = MutableStateFlow(Gate.OPEN)
     private var explicitlyHeld = false
-    private val controllerMode get() = snapshot.status?.executionState?.substringBefore(':')
+    private val controllerState get() = snapshot.status?.state
     private val controllerHold get() = snapshot.alarm != null || snapshot.status?.isAlarm == true ||
-        controllerMode == "Hold" || controllerMode == null
+        controllerState?.type == ControllerStateType.HOLD || controllerState == null
 
     init { updateGate() }
 

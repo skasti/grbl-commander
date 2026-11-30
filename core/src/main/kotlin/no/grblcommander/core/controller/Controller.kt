@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.withLock
 import no.grblcommander.core.commands.CommandBuffer
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.controllerSession
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.*
 
 /** Exclusive owner of one connection and at most one accepted execution. */
@@ -68,7 +69,8 @@ class Controller(
         val epoch = current.normalCommandEpoch
         val snapshot = current.state.value
         check(owner.isActive && !transitioning && active.value == null && snapshot.usable() &&
-            snapshot.isFresh(now) && snapshot.status?.executionState == "Idle" && snapshot.reportSequence > readyAfter)
+            snapshot.isFresh(now) && snapshot.status?.state?.type == ControllerStateType.IDLE &&
+            snapshot.reportSequence > readyAfter)
         val commandBuffer = CommandBuffer(current, operation.bufferCapacity, epoch)
         try {
             operation.prepare(commandBuffer, scope, snapshot)
@@ -136,7 +138,9 @@ class Controller(
                 operation = active.value
                 cycleHold = if (command == RealtimeCommand.CYCLE_START && operation != null) {
                     val snapshot = current.state.value
-                    check(snapshot.usable() && snapshot.isFresh(now) && snapshot.status?.executionState == "Hold:0")
+                    check(snapshot.usable() && snapshot.isFresh(now) && snapshot.status?.let {
+                        it.state.type == ControllerStateType.HOLD && it.state.code == 0
+                    } == true)
                     snapshot.lastHoldSequence
                 } else null
             }
@@ -148,8 +152,8 @@ class Controller(
                         snapshot.lastHoldSequence != cycleHold
                     ) return@withLock
                     // Ask for a fresh sample if the controller already left Hold during the realtime write.
-                    val mode = snapshot.status?.executionState?.substringBefore(':')
-                    mode == "Run" || mode == "Idle"
+                    val state = snapshot.status?.state
+                    state?.type == ControllerStateType.RUN || state?.type == ControllerStateType.IDLE
                 }
                 if (requestStatus) current.sendRealtime(RealtimeCommand.STATUS_QUERY)
             }
