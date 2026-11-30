@@ -4,6 +4,7 @@ import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.core.connection.ConnectionTestTransport
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.*
@@ -103,6 +104,50 @@ class CommandBufferTest {
         }
     }
 
+    @Test fun blocksDispatchForControllerStatesOutsideRunAndIdle() = exercise { transport, session ->
+        val blockedStates = listOf("Hold:0", "Door:1", "Sleep", "Home", "Jog", "Check", "FutureState")
+        var lineNumber = 1
+
+        for (state in blockedStates) {
+            val firstLine = lineNumber++
+            val secondLine = lineNumber++
+            val firstReply = CompletableDeferred<Unit>()
+            val buffer = CommandBuffer(session, 1)
+            buffer.bindReport { command, result, _ ->
+                if (command.line == firstLine && result is CommandResult.Reply) firstReply.complete(Unit)
+            }
+            buffer.enqueue(line(firstLine))
+            buffer.start(this)
+            assertEquals("G1 X$firstLine\n", transport.nextNonStatusWrite())
+            buffer.enqueue(line(secondLine))
+
+            val previousSequence = session.state.value.reportSequence
+            transport.emit("<$state>\n")
+            val blocked = session.state.first {
+                it.reportSequence > previousSequence && it.status?.executionState == state
+            }
+            awaitSuspended(buffer)
+            assertTrue(buffer.suspended, "Expected $state to suspend dispatch")
+            if (state == "FutureState") {
+                assertEquals(ControllerStateType.UNKNOWN, blocked.status?.state?.type)
+            }
+
+            transport.emit("ok\n")
+            firstReply.await()
+            assertTrue(transport.drainWrites().isEmpty(), "$state must block the queued command")
+
+            transport.emit("<Run>\n")
+            session.state.first {
+                it.reportSequence > blocked.reportSequence && it.status?.executionState == "Run"
+            }
+            awaitOpen(buffer)
+            assertEquals("G1 X$secondLine\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            buffer.finishProduction()
+            buffer.awaitClosed()
+        }
+    }
+
     @Test fun initializesSuspendedForAlarmSnapshotWithoutStatus() = exercise { transport, session ->
         transport.emit("ALARM:1\n")
         session.state.first { it.status == null && it.alarmCode == 1 }
@@ -121,6 +166,19 @@ class CommandBufferTest {
         assertTrue(buffer.suspended)
         buffer.close()
         buffer.awaitClosed()
+    }
+
+    @Test fun initializesSuspendedWithoutControllerStatus() = runBlocking {
+        val session = GrblMachineSession(ConnectionTestTransport(), this)
+        try {
+            val buffer = CommandBuffer(session)
+            assertTrue(buffer.suspended)
+            buffer.close()
+            buffer.awaitClosed()
+        } finally {
+            session.close()
+            session.awaitClosed()
+        }
     }
 
     @Test fun machineResumeDoesNotReleaseManualSuspension() = exercise { transport, session ->

@@ -65,7 +65,11 @@ internal class CommandBuffer(
             return
         }
 
-        gate.value = if (explicitlyHeld || controllerHold) Gate.SUSPENDED else Gate.OPEN
+        gate.value = when {
+            explicitlyHeld || controllerHold -> Gate.SUSPENDED
+            controllerState?.type !in setOf(ControllerStateType.RUN, ControllerStateType.IDLE) -> Gate.SUSPENDED
+            else -> Gate.OPEN
+        }
     }
 
     private var reportHandler: ((Command, CommandResult, MachineSnapshot) -> Unit)? = null

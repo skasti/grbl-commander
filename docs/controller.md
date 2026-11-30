@@ -21,13 +21,14 @@ write can still have an unknown reply. A failed write can have an uncertain
 transmission outcome.
 
 While active, the buffer observes session status and checks the current snapshot
-again before each dispatch claim. A Hold status pauses queued dispatch without
-cancelling a line already sent. Alarm and missing status also keep the controller
-gate closed. A later status outside Hold and Alarm clears that gate; in normal
-operation this is Run or Idle. This applies whether the machine entered or left
-Hold through software or physical controls. Sending Feed Hold alone does not
-pause the buffer; the reported Hold state does. Manual `hold()` and `resume()`
-remain a separate gate, so `resume()` cannot release a controller hold.
+again before each dispatch claim. Only Run and Idle status types open the
+controller gate. Hold, Alarm, Door, Sleep, Home, Jog, Check, unknown and missing
+states keep it closed. A blocked state pauses queued dispatch without cancelling
+a line already sent. A later Run or Idle status opens the gate. This applies
+whether the machine entered or left Hold through software or physical controls.
+Sending Feed Hold alone does not pause the buffer; the reported Hold state does.
+Manual `hold()` and `resume()` remain a separate gate, so `resume()` cannot
+override controller state.
 
 Finishing production drains the FIFO. Closing cancels the worker, discards
 queued commands and wakes suspended enqueue calls. Awaiting closure observes
