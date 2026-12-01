@@ -9,6 +9,9 @@ data class ControllerStatus(
     /** Includes optional/unknown grblHAL fields without assuming capability support. */
     val fields: Map<String, String>,
 ) {
+    /** Case-insensitive state type and numeric substate; [executionState] retains the exact token. */
+    val state: ControllerState get() = ControllerState.fromExecutionState(executionState)
+
     /** Executing N word sampled in this report, when supplied by the controller. */
     val executingLineNumber: Int? get() = fields["Ln"]?.takeIf { value ->
         value.isNotEmpty() && value.all { it in '0'..'9' }
@@ -21,9 +24,7 @@ data class ControllerStatus(
         else -> null
     }
 
-    val isAlarm: Boolean get() = executionState.substringBefore(':') == "Alarm"
+    val isAlarm: Boolean get() = state.type == ControllerStateType.ALARM
     /** Alarm substatus is optional; never interpret Hold/Run substates as alarm codes. */
-    val alarmCode: Int? get() = if (isAlarm) {
-        executionState.substringAfter(':', "").toIntOrNull()?.takeIf { it > 0 }
-    } else null
+    val alarmCode: Int? get() = state.code?.takeIf { isAlarm && it > 0 }
 }

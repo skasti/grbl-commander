@@ -470,7 +470,7 @@ class GrblMachineSession(
         }
         pending = null
         refreshSynchronization()
-        request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList())))
+        request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList()), state.value.reportSequence))
     }
 
     /** Keep one tombstone for a transmitted line; only its acknowledgment can drain it. */

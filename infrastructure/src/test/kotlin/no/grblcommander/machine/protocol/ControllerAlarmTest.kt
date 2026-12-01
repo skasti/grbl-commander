@@ -29,6 +29,16 @@ class ControllerAlarmTest {
         }
     }
 
+    @Test fun `alarm mode and code parsing ignore case`() {
+        for ((state, code) in listOf("aLaRm:3" to 3, "ALARM:5" to 5)) {
+            val status = assertIs<GrblMessage.Status>(GrblProtocol.parse("<$state|MPos:0,0,0>")).report
+            assertEquals(ControllerStateType.ALARM, status.state.type)
+            assertEquals(code, status.state.code)
+            assertTrue(status.isAlarm)
+            assertEquals(code, status.alarmCode)
+        }
+    }
+
     @Test fun `blocking loop flag is independent of retained critical alarm code`() {
         val blocking = assertIs<GrblMessage.Status>(GrblProtocol.parse("<Alarm:1|FW:grblHAL|\$C:1>")).report
         val afterReset = assertIs<GrblMessage.Status>(GrblProtocol.parse("<Alarm:1|FW:grblHAL>")).report

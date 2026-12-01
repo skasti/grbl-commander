@@ -19,6 +19,25 @@ class GrblProtocolTest {
         assertEquals("120,8000", message.report.fields["FS"])
     }
 
+    @Test fun `execution state parsing ignores case and retains raw suffix`() {
+        val cases = listOf(
+            Pair("hOlD:0", ControllerState.HOLD_0),
+            Pair("HOLD:1", ControllerState.HOLD_1),
+            Pair("aLaRm:3", ControllerState(ControllerStateType.ALARM, 3)),
+            Pair("ALARM:5", ControllerState(ControllerStateType.ALARM, 5)),
+            Pair("rUn", ControllerState.RUN),
+            Pair("iDlE", ControllerState.IDLE),
+            Pair("Hold:pause", ControllerState.HOLD),
+            Pair("unknown:3", ControllerState(ControllerStateType.UNKNOWN, 3)),
+        )
+
+        for ((rawMode, expectedState) in cases) {
+            val status = assertIs<GrblMessage.Status>(GrblProtocol.parse("<$rawMode|MPos:0,0,0>")).report
+            assertEquals(rawMode, status.executionState)
+            assertEquals(expectedState, status.state)
+        }
+    }
+
     @Test fun `executing line belongs to the individual sampled report`() {
         for ((field, expected) in listOf("|Ln:42" to 42, "|Ln:10000000" to 10_000_000,
             "" to null, "|Ln:-1" to null, "|Ln:x" to null, "|Ln:10000001" to null)) {
