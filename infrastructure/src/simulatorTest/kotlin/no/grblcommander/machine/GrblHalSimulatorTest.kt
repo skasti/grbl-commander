@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.CommandCorrelationException
+import no.grblcommander.machine.session.CommunicationEvent
+import no.grblcommander.machine.session.StopOutcome
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.tcp.TcpTransport
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.milliseconds
@@ -180,6 +183,41 @@ class GrblHalSimulatorTest {
                 } finally { simulator.close() }
             }
             assertFalse(simulator.process.isAlive)
+        }
+    }
+
+    @Test fun `official stop abandons the dwell reply and allows a fresh command without reset`() = runBlocking<Unit> {
+        Simulator(directory).use { simulator ->
+            val session = simulator.connect(this)
+            try {
+                withTimeout(10.seconds) {
+                    supervisorScope {
+                        if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                        val sequence = session.state.value.reportSequence
+                        session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL)
+                        session.state.first { it.reportSequence > sequence && it.status?.fields?.get("FW") == "grblHAL" }
+                        val dwell = async { session.executeLine("G4 P60") }
+                        session.communication.first { event ->
+                            event.direction == CommunicationEvent.Direction.TX && event.text == "G4 P60\n"
+                        }
+                        session.queryStatus()
+                        assertFalse(dwell.isCompleted)
+                        val stopped = assertIs<StopOutcome.FirmwareReported>(session.stop())
+                        assertEquals("Idle", stopped.status?.executionState)
+                        assertFailsWith<CommandCorrelationException> { dwell.await() }
+                        assertTrue(session.state.value.normalCommandsSynchronized)
+                        val parser = session.executeLine("\$G")
+                        assertTrue(parser.accepted)
+                        assertTrue(parser.responseLines.any { it.startsWith("[GC:") })
+                        assertTrue(session.recentCommunication.none {
+                            it.direction == CommunicationEvent.Direction.TX && it.text == "0x18"
+                        })
+                    }
+                }
+            } finally {
+                session.close()
+                withContext(NonCancellable) { session.awaitClosed() }
+            }
         }
     }
 

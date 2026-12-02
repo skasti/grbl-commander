@@ -1,6 +1,7 @@
 package no.grblcommander.machine.session
 
 import java.io.IOException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -125,28 +126,38 @@ class GrblMachineSessionRecoveryTest {
         }
     }
 
-    @Test fun `cancellation before realtime admission sends nothing and keeps normal correlation`() = runBlocking<Unit> {
+    @Test fun `cancelling a realtime writer wait sends nothing and preserves the old reply slot`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             for (command in listOf(RealtimeCommand.STATUS_QUERY, RealtimeCommand.SOFT_RESET)) {
-                val transport = InMemoryTransport()
-                val session = connected(this, transport)
-                val releaseWrite = CompletableDeferred<Unit>()
-                transport.onWrite = { if (it == "\$I\n") releaseWrite.await() }
-                try {
-                    val line = async { session.executeLine("\$I") }
-                    assertEquals("\$I\n", transport.writes.receive())
-                    val realtime = launch { session.sendRealtime(command) }
-                    yield()
-                    realtime.cancelAndJoin()
-                    assertEquals(Connection.CONNECTED, session.state.value.connection)
-                    assertNull(session.state.value.lastRealtimeFailure)
-                    releaseWrite.complete(Unit)
-                    session.sendRealtime(RealtimeCommand.FEED_HOLD)
-                    assertEquals("!", transport.writes.receive())
-                    transport.emit("ok\n")
-                    assertTrue(line.await().accepted)
-                    assertTrue(transport.writes.tryReceive().isFailure)
-                } finally { session.close(); session.awaitClosed() }
+                supervisorScope {
+                    val transport = InMemoryTransport()
+                    val session = connected(this, transport)
+                    val releaseWrite = CompletableDeferred<Unit>()
+                    transport.onWrite = { if (it == "\$I\n") releaseWrite.await() }
+                    try {
+                        val line = async { session.executeLine("\$I") }
+                        assertEquals("\$I\n", transport.writes.receive())
+                        val realtime = launch(start = CoroutineStart.UNDISPATCHED) { session.sendRealtime(command) }
+                        if (command == RealtimeCommand.SOFT_RESET) {
+                            assertTrue(session.state.value.resetInProgress)
+                            assertFalse(session.state.value.normalCommandsSynchronized)
+                        }
+                        realtime.cancelAndJoin()
+                        assertEquals(Connection.CONNECTED, session.state.value.connection)
+                        assertNull(session.state.value.lastRealtimeFailure)
+                        releaseWrite.complete(Unit)
+                        session.sendRealtime(RealtimeCommand.FEED_HOLD)
+                        assertEquals("!", transport.writes.receive())
+                        transport.emit("ok\n")
+                        if (command == RealtimeCommand.SOFT_RESET) {
+                            assertFailsWith<CommandCorrelationException> { line.await() }
+                            session.state.first { it.normalCommandsSynchronized }
+                        } else {
+                            assertTrue(line.await().accepted)
+                        }
+                        assertTrue(transport.writes.tryReceive().isFailure)
+                    } finally { session.close(); session.awaitClosed() }
+                }
             }
         }
     }
@@ -158,10 +169,8 @@ class GrblMachineSessionRecoveryTest {
             try {
                 val line = async { session.executeLine("\$I") }
                 assertEquals("\$I\n", transport.writes.receive())
-                for (command in listOf(RealtimeCommand.STATUS_QUERY, RealtimeCommand.SOFT_RESET)) {
-                    transport.localWriteFailure = IllegalArgumentException("local rejection")
-                    assertFailsWith<IllegalArgumentException> { session.sendRealtime(command) }
-                }
+                transport.localWriteFailure = IllegalArgumentException("local rejection")
+                assertFailsWith<IllegalArgumentException> { session.sendRealtime(RealtimeCommand.STATUS_QUERY) }
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertTrue(session.state.value.lastRealtimeFailure!!.contains("local rejection"))
                 assertTrue(session.state.value.normalCommandsSynchronized)
@@ -174,6 +183,35 @@ class GrblMachineSessionRecoveryTest {
                 transport.emit("ok\n")
                 assertTrue(next.await().accepted)
             } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
+    @Test fun `known unsent reset invalidates the old epoch and lets its old reply drain`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                supervisorScope {
+                    val epoch = session.normalCommandEpoch
+                    val line = async { session.executeLine("\$I") }
+                    assertEquals("\$I\n", transport.writes.receive())
+                    transport.localWriteFailure = IllegalArgumentException("reset locally rejected")
+                    assertFailsWith<IllegalArgumentException> { session.reset() }
+                    assertFailsWith<CommandCorrelationException> { line.await() }
+                    assertTrue(session.normalCommandEpoch > epoch)
+                    assertFalse(session.state.value.resetRequired)
+                    assertFalse(session.state.value.normalCommandsSynchronized)
+                    transport.emit("ok\n")
+                    session.state.first { it.normalCommandsSynchronized }
+                    val next = async { session.executeLine("\$G") }
+                    assertEquals("\$G\n", transport.writes.receive())
+                    transport.emit("ok\n")
+                    assertTrue(next.await().accepted)
+                }
+            } finally {
+                session.close()
+                session.awaitClosed()
+            }
         }
     }
 

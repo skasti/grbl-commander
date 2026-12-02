@@ -4,6 +4,7 @@ import java.io.Closeable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.ControllerStatus
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
@@ -24,7 +25,7 @@ interface MachineSession : Closeable {
      */
     suspend fun executeLine(command: String): CommandAcknowledgment
     /** A session-local fence invalidated by a reset, alarm or uncertain response. */
-    val normalCommandEpoch: Long get() = 0L
+    val normalCommandEpoch: Long get() = state.value.commandEpoch
     /**
      * Submit a line only while the caller's correlation fence holds. Invoke [onSent] once
      * after a successful full write and before awaiting its response. Invoke [onUncertainWrite]
@@ -63,6 +64,26 @@ interface MachineSession : Closeable {
         checkAdmission()
         sendRealtime(command)
     }
+    /** Validate Cycle Start at the shared writer before sending the realtime byte. */
+    suspend fun cycleStart(
+        requireHold: Boolean,
+        isFresh: (MachineSnapshot) -> Boolean,
+        checkApplication: (MachineSnapshot) -> Unit,
+        onWritten: (Long) -> Unit,
+    ) {
+        sendRealtime(RealtimeCommand.CYCLE_START) {
+            val snapshot = state.value
+            val controllerState = snapshot.status?.state
+            val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
+            val idleAllowed = !requireHold && controllerState?.type == ControllerStateType.IDLE
+            check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
+                snapshot.alarmCode == null && isFresh(snapshot) && (holdComplete || idleAllowed)) {
+                "Cycle Start requires eligible fresh Idle or Hold:0"
+            }
+            checkApplication(snapshot)
+        }
+        onWritten(state.value.reportSequence)
+    }
     /**
      * Explicitly reset once and await an initialization banner plus a fresh status report
      * on the same transport. Never replay old lines, unlock or home automatically.
@@ -74,8 +95,11 @@ interface MachineSession : Closeable {
         reset()
         return normalCommandEpoch
     }
-    /** Coordinate firmware stop with command invalidation where the protocol supports it. */
-    suspend fun stop(): StopOutcome = StopOutcome.Unavailable("Firmware Stop is unavailable for this session")
+    /**
+     * Coordinate firmware Stop. [reserve] checks caller ownership and invokes
+     * the supplied barrier installation in the same synchronous critical section.
+     */
+    suspend fun stop(reserve: (() -> Unit) -> Unit = { it() }): StopOutcome = StopOutcome.Unavailable("Firmware Stop is unavailable for this session")
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
     /**

@@ -134,7 +134,9 @@ A regular `error:n` rejects only its own line.
 ## Reset and recovery
 
 `reset()` (also used by `sendRealtime(SOFT_RESET)`) sends one explicit reset byte (`0x18`)
-on the existing transport, invalidates pending/queued work and waits under a
+on the existing transport. The session closes normal admission, invalidates
+the old epoch and settles its outstanding acknowledgment wait before queuing
+the reset byte at the shared writer. It then waits under a
 bounded deadline for the initialization banner and a subsequent status report.
 Pre-banner statuses and acknowledgments cannot restore synchronization. The
 banner is the core's parser/input-buffer reset boundary. It discards old response
@@ -210,31 +212,41 @@ pinned source findings and simulator versus in-memory verification coverage.
 
 ## Firmware Stop
 
-`stop()` uses the grblHAL experimental `CMD_STOP` (Ctrl+Y, `0x19`). It
-requires identified grblHAL and a recent Idle, Run, Hold or Door report.
-Identification can come from a grblHAL banner, firmware information or an
-all-fields status report. Homing and blocking or unknown states do not
-qualify. The session invalidates its ordinary-command epoch and outstanding
-response before acquiring the existing writer for a single Stop byte.
+`stop()` uses grblHAL's experimental Ctrl+Y (`0x19`). The attempt requires
+identified grblHAL and a recent Idle, Run, Hold or Door report. The session
+installs its command barrier before waiting for the writer. Unsent requests
+from the old epoch cannot write once the writer becomes available. A known
+unsent rejection reports an unavailable Stop. An ambiguous write or missing
+confirmation keeps ordinary dispatch restricted on that session.
 
-At the pinned grblHAL revision, the receive handler clears the partial line
-and cancels buffered input. The realtime handler cancels motion, resets the
-planner and parser, switches off spindle and coolant, and can report Idle
-or Door. Stop feedback is conditional. `FirmwareReported` means the same
-session emitted `[MSG:Stop]` followed by an Idle, Door or Alarm report.
-The returned state is the report's actual state. Missing feedback, interrupted
-I/O or an unexpected subsequent state leaves the outcome unconfirmed.
+At grblHAL Core revision `a53a16a`, the realtime byte handler clears the
+input line and cancels buffered input. The foreground Stop handler sets
+`sys.cancel`, stops active stepping where applicable, clears the planner
+and initializes the parser, then stops spindle and coolant. The command
+loop suppresses the old reply on `ABORTED` before it returns to normal line
+processing. A reply already emitted can still arrive before confirmation.
+The ordered transport stream and a Stop confirmation therefore provide a
+boundary for the previous command slot.
 
-Stop has no general banner or acknowledgment-correlation boundary across
-drivers and plugins. The session ignores ordinary replies and keeps normal
-admission closed after the attempt. A separate explicit reset with banner and
-status synchronization restores the protocol boundary. The reported `Ln`
-is an observation and cannot act as a restart cursor. Controlled transports
-cover these protocol paths. Physical firmware and driver behavior require
+A `[MSG:Stop]` received during the session's own transmitted Stop attempt
+confirms that boundary. The next status provides the actual machine state. Missing status leaves the
+machine observation unavailable until a new report.
+Ordinary dispatch can reopen without Reset, subject to the session's
+remaining alarm and readiness checks. Outside a pending Stop, the same text
+is ordinary information. Firmware feedback can be absent in blocking alarm
+paths, and firmware Stop cannot cancel homing. A status report alone leaves
+Stop unconfirmed. Explicit Reset is available when correlation cannot be
+established. Session replacement creates a fresh connection handshake;
+it does not certify old work or provide a restart cursor.
+
+The simulator exercises the ordinary dwell interruption and subsequent
+command on ordered TCP. Physical controller and driver behavior require
 hardware verification.
 
-- [Pinned grblHAL stop handling](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L554)
-- [Pinned grblHAL input interception](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L855)
+- [grblHAL Core command interception](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L855-L866)
+- [grblHAL Core Stop handler and status ordering](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L554-L613)
+- [grblHAL Core pending reply suppression](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L271-L288)
+- [grblHAL Core reset initialization and banner](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/grbllib.c#L482-L501)
 
 ## Controller compatibility requirements
 
