@@ -48,6 +48,44 @@ class CommandBufferTest {
         assertEquals(listOf(1, 2, 3), replies)
     }
 
+    @Test fun queuedAndAwaitedCommandsUseTheSameFifoAndPreserveReplies() = exercise { transport, session ->
+        val buffer = CommandBuffer(session, capacity = 2, continueAfterRejection = true)
+        buffer.start(this)
+        try {
+            buffer.enqueue(line(1))
+            buffer.enqueue(line(2))
+            val awaited = async { buffer.execute(line(3)) }
+            assertEquals("G1 X1\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            assertEquals("G1 X2\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            assertEquals("G1 X3\n", transport.nextNonStatusWrite())
+            transport.emit("error:20\n")
+            assertEquals(20, awaited.await().errorCode)
+        } finally {
+            buffer.close()
+            buffer.awaitClosed()
+        }
+    }
+
+    @Test fun invalidationSettlesAnImmediateWaiterBehindAQueuedLine() = exercise { transport, session ->
+        val buffer = CommandBuffer(session, capacity = 2)
+        buffer.start(this)
+        try {
+            buffer.enqueue(line(1))
+            assertEquals("G1 X1\n", transport.nextNonStatusWrite())
+            val result = async(start = CoroutineStart.UNDISPATCHED) { runCatching { buffer.execute(line(2)) } }
+            buffer.invalidate()
+            assertTrue(result.await().isFailure)
+            transport.emit("ok\n")
+            buffer.awaitClosed()
+            assertTrue(transport.drainWrites().isEmpty())
+        } finally {
+            buffer.close()
+            buffer.awaitClosed()
+        }
+    }
+
     @Test fun waitsForPermissionBeforeSendingNextCommand() = exercise { transport, session ->
         val firstReply = CompletableDeferred<Unit>()
         val buffer = CommandBuffer(session, 1)

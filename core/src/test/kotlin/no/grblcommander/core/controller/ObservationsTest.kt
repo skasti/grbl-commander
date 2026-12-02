@@ -181,7 +181,12 @@ class ObservationsTest {
         }
 
         override suspend fun reset() {
-            onReset()
+            state.value = state.value.copy(resetInProgress = true)
+            try {
+                onReset()
+            } finally {
+                state.value = state.value.copy(resetInProgress = false)
+            }
         }
 
         override fun close() {

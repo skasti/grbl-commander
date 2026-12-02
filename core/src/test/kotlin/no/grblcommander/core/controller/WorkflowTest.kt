@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.CORE_TEST_TIMEOUT
+import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
@@ -45,7 +46,7 @@ class WorkflowTest {
         val command = async { controller.executeLine("G4 P0") }
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         assertNotNull(controller.activeOperation.value)
-        assertFailsWith<IllegalStateException> { controller.run(Operation(listOf("G4 P0"), CommandSource.MDI)) }
+        assertFailsWith<IllegalStateException> { controller.run(GCodeOperation(listOf("G4 P0"), CommandSource.MDI)) }
         transport.emit("error:20\n")
         assertEquals(20, command.await().errorCode)
         assertNull(controller.activeOperation.value)
@@ -62,14 +63,16 @@ class WorkflowTest {
 
     @Test fun listingWorkflowRetainsOwnershipThroughRestoringDirectory() = scenario { controller, transport ->
         val mayRestore = CompletableDeferred<Unit>()
-        val workflow = CommandWorkflow {
-            val directory = send("\$CWD").responseLines.single()
-            check(send("\$CD=/jobs").accepted)
-            try {
-                send("\$LS")
-            } finally {
-                mayRestore.await()
-                if (canSend) check(send("\$CD=$directory").accepted)
+        val workflow = WorkflowOperation { session, epoch, _ ->
+            withCommands(session, epoch) {
+                val directory = execute("\$CWD").responseLines.single()
+                check(execute("\$CD=/jobs").accepted)
+                try {
+                    execute("\$LS")
+                } finally {
+                    mayRestore.await()
+                    if (canSend) check(execute("\$CD=$directory").accepted)
+                }
             }
         }
 
@@ -82,7 +85,7 @@ class WorkflowTest {
         transport.emit("error:20\n")
         assertSame(workflow, controller.activeOperation.value)
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
-        assertFailsWith<IllegalStateException> { controller.run(Operation(listOf("G4 P0"), CommandSource.MDI)) }
+        assertFailsWith<IllegalStateException> { controller.run(GCodeOperation(listOf("G4 P0"), CommandSource.MDI)) }
         mayRestore.complete(Unit)
         assertEquals("\$CD=/saved\n", transport.nextNonStatusWrite())
         assertSame(workflow, controller.activeOperation.value)
@@ -113,7 +116,7 @@ class WorkflowTest {
                 assertEquals(
                     listOf("Controller reset skipped: startup has no operator consent.",
                         "\$I rejected: error:20.", "\$# acknowledged.", "\$G acknowledged."),
-                    setup.results.value,
+                    setup.awaitResult(),
                 )
             } finally {
                 controller.close()
@@ -131,7 +134,12 @@ class WorkflowTest {
         assertSame(setup, controller.activeOperation.value)
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
         assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
-        assertEquals("Controller reset synchronized.", setup.results.value.single())
+        transport.emit("ok\n")
+        assertEquals("\$#\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("\$G\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("Controller reset synchronized.", setup.awaitResult().first())
     }
 
     @Test fun alarmAfterConfiguredResetInvalidatesTheReturnedQueryEpoch() = scenario { controller, _ ->
@@ -150,31 +158,33 @@ class WorkflowTest {
         setup.awaitFinished()
         assertEquals("\u0018", transport.nextNonStatusWrite())
         assertTrue(transport.drainWrites().all { it == "?" })
-        assertTrue(setup.results.value.last().contains("Remaining queries skipped"))
+        assertTrue(setup.awaitResult().last().contains("Remaining queries skipped"))
     }
 
-    @Test fun operatorResetRetiresSetupBeforeWritingResetAndSkipsRemainingQueries() = scenario { controller, _ ->
+    @Test fun operatorResetInvalidatesSetupAndSkipsRemainingQueries() = scenario { controller, _ ->
         val transport = ConnectionTestTransport()
         controller.connect(GrblMachineSession(transport, this), PostConnectActions())
         val setup = assertNotNull(controller.latestPostConnect.value)
         assertEquals("\$I\n", transport.nextNonStatusWrite())
         controller.reset()
         assertEquals("\u0018", transport.nextNonStatusWrite())
+        assertTrue(setup.awaitResult().single().contains("Remaining queries skipped"))
         assertNull(controller.activeOperation.value)
-        assertTrue(setup.results.value.single().contains("interrupted"))
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun resetSkipsDirectoryRestorationEvenDuringNonCancellableCleanup() = scenario { controller, transport ->
         val cleanupAllowed = CompletableDeferred<Boolean>()
-        val workflow = CommandWorkflow {
-            check(send("\$CD=/jobs").accepted)
-            try {
-                send("\$LS")
-            } finally {
-                withContext(NonCancellable) {
-                    cleanupAllowed.complete(canSend)
-                    if (canSend) send("\$CD=/saved")
+        val workflow = WorkflowOperation { session, epoch, _ ->
+            withCommands(session, epoch) {
+                check(execute("\$CD=/jobs").accepted)
+                try {
+                    execute("\$LS")
+                } finally {
+                    withContext(NonCancellable) {
+                        cleanupAllowed.complete(canSend)
+                        if (canSend) execute("\$CD=/saved")
+                    }
                 }
             }
         }
@@ -189,6 +199,31 @@ class WorkflowTest {
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 
+    @Test fun externalResetCanProceedWhileWorkflowRetainsItsReservationForCleanup() = scenario { controller, transport ->
+        val finishCleanup = CompletableDeferred<Unit>()
+        val workflow = WorkflowOperation { session, epoch, _ ->
+            withCommands(session, epoch) {
+                try {
+                    execute("\$I")
+                } finally {
+                    finishCleanup.await()
+                }
+            }
+        }
+        controller.run(workflow)
+        assertEquals("\$I\n", transport.nextNonStatusWrite())
+        try {
+            controller.reset()
+            assertEquals("\u0018", transport.nextNonStatusWrite())
+            assertSame(workflow, controller.activeOperation.value)
+            assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
+        } finally {
+            finishCleanup.complete(Unit)
+        }
+        assertFailsWith<CommandOutcomeUnknownException> { workflow.awaitResult() }
+        assertNull(controller.activeOperation.value)
+    }
+
     @Test fun missingQueryReplyEndsSetupEvenAfterItsReplyArrivesLate() = scenario { controller, _ ->
         val transport = ConnectionTestTransport()
         val session = GrblMachineSession(transport, this, commandTimeout = 150.milliseconds)
@@ -200,6 +235,6 @@ class WorkflowTest {
         transport.emit("ok\n")
         controller.state.first { it.normalCommandsSynchronized }
         assertTrue(transport.drainWrites().all { it == "?" })
-        assertTrue(setup.results.value.single().contains("Remaining queries skipped"))
+        assertTrue(setup.awaitResult().single().contains("Remaining queries skipped"))
     }
 }

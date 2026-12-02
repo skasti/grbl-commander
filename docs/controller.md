@@ -1,34 +1,20 @@
 # Controller execution buffer
 
-The internal `core.controller.CommandBuffer` binds one FIFO and one lazy dispatch
-worker to a machine session and its command epoch. Its default queue holds eight
-commands plus one held by the worker. One source producer can also be suspended
-while enqueueing its next line. The desktop uses the separate
-[controller connection](controller-connection.md).
+The internal `core.commands.CommandBuffer` binds a bounded FIFO and its
+dispatch worker to one session and command epoch. Its default capacity holds
+eight queued commands plus the command held by the worker.
+`enqueue(command)` waits for capacity and returns. `execute(command)` joins
+the same FIFO and waits for that command's correlated reply. Rejected lines
+and interrupted or uncertain outcomes are reported separately. A sequential
+workflow can choose whether to submit a successor after a correlated error.
 
-The operation supplies its execution scope and starts the buffer once. The buffer creates and manages its private worker as a child of that
-execution. Cancelling the execution retires the buffer even while it waits for
-an acknowledgment. Calling `hold()` gates new sends and retains queued and
-worker-held lines.
-A send already handed to the transport can settle while held. The worker checks
-the gate again after obtaining the session writer. If the gate closed while it
-waited, the unsent line stays with the worker. The buffer reports transmission
-and reply events with their source position. A failure stops dispatch. A
-correlated rejection stops dispatch by default. A sequential workflow can
-handle rejection explicitly before enqueueing the next command.
-
-The line-based gate opens on Run or Idle and blocks while the machine reports
-Hold, Alarm, Door, Sleep, Home, Jog, Check, unknown or missing state. A separate
-requested Hold gate stays closed through subsequent reports until an eligible
-Cycle Start and a later fresh Run or Idle report. A Hold reported by the
-machine independently of a software request follows the controller's reported
-Run or Idle transition. Closure permanently prevents further dispatch.
-
-Finishing production drains the FIFO. Closing cancels the worker, discards
-queued commands and wakes suspended enqueue calls. Awaiting closure observes
-worker termination, including settlement of the in-flight session call.
-The session remains owned by the caller. Physical completion and realtime
-machine control are separate from this local lifecycle.
+A program's dispatch policy allows Run and Idle. The worker checks this
+policy and the software Hold gate again when it acquires the session writer.
+A closed gate keeps the unsent line with the worker. Finishing production
+drains the FIFO. Epoch invalidation retires the buffer and wakes queued
+producers and result waiters. An already claimed physical write can settle.
+Closing the buffer cancels the worker. Both paths permanently retire the
+buffer, and local disposal sends no realtime control.
 
 ## Session and execution ownership
 
@@ -41,51 +27,32 @@ connection and retains its endpoint. `reconfigure(endpoint)` selects an
 endpoint without connecting. A replacement begins after the old handshake,
 operation, poller, observers and transport have terminated.
 
-The Controller uses one atomic reservation for line-based runs, manual
-commands and post-connect setup. `activeOperation` publishes the exact
-single-use `ControllerOperation` and retains it until its worker and cleanup
-finish. `run(operation)` checks the workflow's readiness policy, including a
-synchronized Idle report at most three seconds old for line-based runs.
-`executeLine(command)` validates the line and admits a single-command workflow
-from fresh synchronized Idle, Alarm or Check. The session applies its protocol
-and alarm restrictions at dispatch. After a manual command retires, the next
-admission requires a newer status report. An ambiguous write or acknowledgment
-can surface as `CommandOutcomeUnknownException`.
+The Controller uses one atomic reservation for all operations.
+`activeOperation` publishes the exact single-use `Operation` through its
+terminal cleanup. Each operation supplies its readiness, execution and
+completion policies. `run(operation)` verifies a fresh report and exclusive
+ownership before it starts the supplied operation under the session lifetime.
+`executeLine(command)` uses a single-command workflow. See
+[operation behavior](machine-operations.md#source-owned-controller-operations).
 
 `connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
-post-connect choices. A manual attempt with reset enabled requires confirmation
-for that attempt. Startup suppresses reset and connects at most once before
-manual connection or endpoint actions. Setup reserves dispatch before the
-connected Controller becomes available to the caller. Connect returns after
-the handshake while setup owns its own lifetime. `latestPostConnect` retains
-the setup handle and its bounded results for the latest attempt. See
-[workflow completion](machine-operations.md#manual-commands-and-post-connect-work).
+post-connect choices and per-attempt reset consent. Startup reserves setup
+without reset. Connect returns after the handshake and after reserving the
+post-connect workflow, which continues in its own lifetime. `latestPostConnect`
+exposes the workflow and its bounded diagnostics. Explicit connection and endpoint
+actions supersede a delayed startup attempt.
 
 `sendRealtime(STATUS_QUERY)` requests a report and `queryStatus()` awaits a
-subsequent report. Status and Feed Hold use the realtime writer independently of command
-acknowledgments and queue capacity. A software Feed Hold gates the line run as
-soon as it is requested. The reported Hold state remains a separate
-observation. Cycle Start rechecks synchronized, fresh Idle or Hold:0 at the
-writer. During an active line run, Idle must be newer than the requested Hold.
-`resumeFeedHold()` specifically requires Hold:0. Pending setup, reset and
-unavailable controller states block Cycle Start.
+subsequent one. The session writer validates Cycle Start against fresh
+synchronized Idle or Hold:0. `resumeFeedHold()` specifically requires Hold:0.
+The active operation supplies its own Hold and Cycle Start policy.
 
-`stop(operation)` accepts only the current operation, then closes admission
-and awaits its sending work before asking the session to stop firmware work.
-It returns observable stop evidence or a reason why the outcome could not be
-confirmed. A stopped or unconfirmed attempt requires explicit reset recovery
-before ordinary work, including across a reconnect. `requiresRecovery` exposes
-this Controller admission restriction. See the
-[session Stop contract](grbl-session.md#firmware-stop).
-
-Reset, replacement, disconnect and shutdown interrupt the operation and await
-its cleanup. A session failure or invalidated command epoch also interrupts the
-affected operation. Controller forwards session snapshots to the operation;
-command-buffer reports carry the snapshot current at the event as well. The
-operation consumes these snapshots without reading the session, and ignores
-duplicate status observations. It reevaluates the event snapshot after command
-results update operation progress.
-
+`reset()` delegates to the current session. `stop(operation)` checks the
+active reservation atomically with session barrier acceptance. Stop and Reset
+preempt normal command admission and let operations handle the resulting epoch
+change. Session replacement, disconnect and shutdown cancel attached work and
+await its termination. See [session recovery](grbl-session.md#reset-and-recovery)
+and [firmware Stop](grbl-session.md#firmware-stop).
 
 ## Polling and traffic
 

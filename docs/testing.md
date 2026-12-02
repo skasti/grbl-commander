@@ -28,7 +28,7 @@ persistence, cancellation, timeout, reconnect and concurrent operations.
 
 The shared [Controller](controller.md) tests use controlled transports for
 exclusive workflow admission, post-connect consent and result handling,
-write-time Hold gating, Stop feedback and explicit reset recovery. Coroutine
+write-time Hold gating, scoped Stop confirmation and explicit reset recovery. Coroutine
 virtual time covers handshake and replacement ordering, paced polling and
 bounded diagnostics under a stalled subscriber. To run this suite with the
 bounded command buffer tests:
@@ -73,7 +73,7 @@ binary is missing. Each test process gets an isolated working directory/EEPROM,
 uses `-p <port>` for raw TCP and waits for readiness with a deadline. Bounded
 graceful or forced cleanup runs in `finally`, including on assertion failures.
 Tests cover `$I`, parsed `?` status, `$G`, command rejection, peer disconnection,
-process cleanup and [alarm recovery](grbl-alarms.md#verification-coverage). Linux CI runs this as a
+process cleanup, Stop during a dwell followed by ordinary dispatch, and [alarm recovery](grbl-alarms.md#verification-coverage). Linux CI runs this as a
 separate job. Physical serial ports, virtual-PTY simulator
 integration and controller hardware are outside the automated coverage.
 The upstream simulator is experimental with approximately real-time timing;

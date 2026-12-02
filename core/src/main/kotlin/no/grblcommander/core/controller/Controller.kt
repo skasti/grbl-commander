@@ -11,7 +11,6 @@ import no.grblcommander.core.STATUS_POLL_INTERVAL
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
-import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
 
@@ -24,12 +23,11 @@ class Controller(
     private val scope = CoroutineScope(parent.coroutineContext + owner)
     private val gate = Any()
     private val lifecycle = Mutex()
-    private val realtime = Mutex()
     private val machine = MutableStateFlow(MachineSnapshot())
     val state = machine.asStateFlow()
-    private val active = MutableStateFlow<ControllerOperation?>(null)
+    private val active = MutableStateFlow<Operation?>(null)
     val activeOperation = active.asStateFlow()
-    private val postConnect = MutableStateFlow<PostConnectOperation?>(null)
+    private val postConnect = MutableStateFlow<WorkflowOperation<List<String>>?>(null)
     val latestPostConnect = postConnect.asStateFlow()
 
     data class SessionIdentity(val id: Long, val endpoint: ControllerEndpoint)
@@ -38,13 +36,13 @@ class Controller(
 
     private class Connection(val session: MachineSession, val traffic: ControllerTrafficHistory.Source) {
         var phase = ConnectionPhase.HANDSHAKE
+        var readyAfter = -1L
         lateinit var handshake: Deferred<Unit>
         lateinit var observer: Job
         var statusPoller: Job? = null
     }
 
     private var connection: Connection? = null
-    private val session get() = connection?.session
     private var nextSessionId = 0L
     private var startupEligible = true
     private val selected = MutableStateFlow<ControllerEndpoint?>(null)
@@ -61,11 +59,6 @@ class Controller(
         return snapshot.connection == MachineSnapshot.Connection.CONNECTED && snapshot.isFresh(now)
     }
 
-    private var transitioning = false
-    private val recoveryRequired = MutableStateFlow(false)
-    val requiresRecovery = recoveryRequired.asStateFlow()
-    private var readyAfter = -1L
-    private var activeEpoch: Long? = null
 
     enum class ConnectionIntent { MANUAL, STARTUP }
 
@@ -95,14 +88,14 @@ class Controller(
         val suppressed = resetConfigured && intent == ConnectionIntent.STARTUP
         check(!reset || resetConfirmed) { "Confirm controller reset for this connection attempt" }
         val queries = actions?.queries().orEmpty()
-        val setup = if (resetConfigured || queries.isNotEmpty()) PostConnectOperation(reset, queries, suppressed) else null
+        val setup = if (resetConfigured || queries.isNotEmpty()) postConnectOperation(reset, queries, suppressed) else null
         replace(endpoint, intent, setup, create)
     }
 
     private suspend fun replace(
         endpoint: ControllerEndpoint,
         intent: ConnectionIntent,
-        setup: PostConnectOperation?,
+        setup: WorkflowOperation<List<String>>?,
         create: () -> MachineSession,
     ) {
         val entry = lifecycle.withLock {
@@ -128,16 +121,14 @@ class Controller(
                 }
                 val entry = Connection(next, history.Source(next, sessionId, scope))
                 connection = entry
-                readyAfter = -1
                 machine.value = MachineSnapshot(connection = MachineSnapshot.Connection.CONNECTING)
                 entry.handshake = scope.async(start = CoroutineStart.LAZY) {
                     next.connect()
                     synchronized(gate) {
                         check(owner.isActive && connection === entry && entry.phase == ConnectionPhase.HANDSHAKE)
                         check(next.state.value.connection == MachineSnapshot.Connection.CONNECTED)
-                        val availableSetup = setup?.takeIf { !recoveryRequired.value || it.resetsController }
-                        if (availableSetup != null) admit(availableSetup, next, next.normalCommandEpoch)
-                        postConnect.value = availableSetup
+                        if (setup != null) admit(setup, entry, next.normalCommandEpoch)
+                        postConnect.value = setup
                         entry.phase = ConnectionPhase.READY
                         machine.value = next.state.value
                         entry.statusPoller = scope.launch { pollStatus(next) }
@@ -169,18 +160,7 @@ class Controller(
         entry.session.state.collect { snapshot ->
             val lost = synchronized(gate) {
                 if (connection !== entry || entry.phase == ConnectionPhase.CLOSING) return@collect
-                if (entry.phase == ConnectionPhase.READY) {
-                    machine.value = snapshot
-                    if (!transitioning) {
-                        active.value?.let { operation ->
-                            if (snapshot.connection != MachineSnapshot.Connection.CONNECTED) {
-                                operation.interrupt("Controller session or command correlation lost")
-                            } else {
-                                operation.observe(snapshot, entry.session.normalCommandEpoch == activeEpoch)
-                            }
-                        }
-                    }
-                }
+                if (entry.phase == ConnectionPhase.READY) machine.value = snapshot
                 snapshot.connection == MachineSnapshot.Connection.FAILED ||
                     snapshot.connection == MachineSnapshot.Connection.CLOSED
             }
@@ -193,40 +173,36 @@ class Controller(
         }
     }
 
-    fun run(operation: ControllerOperation) = synchronized(gate) {
-        val current = checkNotNull(session) { "No controller connected" }
-        val epoch = current.normalCommandEpoch
-        val snapshot = current.state.value
-        check(owner.isActive && connection?.phase == ConnectionPhase.READY &&
-            !transitioning && !recoveryRequired.value && active.value == null) { "Controller is busy or closed" }
-        check(snapshot.isFresh(now) && snapshot.reportSequence > readyAfter && operation.canStart(snapshot)) {
+    fun run(operation: Operation) = synchronized(gate) {
+        val entry = readyConnection()
+        check(active.value == null) { "Controller is busy" }
+        val epoch = entry.session.normalCommandEpoch
+        val snapshot = entry.session.state.value
+        check(snapshot.isFresh(now) && snapshot.reportSequence > entry.readyAfter && operation.canStart(snapshot)) {
             "Controller is not ready for this operation"
         }
-        admit(operation, current, epoch)
+        admit(operation, entry, epoch)
     }
 
-    private fun admit(operation: ControllerOperation, current: MachineSession, epoch: Long) {
-        operation.prepare(scope, current, epoch)
-        activeEpoch = epoch
+    private fun admit(operation: Operation, entry: Connection, epoch: Long) {
+        operation.prepare(scope, entry.session, epoch)
         active.value = operation
-        operation.start(::handleOperationFinished)
-    }
-
-    private fun handleOperationFinished(operation: ControllerOperation) = synchronized(gate) {
-        if (active.value === operation) {
-            if (operation.needsFreshReportAfterRetirement) {
-                readyAfter = checkNotNull(session).state.value.reportSequence
+        operation.start {
+            synchronized(gate) {
+                if (active.value === operation) {
+                    if (operation.needsFreshReportAfterRetirement) entry.readyAfter = entry.session.state.value.reportSequence
+                    active.value = null
+                }
             }
-            if (!transitioning) operation.recoveryAfterRetirement?.let { recoveryRequired.value = it }
-            active.value = null
-            activeEpoch = null
         }
     }
 
     suspend fun executeLine(command: String): CommandAcknowledgment {
         GrblProtocol.encodeCommand(command)
         currentCoroutineContext().ensureActive()
-        val operation = CommandWorkflow { send(command) }
+        val operation = WorkflowOperation { session, epoch, _ ->
+            withCommands(session, epoch) { execute(command) }
+        }
         run(operation)
         try {
             return operation.awaitResult()
@@ -242,19 +218,14 @@ class Controller(
     private suspend fun pollStatus(observedSession: MachineSession) {
         while (currentCoroutineContext().isActive) {
             delay(STATUS_POLL_INTERVAL)
-            if (observedSession.state.value.connection != MachineSnapshot.Connection.CONNECTED) return
-            realtime.withLock {
-                val shouldPoll = synchronized(gate) {
-                    session === observedSession && !transitioning && !observedSession.state.value.resetInProgress
-                }
-                if (shouldPoll) {
-                    try {
-                        observedSession.sendRealtime(RealtimeCommand.STATUS_QUERY)
-                    } catch (_: Exception) {
-                        // The session records write failures. Preserve cancellation.
-                        currentCoroutineContext().ensureActive()
-                    }
-                }
+            val snapshot = observedSession.state.value
+            if (snapshot.connection != MachineSnapshot.Connection.CONNECTED) return
+            if (snapshot.resetInProgress) continue
+            try {
+                observedSession.sendRealtime(RealtimeCommand.STATUS_QUERY)
+            } catch (_: Exception) {
+                // The session records write failures. Preserve cancellation.
+                currentCoroutineContext().ensureActive()
             }
         }
     }
@@ -263,99 +234,60 @@ class Controller(
         if (command == RealtimeCommand.SOFT_RESET) return reset()
         if (command == RealtimeCommand.CYCLE_START) return cycleStart(requireHold = false)
         val current = synchronized(gate) {
-            val selected = realtimeSession()
-            if (command == RealtimeCommand.FEED_HOLD) {
-                (active.value as? Operation)?.requestHold(selected.state.value.reportSequence)
+            readyConnection().session.also {
+                if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
             }
-            selected
         }
-        realtime.withLock {
-            current.sendRealtime(command) {
-                synchronized(gate) {
-                    check(realtimeSession() === current) { "Controller session changed" }
-                    if (command == RealtimeCommand.FEED_HOLD) {
-                        (active.value as? Operation)?.requestHold(current.state.value.reportSequence)
-                    }
-                }
+        current.sendRealtime(command) {
+            synchronized(gate) {
+                check(readyConnection().session === current) { "Controller session changed" }
+                if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(current.state.value.reportSequence)
             }
         }
     }
 
-    suspend fun queryStatus() = synchronized(gate) { realtimeSession() }.queryStatus()
+    suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
 
     suspend fun resumeFeedHold() = cycleStart(requireHold = true)
 
     private suspend fun cycleStart(requireHold: Boolean) {
-        val current = synchronized(gate) { realtimeSession() }
-        realtime.withLock {
-            var resumed: Operation? = null
-            var holdRequest: Long? = null
-            current.sendRealtime(RealtimeCommand.CYCLE_START) {
+        val current = synchronized(gate) { readyConnection().session }
+        var written: ((Long) -> Unit)? = null
+        current.cycleStart(requireHold, isFresh = { it.isFresh(now) },
+            checkApplication = { snapshot ->
                 synchronized(gate) {
-                    check(realtimeSession() === current) { "Controller session changed" }
-                    val snapshot = current.state.value
-                    val operation = active.value
-                    val lineRun = operation as? Operation
-                    val state = snapshot.status?.state
-                    val fromHold = state?.type == ControllerStateType.HOLD && state.code == 0
-                    val fromIdle = !requireHold && state?.type == ControllerStateType.IDLE &&
-                        (operation == null || lineRun?.acceptsIdleCycleStart(snapshot.reportSequence) == true)
-                    check(!recoveryRequired.value && operation !is PostConnectOperation && snapshot.usable() && snapshot.isFresh(now) &&
-                        (fromHold || fromIdle)
-                    ) { "Cycle Start requires eligible fresh Idle or Hold:0" }
-                    resumed = lineRun
-                    holdRequest = lineRun?.currentHoldRequest()
+                    check(readyConnection().session === current) { "Controller session changed" }
+                    written = active.value?.prepareCycleStart(snapshot)
                 }
-            }
-            synchronized(gate) {
-                resumed?.takeIf { active.value === it }?.cycleStartWritten(
-                    current.state.value.reportSequence, checkNotNull(holdRequest),
-                )
-            }
-        }
+            },
+            onWritten = { written?.invoke(it) },
+        )
     }
 
-    private fun realtimeSession(): MachineSession {
-        check(owner.isActive && connection?.phase == ConnectionPhase.READY && !transitioning) { "Controller is closing or recovering" }
-        return checkNotNull(session) { "No controller connected" }
+    private fun readyConnection(): Connection {
+        val entry = checkNotNull(connection) { "No controller connected" }
+        check(owner.isActive && entry.phase == ConnectionPhase.READY &&
+            entry.session.state.value.connection == MachineSnapshot.Connection.CONNECTED) {
+            "Controller session is unavailable"
+        }
+        return entry
     }
 
-    suspend fun reset() = lifecycle.withLock {
-        val current: MachineSession
-        val operation = synchronized(gate) {
-            current = realtimeSession()
-            transitioning = true
-            recoveryRequired.value = true
-            active.value?.also { it.interrupt("Controller reset requested") }
-        }
-        try {
-            withContext(NonCancellable) {
-                operation?.awaitFinished()
-                realtime.withLock { current.reset() }
-                synchronized(gate) { recoveryRequired.value = false }
-            }
-        } finally {
-            synchronized(gate) { transitioning = false }
-        }
-    }
+    suspend fun reset() = synchronized(gate) { readyConnection().session }.reset()
 
-    /** Abort the exact active operation and request a coordinated firmware Stop. */
-    suspend fun stop(operation: ControllerOperation): StopOutcome = lifecycle.withLock {
-        val current = synchronized(gate) {
+    /** Issue a coordinated firmware Stop for the exact active reservation. */
+    suspend fun stop(operation: Operation): StopOutcome {
+        val selected = synchronized(gate) {
             check(active.value === operation) { "The operation is no longer active" }
-            realtimeSession().also {
-                transitioning = true
-                recoveryRequired.value = true
-                operation.interrupt("Controller Stop requested")
-            }
+            readyConnection()
         }
-        try {
-            withContext(NonCancellable) {
-                operation.awaitFinished()
-                realtime.withLock { current.stop() }
+        return selected.session.stop { installBarrier ->
+            synchronized(gate) {
+                check(active.value === operation && readyConnection() === selected) {
+                    "The operation is no longer active"
+                }
+                installBarrier()
             }
-        } finally {
-            synchronized(gate) { transitioning = false }
         }
     }
 
@@ -394,9 +326,9 @@ class Controller(
         val operation = synchronized(gate) {
             current = connection ?: return@withContext
             current.phase = ConnectionPhase.CLOSING
-            transitioning = true
-            active.value?.also { it.interrupt("Controller session closed") }
+            active.value
         }
+        operation?.interrupt("Controller session closed")
         current.session.close()
         current.handshake.cancelAndJoin()
         current.statusPoller?.cancelAndJoin()
@@ -407,8 +339,6 @@ class Controller(
         synchronized(gate) {
             machine.value = current.session.state.value.copy(connection = finalState, failure = failure)
             connection = null
-            activeEpoch = null
-            transitioning = false
         }
     }
 

@@ -13,7 +13,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 
-class OperationTest {
+class GCodeOperationTest {
     private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
         withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
             val controller = Controller(this)
@@ -28,9 +28,9 @@ class OperationTest {
     }
 
     @Test fun validatesAndKeepsTheOriginalSource() {
-        assertFailsWith<IllegalArgumentException> { Operation(listOf("G1 X1", "?"), CommandSource.MDI) }
+        assertFailsWith<IllegalArgumentException> { GCodeOperation(listOf("G1 X1", "?"), CommandSource.MDI) }
         val lines = mutableListOf("N7 G1 X1", "N7 G1 X2", "N9 G1 X3")
-        val op = Operation(lines, CommandSource.MDI)
+        val op = GCodeOperation(lines, CommandSource.MDI)
         lines.clear()
         assertEquals(3, op.lines.size)
     }
@@ -54,7 +54,7 @@ class OperationTest {
         val release = CompletableDeferred<Unit>()
         transport.autoStatus = false
         transport.onWrite = { if (it == "N1 G1 X1\n") release.await() }
-        val operation = Operation(listOf("G1 X1"), CommandSource.MDI)
+        val operation = GCodeOperation(listOf("G1 X1"), CommandSource.MDI)
         controller.run(operation)
         try {
             assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
@@ -71,13 +71,13 @@ class OperationTest {
         operation.progress.first { it.executing == 1 }
         report(controller, transport, "Idle|Ln:1")
         controller.activeOperation.first { it == null }
-        assertEquals(Operation.Phase.COMPLETED, operation.progress.value.phase)
+        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
         assertNull(operation.progress.value.executing)
     }
 
     @Test fun executingLineDoesNotMoveBackwardsWithinAnOperation() = scenario { controller, transport ->
         transport.autoStatus = false
-        val operation = Operation(listOf("G1 X1", "G1 X2", "G1 X3", "G1 X4"), CommandSource.MDI)
+        val operation = GCodeOperation(listOf("G1 X1", "G1 X2", "G1 X3", "G1 X4"), CommandSource.MDI)
         controller.run(operation)
         for (line in 1..4) {
             assertEquals("N$line G1 X$line\n", transport.nextNonStatusWrite())
@@ -107,7 +107,7 @@ class OperationTest {
         transport.autoStatus = false
         var clockOffset = Duration.ZERO
         val now = { Instant.now().plus(clockOffset.toJavaDuration()) }
-        val operation = Operation(listOf("G1 X1"), CommandSource.MDI, now = now)
+        val operation = GCodeOperation(listOf("G1 X1"), CommandSource.MDI, now = now)
         controller.run(operation)
         assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
@@ -119,7 +119,7 @@ class OperationTest {
         report(controller, transport, "Run|Ln:1")
 
         assertSame(operation, controller.activeOperation.value)
-        assertEquals(Operation.Phase.RUNNING, operation.progress.value.phase)
+        assertEquals(GCodeOperation.Phase.RUNNING, operation.progress.value.phase)
         assertEquals(1, operation.progress.value.executing)
     }
 
