@@ -11,17 +11,22 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class SerialTransport internal constructor(
     val configuration: SerialConfiguration,
     private val adapter: SerialPortAdapter,
-    private val connectTimeoutMillis: Long = 5_000,
-    private val writeTimeoutMillis: Long = 5_000,
+    private val connectTimeout: Duration = 5.seconds,
+    private val writeTimeout: Duration = 5.seconds,
 ) : MachineTransport {
     constructor(configuration: SerialConfiguration) :
         this(configuration, JSerialCommAdapter(configuration.port))
 
-    init { require(connectTimeoutMillis > 0 && writeTimeoutMillis > 0) }
+    init {
+        require(connectTimeout.isFinite() && connectTimeout.isPositive())
+        require(writeTimeout.isFinite() && writeTimeout.isPositive())
+    }
     private val started = AtomicBoolean()
     private val closed = AtomicBoolean()
     private val connected = AtomicBoolean()
@@ -33,7 +38,7 @@ class SerialTransport internal constructor(
         check(started.compareAndSet(false, true)) { "Transport is one-shot" }
         try {
             if (closed.get()) throw IOException("Transport closed")
-            withTimeout(connectTimeoutMillis) {
+            withTimeout(connectTimeout) {
                 runInterruptible(Dispatchers.IO) {
                     // Native open can finish while cancellation/close is occurring.
                     try {
@@ -57,7 +62,7 @@ class SerialTransport internal constructor(
             checkConnected()
             val count = adapter.read(buffer)
             if (count < 0) throw IOException("Serial port disconnected or read failed")
-            if (count == 0) delay(5)
+            if (count == 0) delay(TRANSPORT_POLL_INTERVAL)
             count
         } catch (error: Throwable) {
             terminate(error)
@@ -67,7 +72,7 @@ class SerialTransport internal constructor(
     override suspend fun write(bytes: ByteArray) {
         writer.withLock {
             try {
-                withTimeout(writeTimeoutMillis) {
+                withTimeout(writeTimeout) {
                     checkConnected()
                     var offset = 0
                     while (offset < bytes.size) {
@@ -75,7 +80,7 @@ class SerialTransport internal constructor(
                         val count = adapter.write(bytes, offset)
                         if (count < 0) throw IOException("Serial port disconnected or write failed")
                         offset += count
-                        if (count == 0) delay(5)
+                        if (count == 0) delay(TRANSPORT_POLL_INTERVAL)
                     }
                 }
             } catch (cancelled: CancellationException) {
