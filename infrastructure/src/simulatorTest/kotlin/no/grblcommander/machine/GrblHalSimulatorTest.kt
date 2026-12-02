@@ -27,6 +27,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.milliseconds
+
+private val SIMULATOR_POLL_INTERVAL = 25.milliseconds
 
 class GrblHalSimulatorTest {
     @TempDir lateinit var directory: Path
@@ -45,7 +48,7 @@ class GrblHalSimulatorTest {
             while (true) {
                 check(process.isAlive) { "Simulator exited with ${process.exitValue()}" }
                 val session = GrblMachineSession(
-                    TcpTransport("127.0.0.1", port, connectTimeoutMillis = 500), scope,
+                    TcpTransport("127.0.0.1", port, connectTimeout = 500.milliseconds), scope,
                     handshakeTimeoutMillis = 5_000, commandTimeoutMillis = 5_000,
                 )
                 try {
@@ -54,7 +57,7 @@ class GrblHalSimulatorTest {
                 } catch (notListening: ConnectException) {
                     session.close()
                     session.awaitClosed()
-                    delay(25)
+                    delay(SIMULATOR_POLL_INTERVAL)
                 } catch (error: Throwable) {
                     session.close()
                     withContext(NonCancellable) { session.awaitClosed() }
@@ -147,7 +150,7 @@ class GrblHalSimulatorTest {
                     simulator.process.outputStream.write('x'.code) // explicitly remove the simulated cause
                     simulator.process.outputStream.flush()
                     withTimeout(5_000) {
-                        while (connected.queryStatus().fields["Pn"]?.contains('X') == true) delay(25)
+                        while (connected.queryStatus().fields["Pn"]?.contains('X') == true) delay(SIMULATOR_POLL_INTERVAL)
                     }
                     connected.reset() // same transport; no reconnect, replay, unlock or homing
                     assertEquals(Connection.CONNECTED, connected.state.value.connection)

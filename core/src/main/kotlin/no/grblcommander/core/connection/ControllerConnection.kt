@@ -36,6 +36,9 @@ import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.protocol.GrblProtocol
+import kotlin.time.Duration.Companion.milliseconds
+
+private val STATUS_POLL_INTERVAL = 500.milliseconds
 
 /** App-lifetime command boundary. Screens never receive a transport or replace its session. */
 class ControllerConnection(
@@ -155,7 +158,7 @@ class ControllerConnection(
                     session.state.first { it.connection == MachineSnapshot.Connection.CONNECTED ||
                         it.connection == MachineSnapshot.Connection.FAILED || it.connection == MachineSnapshot.Connection.CLOSED }
                     while (isActive) {
-                        delay(500)
+                        delay(STATUS_POLL_INTERVAL)
                         val snapshot = synchronized(gate) {
                             if (active !== entry || closed || state.value.closing) return@launch
                             refreshOperation(entry)

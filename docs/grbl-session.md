@@ -22,6 +22,10 @@ no bytes. Native driver calls may delay cancellation until the driver returns.
 Serial lifecycle tests use an injected native adapter. Physical ports are not
 verified.
 
+TCP and serial connection/write timeout settings are finite, positive
+`kotlin.time.Duration` values. Both transports default each timeout to five
+seconds.
+
 Serial native open seeds requested DTR/RTS levels before opening and checks both
 levels after opening. This never alternates levels to generate a reset pulse.
 Fake-native policy tests cover ordering and failure. Physical USB line behavior

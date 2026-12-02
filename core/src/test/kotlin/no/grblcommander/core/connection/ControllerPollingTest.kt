@@ -9,6 +9,9 @@ import kotlinx.coroutines.test.*
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.*
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+
+private val SLOW_POLL_RESPONSE_DELAY = 1_200.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ControllerPollingTest {
@@ -84,7 +87,7 @@ class ControllerPollingTest {
     }
 
     @Test fun `slow polling writes never overlap or build a catch-up queue`() = runTest {
-        val session = Session().apply { onPoll = { delay(1_200) } }
+        val session = Session().apply { onPoll = { delay(SLOW_POLL_RESPONSE_DELAY) } }
         val owner = ControllerConnection(this, { _, _ -> session })
         try {
             owner.connect(endpoint); runCurrent()

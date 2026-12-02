@@ -180,6 +180,21 @@ the system guide that owns a changed contract in the same pull request.
   possible and add a comment explaining why it is necessary.
 - For bundled UI images, use [the Compose resource API](docs/ui-layout.md#persistent-shell).
 
+### Timing values
+
+- Prefer `kotlin.time.Duration` for timeouts, delays, polling intervals, retry
+  intervals and other time spans whenever an API provides a `Duration`-based
+  parameter or overload. Use it instead of primitive `Int` or `Long` values
+  representing milliseconds or another time unit.
+- Express units where a duration is defined, such as `5.milliseconds` or
+  `2.seconds`. Use unit-neutral names for `Duration` values, such as
+  `connectTimeout`, and convert to numeric units only at boundaries where an
+  external API requires them.
+- Avoid unexplained timing literals. Define meaningful, repeated or adjustable
+  durations as named constants at the owning component level; use package-level
+  constants when multiple components share the same timing policy. Keep
+  one-off values inline when extracting them would add no clarity.
+
 ## 9. Pull requests and completion criteria
 
 Before considering a task complete:

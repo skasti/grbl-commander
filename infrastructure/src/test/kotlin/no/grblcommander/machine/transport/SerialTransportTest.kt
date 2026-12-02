@@ -11,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.time.Duration.Companion.milliseconds
 
 class SerialTransportTest {
     private class Port : SerialPortAdapter {
@@ -77,7 +78,7 @@ class SerialTransportTest {
 
     @Test fun `stalled write deadline preserves the port for later realtime writes`() = runBlocking<Unit> {
         val port = Port().apply { writes = 0 }
-        val transport = SerialTransport(SerialConfiguration("test"), port, writeTimeoutMillis = 30)
+        val transport = SerialTransport(SerialConfiguration("test"), port, writeTimeout = 30.milliseconds)
         transport.connect()
         try {
             assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { transport.write(byteArrayOf(63)) }
