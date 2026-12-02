@@ -6,12 +6,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import no.grblcommander.core.STATUS_MAX_AGE
+import no.grblcommander.core.STATUS_POLL_INTERVAL
 import no.grblcommander.core.commands.CommandBuffer
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.controllerSession
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.*
-import kotlin.time.Duration.Companion.milliseconds
 
 /** Exclusive owner of one connection and at most one accepted execution. */
 class Controller(
@@ -111,7 +112,7 @@ class Controller(
 
     private suspend fun pollStatus(observedSession: MachineSession) {
         while (currentCoroutineContext().isActive) {
-            delay(500.milliseconds)
+            delay(STATUS_POLL_INTERVAL)
             if (observedSession.state.value.connection != MachineSnapshot.Connection.CONNECTED) return
             realtime.withLock {
                 val shouldPoll = synchronized(gate) {
@@ -193,7 +194,7 @@ class Controller(
 
 internal fun MachineSnapshot.isFresh(now: () -> Instant): Boolean {
     val age = Duration.between(reportedAt ?: return false, now())
-    return !age.isNegative && age <= Duration.ofSeconds(3)
+    return !age.isNegative && age <= STATUS_MAX_AGE
 }
 
 internal fun MachineSnapshot.usable() = connection == MachineSnapshot.Connection.CONNECTED &&

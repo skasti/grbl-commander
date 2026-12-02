@@ -2,6 +2,7 @@ package no.grblcommander.core.connection
 
 import java.time.Duration
 import java.time.Instant
+import no.grblcommander.core.STATUS_MAX_AGE
 import no.grblcommander.machine.session.MachineSnapshot
 
 data class ControllerConnectionState(
@@ -45,6 +46,6 @@ data class ControllerConnectionState(
 
     fun reportIsStale(now: Instant = Instant.now()): Boolean =
         snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.reportedAt?.let {
-            Duration.between(it, now) > Duration.ofSeconds(3)
+            Duration.between(it, now) > STATUS_MAX_AGE
         } != false
 }

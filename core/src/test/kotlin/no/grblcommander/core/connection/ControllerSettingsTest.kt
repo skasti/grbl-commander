@@ -5,6 +5,7 @@ import java.util.UUID
 import java.util.prefs.Preferences
 import java.util.prefs.AbstractPreferences
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.withContext
@@ -16,12 +17,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
-import kotlin.test.*
 import no.grblcommander.configuration.ControllerEndpointPreferences
+import no.grblcommander.core.EXTENDED_TEST_TIMEOUT
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.transport.serial.SerialConfiguration
+import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private val PREFERENCES_IO_TIMEOUT = 5.seconds
 
 class ControllerSettingsTest {
     private class Fixture(val scope: CoroutineScope) {
@@ -39,7 +44,7 @@ class ControllerSettingsTest {
 
     private fun fixture(test: suspend Fixture.() -> Unit) = runBlocking<Unit> {
         supervisorScope {
-            withTimeout(10_000) {
+            withTimeout(EXTENDED_TEST_TIMEOUT) {
                 val fixture = Fixture(this)
                 try { fixture.test() } finally {
                     fixture.connection.close()
@@ -219,7 +224,7 @@ class ControllerSettingsTest {
         val blockedPreferences = object : AbstractPreferences(null, "") {
             override fun getSpi(key: String): String? {
                 entered.countDown()
-                check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                check(release.await(PREFERENCES_IO_TIMEOUT.inWholeMilliseconds, TimeUnit.MILLISECONDS))
                 return record
             }
             override fun putSpi(key: String, value: String) = Unit
@@ -235,7 +240,9 @@ class ControllerSettingsTest {
         startupSettings.onUiReady()
         val startup = scope.async { startupSettings.initialize() }
         try {
-            withContext(Dispatchers.IO) { check(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)) }
+            withContext(Dispatchers.IO) {
+                check(entered.await(PREFERENCES_IO_TIMEOUT.inWholeMilliseconds, TimeUnit.MILLISECONDS))
+            }
             val manual = scope.async(start = CoroutineStart.UNDISPATCHED) { startupSettings.disconnect() }
             release.countDown()
             manual.await()
@@ -267,7 +274,7 @@ class ControllerSettingsTest {
         val state = ControllerConnectionState(snapshot = MachineSnapshot(
             connection = MachineSnapshot.Connection.CONNECTED, reportedAt = now,
         ))
-        assertFalse(state.reportIsStale(now.plusSeconds(2)))
+        assertFalse(state.reportIsStale(now.plusSeconds(3)))
         assertTrue(state.reportIsStale(now.plusSeconds(4)))
         assertTrue(state.copy(snapshot = state.snapshot.copy(connection = MachineSnapshot.Connection.DISCONNECTED)).reportIsStale(now))
         assertTrue(ControllerConnectionState().reportIsStale(now))

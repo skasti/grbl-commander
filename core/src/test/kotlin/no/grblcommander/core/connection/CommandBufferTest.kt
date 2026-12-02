@@ -2,12 +2,13 @@ package no.grblcommander.core.connection
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.machine.session.GrblMachineSession
 import kotlin.test.*
 
 class CommandBufferTest {
     @Test fun processesEveryReplyWhileCollectorIsSuspended() = runBlocking {
-        withTimeout(5000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport()
             val session = GrblMachineSession(transport, this)
             val buffer = CommandBuffer(session)

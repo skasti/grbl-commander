@@ -30,15 +30,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import no.grblcommander.core.STATUS_POLL_INTERVAL
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.protocol.GrblProtocol
-import kotlin.time.Duration.Companion.milliseconds
 
-private val STATUS_POLL_INTERVAL = 500.milliseconds
 private const val DEFAULT_DIAGNOSTIC_CAPACITY = 5_000
 private const val DEFAULT_TRAFFIC_CAPACITY = 1_024
 

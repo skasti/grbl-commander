@@ -3,6 +3,7 @@ package no.grblcommander.core.connection
 import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import no.grblcommander.core.EXTENDED_TEST_TIMEOUT
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.*
 import kotlin.test.*
@@ -40,7 +41,7 @@ class ControllerTrafficTest {
     private val endpoint = ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions())
 
     @Test fun `slow subscriber never blocks publication diagnostics retain 5000 and cursor exposes dropped events`() = runBlocking<Unit> {
-        withTimeout(10_000) {
+        withTimeout(EXTENDED_TEST_TIMEOUT) {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val source = Session()
             val owner = ControllerConnection(scope, { _, _ -> source }, trafficCapacity = 2)

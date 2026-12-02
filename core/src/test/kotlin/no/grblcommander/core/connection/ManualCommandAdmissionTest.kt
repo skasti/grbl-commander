@@ -4,6 +4,7 @@ import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSnapshot
@@ -12,7 +13,7 @@ import kotlin.test.*
 
 class ManualCommandAdmissionTest {
     @Test fun `acknowledged motion can be resumed after feed hold without a pending command`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport()
             val owner = ControllerConnection(this, { _, child -> GrblMachineSession(transport, child) })
             try {
@@ -73,7 +74,7 @@ class ManualCommandAdmissionTest {
     }
 
     @Test fun `pending manual line excludes conflicts but realtime hold resume and reset stay available`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport()
             val owner = ControllerConnection(this, { _, child -> GrblMachineSession(transport, child) })
             try {

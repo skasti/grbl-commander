@@ -4,6 +4,7 @@ import java.io.IOException
 import java.time.Duration
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.transport.MachineTransport
@@ -86,7 +87,7 @@ class OperationTest {
     }
 
     @Test fun disconnectAndReconnectPreserveOutcomeWithoutReplay() = runBlocking {
-        withTimeout(5000.milliseconds) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val initial = ConnectionTestTransport()
             val replacement = ConnectionTestTransport()
             val owner = ControllerConnection(this, { endpoint, scope ->
@@ -247,7 +248,7 @@ class OperationTest {
         wrapTransport: (ConnectionTestTransport) -> MachineTransport = { it },
         block: suspend (ControllerConnection, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
-            withTimeout(7000.milliseconds) {
+            withTimeout(7.seconds) {
                 val transport = ConnectionTestTransport()
                 val owner = ControllerConnection(this, { _, scope ->
                     GrblMachineSession(wrapTransport(transport), scope, commandTimeout = commandTimeout)

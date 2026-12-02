@@ -1,17 +1,21 @@
 package no.grblcommander.core.controller
 
+import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.GrblMachineSession
 import kotlin.test.*
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 class OperationTest {
     private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
-        withTimeout(8000.milliseconds) {
+        withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
             val controller = Controller(this)
             val transport = ConnectionTestTransport()
             try {
@@ -101,8 +105,8 @@ class OperationTest {
 
     @Test fun staleSnapshotLeavesOperationProgressUnchanged() = scenario { controller, transport ->
         transport.autoStatus = false
-        var offset = 0L
-        val now = { java.time.Instant.now().plusSeconds(offset) }
+        var clockOffset = Duration.ZERO
+        val now = { Instant.now().plus(clockOffset.toJavaDuration()) }
         val operation = Operation(listOf("G1 X1"), CommandSource.MDI, now = now)
         controller.run(operation)
         assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
@@ -111,7 +115,7 @@ class OperationTest {
         report(controller, transport, "Run|Ln:1")
         operation.progress.first { it.executing == 1 }
 
-        offset = 10
+        clockOffset = 10.seconds
         report(controller, transport, "Run|Ln:1")
 
         assertSame(operation, controller.activeOperation.value)

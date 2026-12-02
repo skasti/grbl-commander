@@ -3,6 +3,8 @@ package no.grblcommander.core.connection
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CORE_TEST_TIMEOUT
+import no.grblcommander.core.EXTENDED_TEST_TIMEOUT
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -17,14 +19,14 @@ class ControllerConnectionTest {
     private val tcp = ControllerEndpoint.Tcp("localhost", 23, no.grblcommander.core.connection.noPostConnectActions())
     private val serial = ControllerEndpoint.Serial(SerialConfiguration("test-port"), no.grblcommander.core.connection.noPostConnectActions())
 
-    private suspend fun ControllerConnection.awaitDiagnostics(predicate: (List<ControllerTraffic>) -> Boolean): List<ControllerTraffic> = withTimeout(5_000) {
+    private suspend fun ControllerConnection.awaitDiagnostics(predicate: (List<ControllerTraffic>) -> Boolean): List<ControllerTraffic> = withTimeout(CORE_TEST_TIMEOUT) {
         var snapshot: List<ControllerTraffic>
         do { yield(); snapshot = diagnosticSnapshot() } while (!predicate(snapshot))
         snapshot
     }
 
     @Test fun `intentional disconnect clears close diagnostics while unexpected loss remains a failure`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transports = mutableListOf<ConnectionTestTransport>()
             val owner = ControllerConnection(this, { _, child ->
                 ConnectionTestTransport().also { transports += it }.let { GrblMachineSession(it, child) }
@@ -49,7 +51,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `background status reports remain live while a normal command awaits acknowledgment`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport()
             val owner = ControllerConnection(this, { _, child -> GrblMachineSession(transport, child) })
             try {
@@ -90,7 +92,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `shared command boundary history and endpoint replacement use one session at a time`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transports = mutableListOf<ConnectionTestTransport>()
             val owner = ControllerConnection(this, { _, scope ->
                 assertTrue(transports.all { it.closed })
@@ -139,7 +141,7 @@ class ControllerConnectionTest {
 
     @Test fun `disconnect and cancellation can interrupt connecting and reconnect is fresh`() = runBlocking<Unit> {
         supervisorScope {
-            withTimeout(5_000) {
+            withTimeout(CORE_TEST_TIMEOUT) {
                 val transports = mutableListOf<ConnectionTestTransport>()
                 val owner = ControllerConnection(this, { _, scope ->
                     ConnectionTestTransport().apply { autoStatus = false }.also { transports += it }
@@ -164,7 +166,7 @@ class ControllerConnectionTest {
 
     @Test fun `failed handshake cleans up and explicit retry observes alarm without recovery commands`() = runBlocking<Unit> {
         supervisorScope {
-            withTimeout(5_000) {
+            withTimeout(CORE_TEST_TIMEOUT) {
                 val transports = mutableListOf<ConnectionTestTransport>()
                 val owner = ControllerConnection(this, { _, scope ->
                     ConnectionTestTransport().apply {
@@ -208,7 +210,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `cancelled switch reconfigure and disconnect finish disposal and permit another connection`() = runBlocking<Unit> {
-        withTimeout(10_000) {
+        withTimeout(EXTENDED_TEST_TIMEOUT) {
             for (action in listOf("connect", "reconfigure", "disconnect")) {
                 val disposing = CompletableDeferred<Unit>()
                 val release = CompletableDeferred<Unit>()
@@ -253,7 +255,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `shutdown during disposal cannot create a replacement or restore stale connected health`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val disposing = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             val transport = ConnectionTestTransport()
@@ -287,7 +289,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `shutdown interrupts a pending handshake and closes once`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             for (cancelParent in listOf(false, true)) {
                 val parent = SupervisorJob()
                 val firstStatusWrite = CompletableDeferred<Unit>()
@@ -315,7 +317,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `stalled session subscriber cannot starve explicit diagnostic snapshots and final observations`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport()
             lateinit var session: MachineSession
             val owner = ControllerConnection(this, { _, child ->
@@ -354,7 +356,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `application shutdown closes transport and awaits an unacknowledged command without replay`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val applicationJob = SupervisorJob()
             val scope = CoroutineScope(applicationJob + Dispatchers.Default)
             val transport = ConnectionTestTransport()
@@ -389,7 +391,7 @@ class ControllerConnectionTest {
     }
 
     @Test fun `parent cancellation closes active connection and history survives shutdown`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val parent = SupervisorJob()
             val scope = CoroutineScope(parent + Dispatchers.Default)
             val transport = ConnectionTestTransport()

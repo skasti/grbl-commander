@@ -1,17 +1,22 @@
 package no.grblcommander.core.controller
 
+import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
+import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.*
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 class ControllerTest {
     private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
-        withTimeout(8000.milliseconds) {
+        withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
             val controller = Controller(this)
             val transport = ConnectionTestTransport()
             try {
@@ -194,16 +199,16 @@ class ControllerTest {
     }
 
     @Test fun rejectsStaleBusyAndUnsynchronizedSessionWithoutConsumingOperation() = runBlocking {
-        withTimeout(5000.milliseconds) {
-            var offset = 10L
-            val controller = Controller(this, now = { java.time.Instant.now().plusSeconds(offset) })
+        withTimeout(CORE_TEST_TIMEOUT) {
+            var clockOffset = 10.seconds
+            val controller = Controller(this, now = { Instant.now().plus(clockOffset.toJavaDuration()) })
             val transport = ConnectionTestTransport()
             val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
             try {
                 assertFails { controller.run(operation) }
                 controller.connect(GrblMachineSession(transport, this))
                 assertFails { controller.run(operation) }
-                offset = 0
+                clockOffset = Duration.ZERO
                 report(controller, transport, "Run")
                 assertFails { controller.run(operation) }
                 report(controller, transport, "Idle")
