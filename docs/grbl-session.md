@@ -127,7 +127,7 @@ An alarm with no outstanding line creates no response expectation. A
 non-critical alarm such as homing-required (11) permits explicitly requested
 `$H` through the normal API. Repeated reports of the same Alarm state do not
 interrupt that request. An `ok` does not establish homing or operation completion.
-Local rejection/cancellation before write admission preserves other queued work.
+For an ordinary line, local rejection or cancellation before writer admission preserves other queued work.
 A regular `error:n` rejects only its own line.
 
 
@@ -136,18 +136,18 @@ A regular `error:n` rejects only its own line.
 `reset()` (also used by `sendRealtime(SOFT_RESET)`) sends one explicit reset byte (`0x18`)
 on the existing transport. The session closes normal admission, invalidates
 the old epoch and settles its outstanding acknowledgment wait before queuing
-the reset byte at the shared writer. It then waits under a
-bounded deadline for the initialization banner and a subsequent status report.
+the reset byte at the shared writer. It then waits under a bounded deadline
+for the initialization banner and a subsequent status report.
 Pre-banner statuses and acknowledgments cannot restore synchronization. The
 banner is the core's parser/input-buffer reset boundary. It discards old response
 expectations without replay. The session never opens another transport, retries
 the reset, unlocks or homes. `resetInProgress` describes this handshake separately
-from `connection`. A timeout, cancellation or uncertain reset write leaves control/status
-available on a usable transport while normal work remains blocked. The operator
-may clear the cause and request
-another reset. A known unsent local reset rejection preserves existing work.
-Unexpected initialization also preserves transport/control but requires explicit
-session recovery before admitting normal work.
+from `connection`. When Reset may have reached the firmware and the handshake
+fails, control and status remain available on a usable transport while
+ordinary work stays blocked. A known-unsent Reset keeps the old epoch retired
+and leaves any outstanding ordinary response slot available to drain. An
+unexpected initialization requires explicit session recovery before admitting
+ordinary work.
 
 The session polls during reset and requires an initialization banner followed
 by a status report. The diagram shows a reset attempt on a usable transport.
@@ -158,8 +158,8 @@ sequenceDiagram
     participant Session as GRBL session
     participant Controller as GRBL controller
     App->>Session: Request explicit reset
+    Note over Session: Invalidate old epoch and settle the pending ACK wait
     Session->>Controller: Send one reset byte
-    Note over Session: Invalidate pending normal work
     loop Until synchronized or deadline
         opt Status poll is due
             Session->>Controller: Request status
