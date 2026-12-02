@@ -18,7 +18,7 @@ internal class OperationCommands(source: List<String>) {
         }
         val numbers = normalized.map { line ->
             numberWord.findAll(line).mapNotNull { it.groupValues[1].toIntOrNull() }
-                .filter { it in 1..10_000_000 }.toList()
+                .filter { it in 1..GrblProtocol.MAX_LINE_NUMBER }.toList()
         }
         var next = 1
         val annotated = numbers.toMutableList()
@@ -27,7 +27,7 @@ internal class OperationCommands(source: List<String>) {
         commands = source.mapIndexed { index, line ->
             if (!canAnnotate) return@mapIndexed line
             val numbered = "N$next $line"
-            if (next > 10_000_000 || numbered.length > 120) return@mapIndexed line
+            if (next > GrblProtocol.MAX_LINE_NUMBER || numbered.length > GrblProtocol.MAX_COMMAND_LENGTH) return@mapIndexed line
             annotated[index] = listOf(next)
             next++
             numbered

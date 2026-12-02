@@ -3,16 +3,19 @@ package no.grblcommander.core.commands
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.*
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private val BUFFER_STATE_TIMEOUT = 1.seconds
 
 class CommandBufferTest {
     private fun exercise(test: suspend CoroutineScope.(ConnectionTestTransport, GrblMachineSession) -> Unit) = runBlocking {
-        withTimeout(5000.milliseconds) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport()
             val session = GrblMachineSession(transport, this)
             try {
@@ -392,11 +395,11 @@ class CommandBufferTest {
 
     private fun line(n: Int) = Command(CommandSource.MDI, n, "G1 X$n")
 
-    private suspend fun awaitSuspended(buffer: CommandBuffer) = withTimeout(1000.milliseconds) {
+    private suspend fun awaitSuspended(buffer: CommandBuffer) = withTimeout(BUFFER_STATE_TIMEOUT) {
         while (!buffer.suspended) yield()
     }
 
-    private suspend fun awaitOpen(buffer: CommandBuffer) = withTimeout(1000.milliseconds) {
+    private suspend fun awaitOpen(buffer: CommandBuffer) = withTimeout(BUFFER_STATE_TIMEOUT) {
         while (buffer.suspended) yield()
     }
 }

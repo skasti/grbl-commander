@@ -10,8 +10,11 @@ import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.*
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
-private val SLOW_POLL_RESPONSE_DELAY = 1_200.milliseconds
+private val EXPECTED_POLL_INTERVAL = 500.milliseconds
+private val SLOW_POLL_WRITE_DURATION = 1_200.milliseconds
+private val POLL_WRITE_TIMEOUT = 100.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ControllerPollingTest {
@@ -71,15 +74,15 @@ class ControllerPollingTest {
         try {
             val attempt = async { owner.connect(endpoint) }
             runCurrent()
-            advanceTimeBy(2_000); runCurrent()
+            advanceTimeBy(2.seconds); runCurrent()
             assertEquals(0, session.polls)
             session.handshake!!.complete(Unit)
             attempt.await(); runCurrent()
-            advanceTimeBy(499); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL - 1.milliseconds); runCurrent()
             assertEquals(0, session.polls)
-            advanceTimeBy(1); runCurrent()
+            advanceTimeBy(1.milliseconds); runCurrent()
             assertEquals(1, session.polls)
-            advanceTimeBy(500); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
             assertEquals(2, session.polls)
             assertNull(owner.state.value.snapshot.reportedAt)
             assertTrue(owner.state.value.reportIsStale(Instant.now()))
@@ -87,19 +90,19 @@ class ControllerPollingTest {
     }
 
     @Test fun `slow polling writes never overlap or build a catch-up queue`() = runTest {
-        val session = Session().apply { onPoll = { delay(SLOW_POLL_RESPONSE_DELAY) } }
+        val session = Session().apply { onPoll = { delay(SLOW_POLL_WRITE_DURATION) } }
         val owner = ControllerConnection(this, { _, _ -> session })
         try {
             owner.connect(endpoint); runCurrent()
-            advanceTimeBy(500); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
             assertEquals(1, session.inFlight)
-            advanceTimeBy(1_000); runCurrent()
+            advanceTimeBy(1.seconds); runCurrent()
             assertEquals(1, session.polls)
-            advanceTimeBy(200); runCurrent()
+            advanceTimeBy(SLOW_POLL_WRITE_DURATION - 1.seconds); runCurrent()
             assertEquals(0, session.inFlight)
-            advanceTimeBy(499); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL - 1.milliseconds); runCurrent()
             assertEquals(1, session.polls)
-            advanceTimeBy(1); runCurrent()
+            advanceTimeBy(1.milliseconds); runCurrent()
             assertEquals(2, session.polls)
             assertEquals(1, session.maximumInFlight)
         } finally { owner.close(); owner.awaitClosed() }
@@ -112,18 +115,18 @@ class ControllerPollingTest {
         try {
             owner.connect(endpoint); runCurrent()
             sessions.single().onPoll = { awaitCancellation() }
-            advanceTimeBy(500); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
             assertEquals(1, sessions.single().inFlight)
             owner.disconnect()
             assertEquals(0, sessions.single().inFlight)
-            advanceTimeBy(2_000); runCurrent()
+            advanceTimeBy(2.seconds); runCurrent()
             assertEquals(1, sessions.single().polls)
             owner.connect(endpoint); runCurrent()
-            advanceTimeBy(1_000); runCurrent()
+            advanceTimeBy(1.seconds); runCurrent()
             assertEquals(1, sessions.first().polls)
             assertEquals(2, sessions.last().polls)
             owner.reconfigure(endpoint)
-            advanceTimeBy(1_000); runCurrent()
+            advanceTimeBy(1.seconds); runCurrent()
             assertEquals(2, sessions.last().polls)
             assertEquals(2, sessions.size)
         } finally { owner.close(); owner.awaitClosed() }
@@ -135,17 +138,17 @@ class ControllerPollingTest {
         try {
             owner.connect(endpoint); runCurrent()
             session.onPoll = { throw IOException("Local write failure") }
-            advanceTimeBy(500); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
             assertEquals(1, session.polls)
-            session.onPoll = { withTimeout(100) { awaitCancellation() } }
-            advanceTimeBy(500); runCurrent()
+            session.onPoll = { withTimeout(POLL_WRITE_TIMEOUT) { awaitCancellation() } }
+            advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
             assertEquals(2, session.polls)
-            advanceTimeBy(100); runCurrent()
+            advanceTimeBy(POLL_WRITE_TIMEOUT); runCurrent()
             session.onPoll = {}
-            advanceTimeBy(500); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
             assertEquals(3, session.polls)
             session.state.value = session.state.value.copy(connection = MachineSnapshot.Connection.FAILED)
-            advanceTimeBy(2_000); runCurrent()
+            advanceTimeBy(2.seconds); runCurrent()
             assertEquals(3, session.polls)
             assertEquals(1, session.maximumInFlight)
         } finally { owner.close(); owner.awaitClosed() }
@@ -157,11 +160,11 @@ class ControllerPollingTest {
         try {
             owner.connect(endpoint); runCurrent()
             session.state.value = session.state.value.copy(resetInProgress = true)
-            advanceTimeBy(1_500); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL * 3); runCurrent()
             assertEquals(0, session.polls)
             session.state.value = session.state.value.copy(resetInProgress = false, resetRequired = true,
                 alarmCode = 1, normalCommandsSynchronized = false)
-            advanceTimeBy(500); runCurrent()
+            advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
             assertEquals(1, session.polls)
         } finally { owner.close(); owner.awaitClosed() }
     }
@@ -171,7 +174,7 @@ class ControllerPollingTest {
         val failedOwner = ControllerConnection(this, { _, _ -> failed })
         try {
             assertFailsWith<IOException> { failedOwner.connect(endpoint) }
-            advanceTimeBy(1_000); runCurrent()
+            advanceTimeBy(1.seconds); runCurrent()
             assertEquals(0, failed.polls)
         } finally { failedOwner.close(); failedOwner.awaitClosed() }
         for (cancelParent in listOf(false, true)) {
@@ -180,12 +183,12 @@ class ControllerPollingTest {
             val owner = ControllerConnection(CoroutineScope(coroutineContext + parent), { _, _ -> session })
             try {
                 owner.connect(endpoint); runCurrent()
-                advanceTimeBy(500); runCurrent()
+                advanceTimeBy(EXPECTED_POLL_INTERVAL); runCurrent()
                 assertEquals(1, session.inFlight)
                 if (cancelParent) parent.cancel() else owner.close()
                 owner.awaitClosed()
                 assertEquals(0, session.inFlight)
-                advanceTimeBy(1_000); runCurrent()
+                advanceTimeBy(1.seconds); runCurrent()
                 assertEquals(1, session.polls)
                 assertTrue(session.closed)
             } finally { owner.close(); owner.awaitClosed(); parent.cancel() }

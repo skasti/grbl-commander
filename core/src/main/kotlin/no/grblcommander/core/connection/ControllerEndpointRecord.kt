@@ -7,17 +7,21 @@ import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 /** Versioned endpoint configuration mapping, independent of the persistence mechanism. */
 internal object ControllerEndpointRecord {
+    private const val VERSION_FIELD = "version"
+    private const val INITIAL_VERSION = "1"
+    private const val POST_CONNECT_VERSION = "2"
+
     fun decode(record: String?): ControllerEndpoint? {
         if (record == null) return null
         return try {
             val values = Properties().apply { load(StringReader(record)) }
             fun field(name: String) = requireNotNull(values.getProperty(name))
-            val version = field("version")
-            require(version in setOf("1", "2"))
-            fun optionalBoolean(name: String, fallback: Boolean) = if (version == "2") field(name).toBooleanStrict() else values.getProperty(name)?.toBooleanStrict() ?: fallback
+            val version = field(VERSION_FIELD)
+            require(version == INITIAL_VERSION || version == POST_CONNECT_VERSION)
+            fun optionalBoolean(name: String, fallback: Boolean) = if (version == POST_CONNECT_VERSION) field(name).toBooleanStrict() else values.getProperty(name)?.toBooleanStrict() ?: fallback
             val actions = PostConnectActions(
                 resetController = optionalBoolean("post.reset", false),
-                firmwareInfo = (if (version == "2") field("post.firmware") else values.getProperty("post.firmware"))?.let(PostConnectActions.FirmwareInfo::valueOf)
+                firmwareInfo = (if (version == POST_CONNECT_VERSION) field("post.firmware") else values.getProperty("post.firmware"))?.let(PostConnectActions.FirmwareInfo::valueOf)
                     ?: PostConnectActions.FirmwareInfo.BASIC,
                 parameters = optionalBoolean("post.parameters", true),
                 parserState = optionalBoolean("post.parser", true),
@@ -38,7 +42,7 @@ internal object ControllerEndpointRecord {
 
     fun encode(endpoint: ControllerEndpoint, draft: ControllerEndpointDraft? = null): String {
         val values = Properties().apply {
-            setProperty("version", "2")
+            setProperty(VERSION_FIELD, POST_CONNECT_VERSION)
             with(endpoint.postConnect) {
                 setProperty("post.reset", resetController.toString())
                 setProperty("post.firmware", firmwareInfo.name)

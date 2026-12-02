@@ -1,23 +1,24 @@
 package no.grblcommander.core.connection
 
 import java.io.IOException
+import java.util.UUID
+import java.util.prefs.Preferences
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.configuration.ControllerEndpointPreferences
+import no.grblcommander.core.EXTENDED_TEST_TIMEOUT
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
-import java.util.UUID
-import java.util.prefs.Preferences
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class PostConnectActionsTest {
     private fun scenario(test: suspend CoroutineScope.() -> Unit) = runBlocking {
-        withTimeout(10_000) { supervisorScope { test() } }
+        withTimeout(EXTENDED_TEST_TIMEOUT) { supervisorScope { test() } }
     }
     private val endpoint = ControllerEndpoint.Tcp("localhost", 1234)
     private val replacement = ControllerEndpoint.Tcp("localhost", 2345, noPostConnectActions())
