@@ -19,8 +19,8 @@ data class ControllerStatus(
 
     /** Core includes $C:1 only while blocking; FW marks its all-fields report. */
     val blockingCriticalEvent: Boolean? get() = when {
-        fields["\$C"] == "1" -> true
-        fields["\$C"] == null && fields["FW"] == "grblHAL" -> false
+        fields[$$"$C"] == "1" -> true
+        fields[$$"$C"] == null && fields["FW"] == "grblHAL" -> false
         else -> null
     }
 
