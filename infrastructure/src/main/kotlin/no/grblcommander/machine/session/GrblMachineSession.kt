@@ -28,16 +28,25 @@ import no.grblcommander.machine.protocol.GrblMessage
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.MachineTransport
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 
 /** One transport, one reader, one normal command in flight, no automatic replay. */
 class GrblMachineSession(
     private val transport: MachineTransport,
     parentScope: CoroutineScope,
-    private val handshakeTimeoutMillis: Long = 5_000,
-    private val commandTimeoutMillis: Long = 5_000,
+    private val handshakeTimeout: Duration = 5.seconds,
+    private val commandTimeout: Duration = 5.seconds,
     communicationBufferCapacity: Int = 256,
 ) : MachineSession {
-    init { require(handshakeTimeoutMillis > 0 && commandTimeoutMillis > 0) }
+    init {
+        require(handshakeTimeout.isFinite() && handshakeTimeout.isPositive())
+        require(commandTimeout.isFinite() && commandTimeout.isPositive())
+    }
+
     private class Pending {
         val response = CompletableDeferred<CommandAcknowledgment>()
         val lines = mutableListOf<String>()
@@ -86,7 +95,7 @@ class GrblMachineSession(
             mutableState.value = MachineSnapshot(connection = Connection.CONNECTING)
         }
         try {
-            withTimeout(handshakeTimeoutMillis) {
+            withTimeout(handshakeTimeout) {
                 transport.connect()
                 scope.launch { readLoop() }
                 // Query reports rather than assuming a banner or resetting a running machine.
@@ -95,7 +104,7 @@ class GrblMachineSession(
                         synchronized(gate) { checkUsable(allowConnecting = true) }
                         writeObserved(byteArrayOf(RealtimeCommand.STATUS_QUERY.byte), CommunicationEvent.Category.STATUS)
                     }
-                    withTimeoutOrNull(150) {
+                    withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                         state.first { it.status != null || isTerminal(it.connection) }
                     }
                     val ready = synchronized(gate) {
@@ -144,7 +153,7 @@ class GrblMachineSession(
             }
             var locallyRejected = false
             try {
-                withTimeout(commandTimeoutMillis) {
+                withTimeout(commandTimeout) {
                     writes.withLock {
                         currentCoroutineContext().ensureActive()
                         synchronized(gate) {
@@ -195,7 +204,7 @@ class GrblMachineSession(
     override suspend fun reset() {
         var request: ResetAttempt? = null
         try {
-            withTimeout(handshakeTimeoutMillis) {
+            withTimeout(handshakeTimeout) {
                 writes.withLock {
                     currentCoroutineContext().ensureActive()
                     val attempt = synchronized(gate) {
@@ -210,7 +219,7 @@ class GrblMachineSession(
                 val attempt = checkNotNull(request)
                 while (true) {
                     sendRealtime(RealtimeCommand.STATUS_QUERY)
-                    withTimeoutOrNull(150) {
+                    withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                         state.first { snapshot ->
                             isTerminal(snapshot.connection) || synchronized(gate) { resetReady(attempt) }
                         }
@@ -265,7 +274,7 @@ class GrblMachineSession(
     override suspend fun queryStatus(): ControllerStatus = statusQueries.withLock {
         val sequence = synchronized(gate) { checkUsable(); state.value.reportSequence }
         try {
-            withTimeout(commandTimeoutMillis) {
+            withTimeout(commandTimeout) {
                 sendRealtime(RealtimeCommand.STATUS_QUERY)
                 val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
                 synchronized(gate) { checkUsable() }

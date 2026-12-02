@@ -28,6 +28,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private val SIMULATOR_POLL_INTERVAL = 25.milliseconds
 
@@ -49,7 +50,7 @@ class GrblHalSimulatorTest {
                 check(process.isAlive) { "Simulator exited with ${process.exitValue()}" }
                 val session = GrblMachineSession(
                     TcpTransport("127.0.0.1", port, connectTimeout = 500.milliseconds), scope,
-                    handshakeTimeoutMillis = 5_000, commandTimeoutMillis = 5_000,
+                    handshakeTimeout = 5.seconds, commandTimeout = 5.seconds,
                 )
                 try {
                     session.connect()

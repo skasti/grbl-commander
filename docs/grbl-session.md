@@ -61,6 +61,12 @@ available in the raw token and map to type `UNKNOWN`.
 
 ## Handshake and command acknowledgment
 
+`GrblMachineSession` accepts finite, positive `kotlin.time.Duration` values for
+`handshakeTimeout` and `commandTimeout`, each defaulting to five seconds. The
+handshake timeout applies to connect and reset. The command timeout applies to
+normal line execution and explicit status queries once admitted. Connect and
+reset wait up to 150 ms for their handshake condition between status requests.
+
 `GrblMachineSession` owns one transport and one reader. It connects by requesting
 status (`?`) until a report arrives within a bounded handshake deadline. It
 never resets, unlocks or resumes a controller implicitly. Firmware startup-block

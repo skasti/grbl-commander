@@ -35,7 +35,7 @@ data class ControllerAlarm(
                 4, 5 -> "Probing failed; investigate before explicitly requesting another operation."
                 in 6..9, 15, 18 -> "Homing failed; investigate the cause. Homed state is not established."
                 10 -> "Emergency stop asserted; remove the cause before reset."
-                11 -> "Homing is required; the application/operator may explicitly request \$H."
+                11 -> $$"Homing is required; the application/operator may explicitly request $H."
                 12, 13 -> "Limit or probe protection active; remove the cause before continuing."
                 14, 19 -> "Spindle or Modbus fault; investigate equipment and communication."
                 16, 21, 22 -> "Self-test, nonvolatile storage or buffer fault; dedicated diagnosis is required."

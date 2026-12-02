@@ -8,7 +8,7 @@ import kotlin.test.*
 
 class CommunicationEventsTest {
     @Test fun `stalled subscriber does not deprive responsive subscriber of recent events or hide final overflow`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val journal = CommunicationEvents(2)
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -45,7 +45,7 @@ class CommunicationEventsTest {
     }
 
     @Test fun `overflow counts each evicted event once across subscribers and respects replay and cancellation`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val journal = CommunicationEvents(2)
             fun publish() = journal.publish(Direction.RX, Category.INFORMATION, "report", Outcome.RECEIVED)
             repeat(4) { publish() }
@@ -69,7 +69,7 @@ class CommunicationEventsTest {
     }
 
     @Test fun `handshake and all coordinated writes and decoded lines are observed without stealing replies`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { statusReport = "<Alarm:11|MPos:0,0,0>" }
             val session = GrblMachineSession(transport, this)
             try {
@@ -139,7 +139,7 @@ class CommunicationEventsTest {
     }
 
     @Test fun `a stalled observer cannot delay acks realtime or alarm handling and overflow is visible`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = GrblMachineSession(transport, this, communicationBufferCapacity = 2)
             val entered = CompletableDeferred<Unit>()

@@ -11,6 +11,7 @@ import no.grblcommander.machine.transport.serial.SerialConfiguration
 import no.grblcommander.machine.transport.serial.SerialTransport
 import no.grblcommander.machine.transport.tcp.TcpTransport
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 
 class ControllerConnectionTest {
     private val tcp = ControllerEndpoint.Tcp("localhost", 23, no.grblcommander.core.connection.noPostConnectActions())
@@ -169,7 +170,7 @@ class ControllerConnectionTest {
                     ConnectionTestTransport().apply {
                         autoStatus = transports.isNotEmpty()
                         statusReport = "<Alarm:11|MPos:0,0,0>"
-                    }.also { transports += it }.let { GrblMachineSession(it, scope, handshakeTimeoutMillis = 100) }
+                    }.also { transports += it }.let { GrblMachineSession(it, scope, handshakeTimeout = 100.milliseconds) }
                 })
                 try {
                     assertFailsWith<TimeoutCancellationException> { owner.connect(tcp) }

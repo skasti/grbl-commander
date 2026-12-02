@@ -8,6 +8,8 @@ import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.transport.MachineTransport
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration as KotlinDuration
 
 class OperationTest {
     private val endpoint = ControllerEndpoint.Tcp("localhost", 1234, noPostConnectActions())
@@ -109,7 +111,7 @@ class OperationTest {
         assertTrue(transport.drainWrites().none { it.endsWith('\n') })
     }
 
-    @Test fun timeoutLeavesOutcomeUnknown() = scenario(timeoutMillis = 150) { owner, transport ->
+    @Test fun timeoutLeavesOutcomeUnknown() = scenario(commandTimeout = 150.milliseconds) { owner, transport ->
         val run = owner.startOperation(Operation.Source.MDI, "draft", listOf("G0 X1", "G0 X2"))
         assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
         run.state.first { it.phase == Operation.Phase.INTERRUPTED && it.reply == BufferState.Reply.Unknown }
@@ -231,14 +233,14 @@ class OperationTest {
     }
 
     private fun scenario(
-        timeoutMillis: Long = 2000,
+        commandTimeout: KotlinDuration = 2.seconds,
         wrapTransport: (ConnectionTestTransport) -> MachineTransport = { it },
         block: suspend (ControllerConnection, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
             withTimeout(7000.milliseconds) {
                 val transport = ConnectionTestTransport()
                 val owner = ControllerConnection(this, { _, scope ->
-                    GrblMachineSession(wrapTransport(transport), scope, commandTimeoutMillis = timeoutMillis)
+                    GrblMachineSession(wrapTransport(transport), scope, commandTimeout = commandTimeout)
                 })
                 try {
                     owner.connect(endpoint)

@@ -35,6 +35,7 @@ import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import kotlin.time.Duration.Companion.seconds
 
 /** A real preferences write paused at flush, without timing assumptions or physical devices. */
 internal class ConnectionTestPreferences : AbstractPreferences(null, "") {
@@ -64,14 +65,16 @@ internal class ConnectionSettingsFixture : AutoCloseable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val preferences = ConnectionTestPreferences()
     var autoStatus = true
-    var commandTimeoutMillis = 5_000L
+    var commandTimeout = 5.seconds
     val transports = java.util.concurrent.CopyOnWriteArrayList<ConnectionTestTransport>()
     val awaitEntered = AtomicInteger()
     var releaseClose: CompletableDeferred<Unit>? = null
     val owner = ControllerConnection(scope, { _, child ->
         val transport = ConnectionTestTransport().apply { autoStatus = this@ConnectionSettingsFixture.autoStatus }
         transports += transport
-        val session = GrblMachineSession(transport, child, handshakeTimeoutMillis = 30_000, commandTimeoutMillis = commandTimeoutMillis)
+        val session = GrblMachineSession(
+            transport, child, handshakeTimeout = 30.seconds, commandTimeout = commandTimeout,
+        )
         object : MachineSession by session {
             override suspend fun awaitClosed() {
                 awaitEntered.incrementAndGet()

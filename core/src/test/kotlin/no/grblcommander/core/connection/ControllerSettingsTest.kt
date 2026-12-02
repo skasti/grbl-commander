@@ -21,6 +21,7 @@ import no.grblcommander.configuration.ControllerEndpointPreferences
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.transport.serial.SerialConfiguration
+import kotlin.time.Duration.Companion.milliseconds
 
 class ControllerSettingsTest {
     private class Fixture(val scope: CoroutineScope) {
@@ -30,7 +31,7 @@ class ControllerSettingsTest {
         val transports = mutableListOf<ConnectionTestTransport>()
         val connection = ControllerConnection(scope, { _, child ->
             ConnectionTestTransport().apply { autoStatus = this@Fixture.autoStatus }
-                .also { transports += it }.let { GrblMachineSession(it, child, handshakeTimeoutMillis = 250) }
+                .also { transports += it }.let { GrblMachineSession(it, child, handshakeTimeout = 250.milliseconds) }
         })
         val settings = ControllerSettings(connection, preferences)
         val draft = ControllerEndpointDraft(ControllerEndpointDraft.Transport.TCP, "localhost", "4321", postConnect = no.grblcommander.core.connection.noPostConnectActions())

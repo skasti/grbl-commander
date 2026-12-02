@@ -17,6 +17,7 @@ enum class ControllerStateType {
 }
 
 /** A controller state family and its optional numeric substate. */
+@Suppress("unused")
 data class ControllerState(val type: ControllerStateType, val code: Int? = null) {
     companion object {
         val IDLE = ControllerState(ControllerStateType.IDLE)
