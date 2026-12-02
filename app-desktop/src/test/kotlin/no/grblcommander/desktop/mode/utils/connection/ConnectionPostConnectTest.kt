@@ -9,12 +9,13 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalTestApi::class)
 class ConnectionPostConnectTest {
     @Test fun postConnectProgressAndOutcomeCaptures() = runAtScreenshotSizes { screenshot ->
         ConnectionSettingsFixture().use { fixture ->
-            fixture.commandTimeoutMillis = 30_000
+            fixture.commandTimeout = 30.seconds
             val screen = openConnectionSettings(fixture)
             runOnIdle { screen.draft = fixture.draft.copy(postConnect = PostConnectActions()) }
             onNodeWithTag("softkey-F6").performClick()

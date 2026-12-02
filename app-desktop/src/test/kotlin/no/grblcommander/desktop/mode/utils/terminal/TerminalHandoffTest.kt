@@ -6,6 +6,7 @@ import no.grblcommander.core.connection.*
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 
 class TerminalHandoffTest {
     @Test fun `real handoff reaches command history before acknowledgment and remains on controller error or timeout`() = runBlocking<Unit> {
@@ -13,7 +14,7 @@ class TerminalHandoffTest {
             for (response in listOf("ok\n", "error:2\n", null)) {
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 val transport = ConnectionTestTransport()
-                val owner = ControllerConnection(scope, { _, child -> GrblMachineSession(transport, child, commandTimeoutMillis = 500) })
+                val owner = ControllerConnection(scope, { _, child -> GrblMachineSession(transport, child, commandTimeout = 500.milliseconds) })
                 val terminal = Terminal(ControllerSettings(owner))
                 val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
                 try {

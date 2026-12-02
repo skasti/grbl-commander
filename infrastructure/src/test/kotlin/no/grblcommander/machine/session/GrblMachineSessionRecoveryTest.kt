@@ -19,17 +19,19 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class GrblMachineSessionRecoveryTest {
     private suspend fun connected(scope: CoroutineScope, transport: InMemoryTransport): GrblMachineSession {
-        val session = GrblMachineSession(transport, scope, commandTimeoutMillis = 1_000)
+        val session = GrblMachineSession(transport, scope, commandTimeout = 1.seconds)
         session.connect()
         assertEquals("?", transport.writes.receive())
         return session
     }
 
     @Test fun `alarm retains connection code and operator-controlled recovery`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -58,7 +60,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `alarm abandons pending and queued lines and drains only the old acknowledgment`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             for (lateResponse in listOf("ok\n", "error:9\n")) {
                 supervisorScope {
                     val transport = InMemoryTransport()
@@ -96,7 +98,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `alarm before normal transmission does not create a phantom acknowledgment`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -124,7 +126,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `cancellation before realtime admission sends nothing and keeps normal correlation`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             for (command in listOf(RealtimeCommand.STATUS_QUERY, RealtimeCommand.SOFT_RESET)) {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -150,7 +152,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `local realtime rejection does not break a pending normal command`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -176,7 +178,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `local normal-command rejection sends nothing and does not lose correlation`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -195,7 +197,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `known unsent local rejection does not invalidate other queued lines`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -222,7 +224,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `uncertain realtime error or cancellation preserves further control without replay`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             for (cancel in listOf(false, true)) {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -257,7 +259,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `genuine realtime transport loss terminates connection and fails pending lines`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -275,9 +277,9 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `missed status report does not prevent a later hold or status query`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
-            val session = GrblMachineSession(transport, this, commandTimeoutMillis = 100)
+            val session = GrblMachineSession(transport, this, commandTimeout = 100.milliseconds)
             session.connect()
             assertEquals("?", transport.writes.receive())
             try {
@@ -294,7 +296,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `unsolicited acknowledgment blocks only normal traffic and status cannot resynchronize it`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -312,7 +314,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `response collection limit interrupts only the line and continues reading`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -333,7 +335,7 @@ class GrblMachineSessionRecoveryTest {
     }
 
     @Test fun `uncertain explicit reset requires recovery but retains the transport`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             transport.onWrite = { throw IOException("reset may have arrived") }

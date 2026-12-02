@@ -12,6 +12,8 @@ import no.grblcommander.machine.session.RealtimeCommand
 import java.util.UUID
 import java.util.prefs.Preferences
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class PostConnectActionsTest {
     private fun scenario(test: suspend CoroutineScope.() -> Unit) = runBlocking {
@@ -31,7 +33,7 @@ class PostConnectActionsTest {
             private set
 
         fun sessionFor(scope: CoroutineScope): MachineSession {
-            val real = GrblMachineSession(transport, scope, commandTimeoutMillis = 60_000)
+            val real = GrblMachineSession(transport, scope, commandTimeout = 60.seconds)
             session = real
             return object : MachineSession by real {
                 override suspend fun awaitClosed() {
@@ -174,7 +176,7 @@ class PostConnectActionsTest {
         val resume = CompletableDeferred<Unit>()
         lateinit var session: GrblMachineSession
         val owner = ControllerConnection(this, { _, scope ->
-            session = GrblMachineSession(transport, scope, commandTimeoutMillis = 1_000)
+            session = GrblMachineSession(transport, scope, commandTimeout = 1.seconds)
             object : MachineSession by session {
                 override suspend fun executeLine(
                     command: String,
@@ -296,7 +298,7 @@ class PostConnectActionsTest {
         val transport = ConnectionTestTransport().apply {
             onWrite = { line -> if (line.endsWith('\n')) emit(if (line == "\$I+\n") "error:3\r\n" else "[MSG:metadata]\r\nok\r\n") }
         }
-        val owner = ControllerConnection(this, { _, scope -> GrblMachineSession(transport, scope, commandTimeoutMillis = 500) })
+        val owner = ControllerConnection(this, { _, scope -> GrblMachineSession(transport, scope, commandTimeout = 500.milliseconds) })
         try {
             owner.connect(ControllerEndpoint.Tcp("localhost", 1234, PostConnectActions(firmwareInfo = PostConnectActions.FirmwareInfo.EXTENDED)))
             owner.state.first { !it.postConnectPending }
@@ -310,7 +312,7 @@ class PostConnectActionsTest {
     }
     @Test fun timeoutPreservesConnectionAndStatus() = scenario {
         val transport = ConnectionTestTransport()
-        val owner = ControllerConnection(this, { _, scope -> GrblMachineSession(transport, scope, commandTimeoutMillis = 60) })
+        val owner = ControllerConnection(this, { _, scope -> GrblMachineSession(transport, scope, commandTimeout = 60.milliseconds) })
         try {
             owner.connect(ControllerEndpoint.Tcp("localhost", 1234))
             owner.state.first { !it.postConnectPending && !it.snapshot.normalCommandsSynchronized }
@@ -393,7 +395,7 @@ class PostConnectActionsTest {
 
     @Test fun failedResetIsVisibleAndNeverRetriesOrRunsQueries() = scenario {
         val transport = ConnectionTestTransport().apply { autoReset = false }
-        val owner = ControllerConnection(this, { _, scope -> GrblMachineSession(transport, scope, handshakeTimeoutMillis = 500) })
+        val owner = ControllerConnection(this, { _, scope -> GrblMachineSession(transport, scope, handshakeTimeout = 500.milliseconds) })
         try {
             owner.connect(ControllerEndpoint.Tcp("localhost", 1234, PostConnectActions(resetController = true)), resetConfirmed = true)
             owner.state.first { !it.postConnectPending }
