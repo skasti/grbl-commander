@@ -19,6 +19,8 @@ class PostConnectOperation internal constructor(
     // The Controller reserves setup during connect, before admitting external work.
     internal override fun canStart(snapshot: MachineSnapshot) = false
     internal override val needsFreshReportAfterRetirement = false
+    internal override var requiresRecoveryAfterRetirement = false
+        private set
 
     internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
         val queryEpoch = if (reset) {
@@ -28,6 +30,7 @@ class PostConnectOperation internal constructor(
                 session.normalCommandEpoch
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
+                requiresRecoveryAfterRetirement = true
                 record("Controller reset failed: ${failure.message}. Queries skipped.")
                 return
             }

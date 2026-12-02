@@ -208,6 +208,34 @@ acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
 
+## Firmware Stop
+
+`stop()` uses the grblHAL experimental `CMD_STOP` (Ctrl+Y, `0x19`). It
+requires identified grblHAL and a recent Idle, Run, Hold or Door report.
+Identification can come from a grblHAL banner, firmware information or an
+all-fields status report. Homing and blocking or unknown states do not
+qualify. The session invalidates its ordinary-command epoch and outstanding
+response before acquiring the existing writer for a single Stop byte.
+
+At the pinned grblHAL revision, the receive handler clears the partial line
+and cancels buffered input. The realtime handler cancels motion, resets the
+planner and parser, switches off spindle and coolant, and can report Idle
+or Door. Stop feedback is conditional. `FirmwareReported` means the same
+session emitted `[MSG:Stop]` followed by an Idle, Door or Alarm report.
+The returned state is the report's actual state. Missing feedback, interrupted
+I/O or an unexpected subsequent state leaves the outcome unconfirmed.
+
+Stop has no general banner or acknowledgment-correlation boundary across
+drivers and plugins. The session ignores ordinary replies and keeps normal
+admission closed after the attempt. A separate explicit reset with banner and
+status synchronization restores the protocol boundary. The reported `Ln`
+is an observation and cannot act as a restart cursor. Controlled transports
+cover these protocol paths. Physical firmware and driver behavior require
+hardware verification.
+
+- [Pinned grblHAL stop handling](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L554)
+- [Pinned grblHAL input interception](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L855)
+
 ## Controller compatibility requirements
 
 grblHAL is the primary target. Other GRBL-compatible firmware can use the

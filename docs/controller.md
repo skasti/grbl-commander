@@ -64,6 +64,14 @@ writer. During an active line run, Idle must be newer than the requested Hold.
 `resumeFeedHold()` specifically requires Hold:0. Pending setup, reset and
 unavailable controller states block Cycle Start.
 
+`stop(operation)` accepts only the current operation, then closes admission
+and awaits its sending work before asking the session to stop firmware work.
+It returns observable stop evidence or a reason why the outcome could not be
+confirmed. A stopped or unconfirmed attempt requires explicit reset recovery
+before ordinary work, including across a reconnect. `requiresRecovery` exposes
+this Controller admission restriction. See the
+[session Stop contract](grbl-session.md#firmware-stop).
+
 Reset, replacement, disconnect and shutdown interrupt the operation and await
 its cleanup. A session failure or invalidated command epoch also interrupts the
 affected operation. Controller forwards session snapshots to the operation;

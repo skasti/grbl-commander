@@ -36,6 +36,8 @@ class Controller(
     private var observer: Job? = null
     private var statusPoller: Job? = null
     private var transitioning = false
+    private val recoveryRequired = MutableStateFlow(false)
+    val requiresRecovery = recoveryRequired.asStateFlow()
     private var readyAfter = -1L
     private var activeEpoch: Long? = null
 
@@ -78,8 +80,9 @@ class Controller(
                 check(owner.isActive)
                 readyAfter = -1
                 session = next
-                if (setup != null) admit(setup, next, next.normalCommandEpoch)
-                postConnect.value = setup
+                val availableSetup = setup?.takeIf { !recoveryRequired.value }
+                if (availableSetup != null) admit(availableSetup, next, next.normalCommandEpoch)
+                postConnect.value = availableSetup
                 machine.value = next.state.value
                 observer = scope.launch { observeState(next) }
                 statusPoller = scope.launch { pollStatus(next) }
@@ -115,7 +118,7 @@ class Controller(
         val current = checkNotNull(session) { "No controller connected" }
         val epoch = current.normalCommandEpoch
         val snapshot = current.state.value
-        check(owner.isActive && !transitioning && active.value == null) { "Controller is busy or closed" }
+        check(owner.isActive && !transitioning && !recoveryRequired.value && active.value == null) { "Controller is busy or closed" }
         check(snapshot.isFresh(now) && snapshot.reportSequence > readyAfter && operation.canStart(snapshot)) {
             "Controller is not ready for this operation"
         }
@@ -134,6 +137,7 @@ class Controller(
             if (operation.needsFreshReportAfterRetirement) {
                 readyAfter = checkNotNull(session).state.value.reportSequence
             }
+            if (operation.requiresRecoveryAfterRetirement) recoveryRequired.value = true
             active.value = null
             activeEpoch = null
         }
@@ -214,7 +218,7 @@ class Controller(
                     val fromHold = state?.type == ControllerStateType.HOLD && state.code == 0
                     val fromIdle = !requireHold && state?.type == ControllerStateType.IDLE &&
                         (operation == null || lineRun?.acceptsIdleCycleStart(snapshot.reportSequence) == true)
-                    check(operation !is PostConnectOperation && snapshot.usable() && snapshot.isFresh(now) &&
+                    check(!recoveryRequired.value && operation !is PostConnectOperation && snapshot.usable() && snapshot.isFresh(now) &&
                         (fromHold || fromIdle)
                     ) { "Cycle Start requires eligible fresh Idle or Hold:0" }
                     resumed = lineRun
@@ -239,12 +243,34 @@ class Controller(
         val operation = synchronized(gate) {
             current = checkNotNull(session)
             transitioning = true
+            recoveryRequired.value = true
             active.value?.also { it.interrupt("Controller reset requested") }
         }
         try {
             withContext(NonCancellable) {
                 operation?.awaitFinished()
                 realtime.withLock { current.reset() }
+                synchronized(gate) { recoveryRequired.value = false }
+            }
+        } finally {
+            synchronized(gate) { transitioning = false }
+        }
+    }
+
+    /** Abort the exact active operation and request a coordinated firmware Stop. */
+    suspend fun stop(operation: ControllerOperation): StopOutcome = lifecycle.withLock {
+        val current = synchronized(gate) {
+            check(active.value === operation) { "The operation is no longer active" }
+            realtimeSession().also {
+                transitioning = true
+                recoveryRequired.value = true
+                operation.interrupt("Controller Stop requested")
+            }
+        }
+        try {
+            withContext(NonCancellable) {
+                operation.awaitFinished()
+                realtime.withLock { current.stop() }
             }
         } finally {
             synchronized(gate) { transitioning = false }

@@ -69,6 +69,8 @@ interface MachineSession : Closeable {
      * A remaining alarm/resetRequired flag must still be handled by the application.
      */
     suspend fun reset()
+    /** Coordinate firmware stop with command invalidation where the protocol supports it. */
+    suspend fun stop(): StopOutcome = StopOutcome.Unavailable("Firmware Stop is unavailable for this session")
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
     /**

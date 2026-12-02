@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.protocol.ControllerAlarm
 import no.grblcommander.machine.protocol.GrblLineDecoder
@@ -31,8 +32,10 @@ import no.grblcommander.machine.transport.MachineTransport
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
+private val STOP_STATUS_MAX_AGE = 3.seconds
 
 /** One transport, one reader, one normal command in flight, no automatic replay. */
 class GrblMachineSession(
@@ -60,6 +63,12 @@ class GrblMachineSession(
         var abandoned = false
     }
 
+    private class StopAttempt {
+        var writeStarted = false
+        var feedbackSequence: Long? = null
+        var interrupted = false
+    }
+
     private val gate = Any()
     private val started = AtomicBoolean()
     private val owner = SupervisorJob(parentScope.coroutineContext[Job])
@@ -80,6 +89,9 @@ class GrblMachineSession(
     private var resetBoundaryEstablished = false
     private var unownedAcknowledgment = false
     private var resetAttempt: ResetAttempt? = null
+    private var stopAttempt: StopAttempt? = null
+    private var stopRecoveryRequired = false
+    private var grblHalIdentified = false
     private val alarmDescriptions = mutableMapOf<Int, String>()
 
     init {
@@ -225,6 +237,7 @@ class GrblMachineSession(
                     currentCoroutineContext().ensureActive()
                     val attempt = synchronized(gate) {
                         checkUsable()
+                        if (stopAttempt != null) throw IOException("Stop is in progress")
                         if (resetAttempt?.abandoned == false) throw IOException("Reset already in progress")
                         ResetAttempt(state.value.alarmCode).also { resetAttempt = it; request = it }
                     }
@@ -245,6 +258,7 @@ class GrblMachineSession(
                         checkUsable()
                         if (resetReady(attempt)) {
                             resetAttempt = null
+                            stopRecoveryRequired = false
                             refreshSynchronization()
                             true
                         } else false
@@ -269,6 +283,81 @@ class GrblMachineSession(
                 recordRealtimeFailure("SOFT_RESET", error)
             }
             throw error
+        }
+    }
+
+    override suspend fun stop(): StopOutcome {
+        currentCoroutineContext().ensureActive()
+        val attempt = synchronized(gate) {
+            checkUsable()
+            check(stopAttempt == null && resetAttempt?.abandoned != false) { "Controller is already recovering" }
+            stopRecoveryRequired = true
+            commandEpoch++
+            discardPending(CommandCorrelationException("Controller Stop invalidated the outstanding line"))
+            refreshSynchronization()
+            StopAttempt().also { stopAttempt = it }
+        }
+        try {
+            return withTimeoutOrNull(handshakeTimeout) { stopAndObserve(attempt) }
+                ?: StopOutcome.Unconfirmed("Timed out waiting for Stop feedback and a subsequent status")
+        } catch (failure: Exception) {
+            if (!transport.isConnected) terminate(failure)
+            else if (attempt.writeStarted) recordRealtimeFailure("STOP", failure)
+            currentCoroutineContext().ensureActive()
+            return StopOutcome.Unconfirmed(failure.message ?: "Stop outcome unavailable")
+        } finally {
+            synchronized(gate) { stopAttempt = null }
+        }
+    }
+
+    private suspend fun stopAndObserve(attempt: StopAttempt): StopOutcome {
+        writes.withLock {
+            currentCoroutineContext().ensureActive()
+            synchronized(gate) {
+                checkUsable()
+                val reason = stopUnavailable()
+                if (reason != null) return StopOutcome.Unavailable(reason)
+                attempt.writeStarted = true
+            }
+            writeObserved(byteArrayOf(0x19), CommunicationEvent.Category.REALTIME)
+        }
+        while (true) {
+            sendRealtime(RealtimeCommand.STATUS_QUERY)
+            val status = withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
+                state.first { snapshot ->
+                    synchronized(gate) {
+                        attempt.interrupted || isTerminal(snapshot.connection) || snapshot.follows(attempt)
+                    }
+                }
+            } ?: continue
+            return synchronized(gate) {
+                if (attempt.interrupted || isTerminal(status.connection)) {
+                    StopOutcome.Unconfirmed("Session changed before Stop was observed")
+                } else {
+                    val reported = checkNotNull(status.status)
+                    when (reported.state.type) {
+                        ControllerStateType.IDLE, ControllerStateType.DOOR, ControllerStateType.ALARM ->
+                            StopOutcome.FirmwareReported(reported)
+                        else -> StopOutcome.Unconfirmed("Stop feedback was followed by ${reported.executionState}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun MachineSnapshot.follows(attempt: StopAttempt) =
+        status != null && attempt.feedbackSequence?.let { reportSequence > it } == true
+
+    private fun stopUnavailable(): String? {
+        val snapshot = state.value
+        val mode = snapshot.status?.state?.type
+        return when {
+            !grblHalIdentified -> "Firmware Stop requires identified grblHAL"
+            snapshot.reportedAt?.isAfter(Instant.now().minus(STOP_STATUS_MAX_AGE.toJavaDuration())) != true -> "Firmware Stop needs a fresh controller state"
+            blockingAlarmLatched || snapshot.alarmCode != null ||
+                mode !in setOf(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR) ->
+                "Firmware Stop is unavailable in ${snapshot.status?.executionState ?: "unknown state"}"
+            else -> null
         }
     }
 
@@ -362,6 +451,7 @@ class GrblMachineSession(
         if (terminal()) return@synchronized
         when (message) {
             is GrblMessage.Status -> {
+                if (message.report.fields["FW"] == "grblHAL") grblHalIdentified = true
                 val previous = state.value
                 val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
                 val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
@@ -393,6 +483,8 @@ class GrblMachineSession(
                 refreshSynchronization(observed)
             }
             is GrblMessage.Startup -> {
+                if (message.text.startsWith("GrblHAL ", ignoreCase = true)) grblHalIdentified = true
+                stopAttempt?.interrupted = true
                 val attempt = resetAttempt ?: if (state.value.connection == Connection.CONNECTING) null else {
                     // An external reset is a new boundary, but never resumes application work.
                     ResetAttempt().also { it.abandoned = true; resetAttempt = it }
@@ -419,7 +511,15 @@ class GrblMachineSession(
                 }
                 collectInformation(line)
             }
-            is GrblMessage.Information -> collectInformation(line)
+            is GrblMessage.Information -> {
+                if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
+                if (line == "[MSG:Stop]") {
+                    stopAttempt?.takeIf { it.writeStarted && it.feedbackSequence == null }?.let {
+                        it.feedbackSequence = state.value.reportSequence
+                    }
+                }
+                collectInformation(line)
+            }
         }
     }
 
@@ -469,7 +569,7 @@ class GrblMachineSession(
         val unknownAlarm = (snapshot.alarmCode != null || snapshot.status?.isAlarm == true) &&
             snapshot.alarm?.isCritical == null && !resetBoundaryEstablished
         val reset = resetAttempt?.takeIf { it.invalidated }
-        val resetRequired = blockingAlarmLatched || unownedAcknowledgment || unknownAlarm ||
+        val resetRequired = stopRecoveryRequired || blockingAlarmLatched || unownedAcknowledgment || unknownAlarm ||
             (reset != null && (reset.abandoned || reset.bannerReportSequence == null))
         mutableState.value = snapshot.copy(
             resetRequired = resetRequired,
@@ -480,7 +580,7 @@ class GrblMachineSession(
 
     private fun acknowledge(errorCode: Int?) {
         // No acknowledgment can clear a critical/reset boundary requirement.
-        if (blockingAlarmLatched || resetAttempt?.invalidated == true) return
+        if (stopRecoveryRequired || blockingAlarmLatched || resetAttempt?.invalidated == true) return
         val request = pending ?: run {
             if (state.value.connection == Connection.CONNECTING) {
                 // Firmware may emit startup-block acknowledgments or NVS diagnostics.
