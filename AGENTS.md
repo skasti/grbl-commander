@@ -195,7 +195,20 @@ the system guide that owns a changed contract in the same pull request.
   constants when multiple components share the same timing policy. Keep
   one-off values inline when extracting them would add no clarity.
 
-## 9. Pull requests and completion criteria
+## 9. Commits
+
+- Give each commit one purpose with a small to medium scope. Split changes
+  that can be reviewed and understood independently. Keep the implementation,
+  tests and documentation for the same purpose together.
+- Use the first line of the commit message to state the main purpose as a
+  concise, imperative sentence. Add a body when the reason for the change or
+  other context would help a reviewer.
+- Prefixes such as `fix:`, `feat:` and `chore:` are optional.
+
+For example, `Migrate serial-communication-related components to transport.serial`
+is one commit. Moving TCP components to `transport.tcp` is a separate commit.
+
+## 10. Pull requests and completion criteria
 
 Before considering a task complete:
 
