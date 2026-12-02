@@ -52,6 +52,27 @@ class Operation internal constructor(
     private var observedSequence = -1L
     private var lastAckSequence = Long.MAX_VALUE
     private var finalAckSequence = Long.MAX_VALUE
+    private var currentBuffer: CommandBuffer? = null
+    private var heldAfter: Long? = null
+    private var holdRequest = 0L
+    private var resumeAfter: Long? = null
+
+    internal fun requestHold(sequence: Long) = synchronized(gate) {
+        holdRequest++
+        heldAfter = sequence
+        resumeAfter = null
+        currentBuffer?.hold()
+    }
+
+    internal fun acceptsIdleCycleStart(sequence: Long) = synchronized(gate) {
+        heldAfter?.let { sequence > it } == true
+    }
+
+    internal fun currentHoldRequest(): Long = synchronized(gate) { holdRequest }
+
+    internal fun cycleStartWritten(sequence: Long, request: Long) = synchronized(gate) {
+        if (heldAfter != null && request == holdRequest) resumeAfter = sequence
+    }
     internal override val needsFreshReportAfterRetirement get() = progress.value.phase != Phase.COMPLETED
 
     internal override fun canStart(snapshot: MachineSnapshot) =
@@ -60,7 +81,11 @@ class Operation internal constructor(
     internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
         CommandBuffer(session, bufferCapacity, epoch).use { buffer ->
             buffer.bindReport(::record)
-            buffer.start(scope)
+            synchronized(gate) {
+                currentBuffer = buffer
+                if (heldAfter != null) buffer.hold()
+                buffer.start(scope)
+            }
             for (i in lines.indices) {
                 buffer.awaitDispatchEligibility()
                 buffer.enqueue(Command(source, i + 1, program.wire(i)))
@@ -79,6 +104,7 @@ class Operation internal constructor(
 
     internal override fun retired(cause: Throwable?) {
         synchronized(gate) {
+            currentBuffer = null
             state.update {
                 if (it.phase in terminal) it.copy(executing = null)
                 else it.copy(
@@ -140,6 +166,14 @@ class Operation internal constructor(
 
         val newObservation = sequence > observedSequence
         if (newObservation) observedSequence = sequence
+        if (resumeAfter?.let { sequence > it } == true &&
+            (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.IDLE)
+        ) {
+            heldAfter = null
+            resumeAfter = null
+            currentBuffer?.resume()
+        }
+
         state.update {
             val executing = program.lineNumbers[snapshot.status?.executingLineNumber]?.takeIf { line ->
                 val acknowledged = it.acknowledged ?: 0

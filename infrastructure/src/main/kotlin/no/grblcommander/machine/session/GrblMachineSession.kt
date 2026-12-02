@@ -135,11 +135,20 @@ class GrblMachineSession(
         onSent: () -> Unit,
     ): CommandAcknowledgment = executeLineAtEpoch(command, expectedEpoch, onUncertainWrite, onSent)
 
+    override suspend fun executeLine(
+        command: String,
+        expectedEpoch: Long,
+        onUncertainWrite: () -> Unit,
+        onSent: () -> Unit,
+        permitWrite: () -> Boolean,
+    ): CommandAcknowledgment = executeLineAtEpoch(command, expectedEpoch, onUncertainWrite, onSent, permitWrite)
+
     private suspend fun executeLineAtEpoch(
         command: String,
         expectedEpoch: Long?,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
+        permitWrite: () -> Boolean = { true },
     ): CommandAcknowledgment {
         val bytes = GrblProtocol.encodeCommand(command)
         val epoch = synchronized(gate) { checkNormalCommands(); expectedEpoch ?: commandEpoch }
@@ -156,6 +165,7 @@ class GrblMachineSession(
                 withTimeout(commandTimeout) {
                     writes.withLock {
                         currentCoroutineContext().ensureActive()
+                        if (!permitWrite()) throw CommandDispatchPausedException()
                         synchronized(gate) {
                             checkUsable()
                             if (request.abandoned) throw CommandCorrelationException("Line interrupted before transmission")
@@ -182,10 +192,16 @@ class GrblMachineSession(
 
     override suspend fun sendRealtime(command: RealtimeCommand) {
         if (command == RealtimeCommand.SOFT_RESET) return reset()
+        sendRealtime(command) {}
+    }
+
+    override suspend fun sendRealtime(command: RealtimeCommand, checkAdmission: () -> Unit) {
+        require(command != RealtimeCommand.SOFT_RESET) { "Use reset for a synchronized reset" }
         var attempted = false
         try {
             writes.withLock {
                 currentCoroutineContext().ensureActive()
+                checkAdmission()
                 synchronized(gate) { checkUsable() }
                 attempted = true
                 writeObserved(byteArrayOf(command.byte), if (command == RealtimeCommand.STATUS_QUERY ||

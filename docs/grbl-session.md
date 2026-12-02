@@ -90,6 +90,9 @@ The fenced `executeLine` overload calls `onSent` after a full transport write
 returns successfully and before awaiting the response. If the write fails and
 may have transferred bytes, it calls `onUncertainWrite` before propagating the
 failure. Admission failure and known local rejection invoke neither callback.
+The guarded overload checks the caller's dispatch permission while holding the
+writer. A gate that closed while the line waited reports an unsent line without
+invalidating its epoch.
 Each session implementation supplies these signals at its write boundary.
 
 

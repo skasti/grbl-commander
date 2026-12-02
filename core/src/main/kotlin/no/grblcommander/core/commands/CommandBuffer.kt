@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.session.CommandDispatchPausedException
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 
@@ -100,6 +101,27 @@ internal class CommandBuffer(
         }
     }
 
+    private suspend fun dispatch(command: Command): CommandResult.Reply {
+        while (true) {
+            awaitDispatchEligibility()
+            currentCoroutineContext().ensureActive()
+            try {
+                val reply = session.executeLine(
+                    command.text, epoch,
+                    onUncertainWrite = { report(command, CommandResult.UncertainWrite) },
+                    onSent = { report(command, CommandResult.Sent) },
+                    permitWrite = {
+                        observeMachineState(session.state.value)
+                        gate.value == Gate.OPEN
+                    },
+                )
+                return CommandResult.Reply(reply)
+            } catch (_: CommandDispatchPausedException) {
+                // This line never reached the transport. Wait for dispatch to reopen.
+            }
+        }
+    }
+
     private val queue = Channel<Command>(capacity)
     private val terminated = CompletableDeferred<Unit>()
     private fun createWorker(executionScope: CoroutineScope) = executionScope.launch(start = CoroutineStart.LAZY) {
@@ -109,19 +131,14 @@ internal class CommandBuffer(
         try {
             for (command in queue) {
                 val reply = try {
-                    awaitDispatchEligibility()
-                    currentCoroutineContext().ensureActive()
-                    session.executeLine(command.text, epoch,
-                        onUncertainWrite = { report(command, CommandResult.UncertainWrite) },
-                        onSent = { report(command, CommandResult.Sent) },
-                    )
+                    dispatch(command)
                 } catch (error: Exception) {
                     report(command, CommandResult.Interrupted(error))
                     if (error is CancellationException) throw error
                     break
                 }
-                report(command, CommandResult.Reply(reply))
-                if (!reply.accepted && !continueAfterRejection) break
+                report(command, reply)
+                if (!reply.acknowledgment.accepted && !continueAfterRejection) break
             }
         } finally {
             stateObserver.cancelAndJoin()

@@ -10,6 +10,7 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -114,6 +115,7 @@ class WorkflowTest {
         assertEquals("\$I\n", transport.nextNonStatusWrite())
         assertSame(setup, controller.activeOperation.value)
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
+        assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
         assertEquals("Controller reset synchronized.", setup.results.value.single())
     }
 

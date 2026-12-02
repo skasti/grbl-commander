@@ -11,6 +11,7 @@ import no.grblcommander.core.STATUS_POLL_INTERVAL
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
 
@@ -176,14 +177,61 @@ class Controller(
 
     suspend fun sendRealtime(command: RealtimeCommand) {
         if (command == RealtimeCommand.SOFT_RESET) return reset()
-        realtime.withLock {
-            val current: MachineSession
-            synchronized(gate) {
-                current = checkNotNull(session)
-                check(!transitioning)
+        if (command == RealtimeCommand.CYCLE_START) return cycleStart(requireHold = false)
+        val current = synchronized(gate) {
+            val selected = realtimeSession()
+            if (command == RealtimeCommand.FEED_HOLD) {
+                (active.value as? Operation)?.requestHold(selected.state.value.reportSequence)
             }
-            current.sendRealtime(command)
+            selected
         }
+        realtime.withLock {
+            current.sendRealtime(command) {
+                synchronized(gate) {
+                    check(realtimeSession() === current) { "Controller session changed" }
+                    if (command == RealtimeCommand.FEED_HOLD) {
+                        (active.value as? Operation)?.requestHold(current.state.value.reportSequence)
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun resumeFeedHold() = cycleStart(requireHold = true)
+
+    private suspend fun cycleStart(requireHold: Boolean) {
+        val current = synchronized(gate) { realtimeSession() }
+        realtime.withLock {
+            var resumed: Operation? = null
+            var holdRequest: Long? = null
+            current.sendRealtime(RealtimeCommand.CYCLE_START) {
+                synchronized(gate) {
+                    check(realtimeSession() === current) { "Controller session changed" }
+                    val snapshot = current.state.value
+                    val operation = active.value
+                    val lineRun = operation as? Operation
+                    val state = snapshot.status?.state
+                    val fromHold = state?.type == ControllerStateType.HOLD && state.code == 0
+                    val fromIdle = !requireHold && state?.type == ControllerStateType.IDLE &&
+                        (operation == null || lineRun?.acceptsIdleCycleStart(snapshot.reportSequence) == true)
+                    check(operation !is PostConnectOperation && snapshot.usable() && snapshot.isFresh(now) &&
+                        (fromHold || fromIdle)
+                    ) { "Cycle Start requires eligible fresh Idle or Hold:0" }
+                    resumed = lineRun
+                    holdRequest = lineRun?.currentHoldRequest()
+                }
+            }
+            synchronized(gate) {
+                resumed?.takeIf { active.value === it }?.cycleStartWritten(
+                    current.state.value.reportSequence, checkNotNull(holdRequest),
+                )
+            }
+        }
+    }
+
+    private fun realtimeSession(): MachineSession {
+        check(owner.isActive && !transitioning) { "Controller is closing or recovering" }
+        return checkNotNull(session) { "No controller connected" }
     }
 
     suspend fun reset() = lifecycle.withLock {

@@ -38,12 +38,31 @@ interface MachineSession : Closeable {
         onSent: () -> Unit = {},
     ): CommandAcknowledgment
     /**
+     * As above, with a final dispatch check. The production session checks this
+     * while holding its writer, before any line bytes are handed off.
+     */
+    suspend fun executeLine(
+        command: String,
+        expectedEpoch: Long,
+        onUncertainWrite: () -> Unit,
+        onSent: () -> Unit,
+        permitWrite: () -> Boolean,
+    ): CommandAcknowledgment {
+        if (!permitWrite()) throw CommandDispatchPausedException()
+        return executeLine(command, expectedEpoch, onUncertainWrite, onSent)
+    }
+    /**
      * Bypasses normal-command admission and acknowledgment waits, including during
      * alarm/uncertain normal-command outcomes. Exceptions propagate without replay;
      * a usable transport remains connected. A successfully or uncertainly transmitted
      * soft reset uses reset() to establish a fresh response boundary on the same transport.
      */
     suspend fun sendRealtime(command: RealtimeCommand)
+    /** Apply an application admission check immediately before a realtime write. */
+    suspend fun sendRealtime(command: RealtimeCommand, checkAdmission: () -> Unit) {
+        checkAdmission()
+        sendRealtime(command)
+    }
     /**
      * Explicitly reset once and await an initialization banner plus a fresh status report
      * on the same transport. Never replay old lines, unlock or home automatically.

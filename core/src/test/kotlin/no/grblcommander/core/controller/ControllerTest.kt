@@ -51,7 +51,8 @@ class ControllerTest {
         assertFails { controller.run(winner) }
     }
 
-    @Test fun softwareFeedHoldDoesNotPauseUntilControllerReportsHold() = scenario { controller, transport ->
+    @Test fun requestedFeedHoldKeepsQueuedLinesBlockedUntilCycleStartAndFreshStatus() = scenario { controller, transport ->
+        transport.autoStatus = false
         val operation = Operation(listOf("G0 X1", "G0 X2"), CommandSource.Program("program.nc"), bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
@@ -60,13 +61,55 @@ class ControllerTest {
         assertEquals("!", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 1 }
+        report(controller, transport, "Run")
+        assertTrue(transport.drainWrites().all { it == "?" })
 
-        // No Hold status has arrived, so the buffer still has permission to send.
+        report(controller, transport, "Hold:0")
+        controller.resumeFeedHold()
+        assertEquals("~", transport.nextNonStatusWrite())
+        assertTrue(transport.drainWrites().all { it == "?" })
+        report(controller, transport, "Run")
         assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 2 }
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
+    }
+
+    @Test fun requestedFeedHoldFencesALineAlreadyWaitingForTheWriter() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val operation = Operation(listOf("G0 X1", "G0 X2"), CommandSource.MDI, bufferCapacity = 1)
+        controller.run(operation)
+        assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
+
+        val insideWrite = CompletableDeferred<Unit>()
+        val releaseWrite = CompletableDeferred<Unit>()
+        transport.onWrite = { command ->
+            if (command == "?") {
+                insideWrite.complete(Unit)
+                releaseWrite.await()
+            }
+        }
+        val status = launch { controller.sendRealtime(RealtimeCommand.STATUS_QUERY) }
+        val hold = try {
+            insideWrite.await()
+            transport.emit("ok\n")
+            operation.progress.first { it.acknowledged == 1 }
+            yield()
+            launch(start = CoroutineStart.UNDISPATCHED) { controller.sendRealtime(RealtimeCommand.FEED_HOLD) }
+        } finally {
+            releaseWrite.complete(Unit)
+        }
+        status.join()
+        hold.join()
+        assertEquals("!", transport.nextNonStatusWrite())
+        assertTrue(transport.drainWrites().all { it == "?" })
+
+        report(controller, transport, "Hold:0")
+        controller.resumeFeedHold()
+        assertEquals("~", transport.nextNonStatusWrite())
+        report(controller, transport, "Idle")
+        assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
     }
 
     @Test fun holdStatusPausesUntilLaterRunStatus() = scenario { controller, transport ->
@@ -88,15 +131,14 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
-    @Test fun cycleStartIsForwardedWhileAnOperationReportsHoldOne() = scenario { controller, transport ->
+    @Test fun cycleStartRejectsIncompleteHold() = scenario { controller, transport ->
         val operation = Operation(listOf("G1 X1", "G1 X2"), CommandSource.MDI, bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
 
         report(controller, transport, "Hold:1")
-        controller.sendRealtime(RealtimeCommand.CYCLE_START)
-
-        assertEquals("~", transport.nextNonStatusWrite())
+        assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun runStatusAfterTransientHoldResumesDispatch() = scenario { controller, transport ->
