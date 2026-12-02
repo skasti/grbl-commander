@@ -12,6 +12,9 @@ import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.machine.session.GrblMachineSession
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+
+private val TRAFFIC_BATCH_INTERVAL = 4.milliseconds
 
 /** Real protocol -> core stream -> retained Compose UI, using software rendering and no hardware. */
 @OptIn(ExperimentalTestApi::class)
@@ -31,7 +34,7 @@ class TerminalPerformanceTest {
             runBlocking {
                 repeat(625) { batch ->
                     repeat(16) { transport.emit("[LOAD:${batch * 16 + it}]\n") }
-                    delay(4)
+                    delay(TRAFFIC_BATCH_INTERVAL)
                 }
             }
             waitUntil(timeoutMillis = 20_000) { terminal.history.size == 10_000 }
@@ -51,7 +54,7 @@ class TerminalPerformanceTest {
                 // without repeating the same long stress workload in a second test.
                 repeat(200) { batch ->
                     repeat(16) { transport.emit("[LIVE:${batch * 16 + it}]\n"); produced.incrementAndGet() }
-                    delay(4)
+                    delay(TRAFFIC_BATCH_INTERVAL)
                 }
                 transport.emit("$finalMarker\n")
             }
