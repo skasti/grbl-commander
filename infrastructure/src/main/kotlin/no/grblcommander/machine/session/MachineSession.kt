@@ -16,9 +16,6 @@ interface MachineSession : Closeable {
     val recentCommunication: List<CommunicationEvent>
     /** Events evicted before handoff to at least one subscriber, counted once per event; not byte loss. */
     val droppedCommunicationEvents: StateFlow<Long>
-    /** Publish a local diagnostic through the session's communication stream. */
-    fun reportDiagnostic(message: String, failure: Boolean = false) {}
-
     /** Connect and await a controller status report; never reset or unlock implicitly. */
     suspend fun connect()
     /**

@@ -165,11 +165,9 @@ keep its reservation while the reset handshake runs, and create a fresh
 buffer from the epoch returned by the session. Failure skips queries.
 A correlated query rejection is recorded before the next query. An
 interruption, external reset, alarm, timeout or ambiguous result ends the
-sequence. Callers that hold the workflow can read its results. Skipped
-reset and setup failures are recorded as local diagnostics alongside
-the firmware replies in the [session traffic](grbl-session.md#communication-events).
-Connection health and command synchronization remain visible in the machine
-snapshot.
+sequence. Callers that hold the workflow can read its results. Firmware replies
+are available in the [session traffic](grbl-session.md#communication-events).
+The machine snapshot exposes connection health and command synchronization.
 
 Procedures can reserve normal dispatch through cleanup, such as restoring a
 working directory. A cleanup command requires the same live session and

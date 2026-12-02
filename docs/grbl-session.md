@@ -280,9 +280,6 @@ motion completion. A failed handoff emits a related event referencing the attemp
 partial writes. Session validation/admission rejection has no TX event. A write
 that returns normally remains an attempt observation. Normal `ok`/`error` remains
 a separate RX event owned by the existing session correlation logic.
-`LOCAL` events with outcome `REPORTED` carry host diagnostics, such as a
-skipped startup reset or the reason post-connect stopped sending queries.
-They share the session sequence and retention with wire events.
 
 The session retains a bounded replay buffer (256 events by default) backed by
 `MutableSharedFlow` with `DROP_OLDEST` and non-suspending `tryEmit` publication.

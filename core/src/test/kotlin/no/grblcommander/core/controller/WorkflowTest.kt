@@ -118,10 +118,6 @@ class WorkflowTest {
                 assertEquals("\$G\n", transport.nextNonStatusWrite())
                 transport.emit("ok\n")
                 controller.activeOperation.first { it == null }
-                val skipped = controller.awaitTraffic { it.text.contains("reset skipped") }
-                assertEquals(CommunicationEvent.Direction.LOCAL, skipped.direction)
-                assertEquals(CommunicationEvent.Category.INFORMATION, skipped.category)
-                assertEquals(CommunicationEvent.Outcome.REPORTED, skipped.outcome)
                 controller.awaitTraffic { it.direction == CommunicationEvent.Direction.RX && it.text == "error:20" }
 
                 val manual = async { controller.executeLine("G4 P0") }
@@ -153,7 +149,7 @@ class WorkflowTest {
         controller.state.first { it.normalCommandsSynchronized }
     }
 
-    @Test fun failedConfiguredResetReleasesSetupAndReportsWhyQueriesWereSkipped() = scenario { controller, _ ->
+    @Test fun failedConfiguredResetReleasesSetupAndSkipsQueries() = scenario { controller, _ ->
         val transport = ConnectionTestTransport().apply { autoReset = false }
         val session = GrblMachineSession(transport, this, handshakeTimeout = 500.milliseconds)
         controller.connect(session, PostConnectActions(resetController = true), resetConfirmed = true)
@@ -161,10 +157,6 @@ class WorkflowTest {
 
         controller.activeOperation.first { it == null }
         controller.state.first { it.resetRequired }
-        val diagnostic = controller.awaitTraffic { it.text.contains("Queries skipped") }
-        assertEquals(CommunicationEvent.Direction.LOCAL, diagnostic.direction)
-        assertEquals(CommunicationEvent.Category.ERROR, diagnostic.category)
-        assertTrue(diagnostic.text.startsWith("Controller reset failed"))
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 
@@ -184,7 +176,6 @@ class WorkflowTest {
         assertEquals("\u0018", transport.nextNonStatusWrite())
         assertTrue(transport.drainWrites().all { it == "?" })
         controller.awaitTraffic { it.direction == CommunicationEvent.Direction.RX && it.text == "ALARM:11" }
-        controller.awaitTraffic { it.category == CommunicationEvent.Category.ERROR && it.text.contains("Remaining queries skipped") }
     }
 
     @Test fun operatorResetInvalidatesSetupAndSkipsRemainingQueries() = scenario { controller, _ ->
@@ -195,7 +186,6 @@ class WorkflowTest {
         controller.reset()
         assertEquals("\u0018", transport.nextNonStatusWrite())
         controller.activeOperation.first { it == null }
-        controller.awaitTraffic { it.category == CommunicationEvent.Category.ERROR && it.text.contains("Remaining queries skipped") }
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 
@@ -260,9 +250,5 @@ class WorkflowTest {
         transport.emit("ok\n")
         controller.state.first { it.normalCommandsSynchronized }
         assertTrue(transport.drainWrites().all { it == "?" })
-        val diagnostic = controller.awaitTraffic { it.text.contains("Remaining queries skipped") }
-        assertEquals(CommunicationEvent.Direction.LOCAL, diagnostic.direction)
-        assertEquals(CommunicationEvent.Category.ERROR, diagnostic.category)
-        assertTrue(diagnostic.text.contains("outcome unknown"))
     }
 }

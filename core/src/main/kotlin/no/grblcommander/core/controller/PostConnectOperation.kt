@@ -17,21 +17,13 @@ internal fun postConnectOperation(
         results += message
         publish(results.toList())
     }
-    fun recordFailure(message: String) {
-        record(message)
-        session.reportDiagnostic(message, failure = true)
-    }
-    if (startupResetSuppressed) {
-        val message = "Controller reset skipped: startup has no operator consent."
-        record(message)
-        session.reportDiagnostic(message)
-    }
+    if (startupResetSuppressed) record("Controller reset skipped: startup has no operator consent.")
     val queryEpoch = if (reset) {
         try {
             session.resetAndGetEpoch().also { record("Controller reset synchronized.") }
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
-            recordFailure("Controller reset failed: ${failure.message}. Queries skipped.")
+            record("Controller reset failed: ${failure.message}. Queries skipped.")
             return@WorkflowOperation results.toList()
         }
     } else epoch
@@ -43,7 +35,7 @@ internal fun postConnectOperation(
                 record(if (reply.accepted) "$query acknowledged." else "$query rejected: error:${reply.errorCode}.")
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
-                recordFailure("$query failed: ${failure.message}. Remaining queries skipped.")
+                record("$query failed: ${failure.message}. Remaining queries skipped.")
                 break
             }
         }
