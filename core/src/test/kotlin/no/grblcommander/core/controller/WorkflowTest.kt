@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -13,6 +14,7 @@ import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
+import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeCommand
@@ -40,6 +42,10 @@ class WorkflowTest {
             }
         }
     }
+
+    private suspend fun Controller.awaitTraffic(predicate: (CommunicationEvent) -> Boolean): CommunicationEvent =
+        traffic.onSubscription { diagnosticSnapshot().forEach { emit(it) } }
+            .first { predicate(it.event) }.event
 
     @Test fun manualReturnsTheCorrelatedReplyAndRequiresANewerReport() = scenario { controller, transport ->
         transport.autoStatus = false
@@ -104,20 +110,24 @@ class WorkflowTest {
                 assertFailsWith<IllegalStateException> { controller.connect(session, actions) }
                 assertEquals(0, transport.connectCount)
                 controller.connect(session, actions, Controller.ConnectionIntent.STARTUP)
-                val setup = assertNotNull(controller.latestPostConnect.value)
-                assertSame(setup, controller.activeOperation.value)
                 assertEquals("\$I\n", transport.nextNonStatusWrite())
+                assertNotNull(controller.activeOperation.value)
                 transport.emit("error:20\n")
                 assertEquals("\$#\n", transport.nextNonStatusWrite())
                 transport.emit("ok\n")
                 assertEquals("\$G\n", transport.nextNonStatusWrite())
                 transport.emit("ok\n")
-                setup.awaitFinished()
-                assertEquals(
-                    listOf("Controller reset skipped: startup has no operator consent.",
-                        "\$I rejected: error:20.", "\$# acknowledged.", "\$G acknowledged."),
-                    setup.awaitResult(),
-                )
+                controller.activeOperation.first { it == null }
+                val skipped = controller.awaitTraffic { it.text.contains("reset skipped") }
+                assertEquals(CommunicationEvent.Direction.LOCAL, skipped.direction)
+                assertEquals(CommunicationEvent.Category.INFORMATION, skipped.category)
+                assertEquals(CommunicationEvent.Outcome.REPORTED, skipped.outcome)
+                controller.awaitTraffic { it.direction == CommunicationEvent.Direction.RX && it.text == "error:20" }
+
+                val manual = async { controller.executeLine("G4 P0") }
+                assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+                transport.emit("ok\n")
+                assertTrue(manual.await().accepted)
             } finally {
                 controller.close()
             }
@@ -128,18 +138,34 @@ class WorkflowTest {
         val transport = ConnectionTestTransport()
         val session = GrblMachineSession(transport, this)
         controller.connect(session, PostConnectActions(resetController = true), resetConfirmed = true)
-        val setup = assertNotNull(controller.latestPostConnect.value)
         assertEquals("\u0018", transport.nextNonStatusWrite())
         assertEquals("\$I\n", transport.nextNonStatusWrite())
-        assertSame(setup, controller.activeOperation.value)
+        val setup = assertNotNull(controller.activeOperation.value)
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
         assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
         transport.emit("ok\n")
         assertEquals("\$#\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertEquals("\$G\n", transport.nextNonStatusWrite())
+        assertSame(setup, controller.activeOperation.value)
         transport.emit("ok\n")
-        assertEquals("Controller reset synchronized.", setup.awaitResult().first())
+        controller.activeOperation.first { it == null }
+        controller.state.first { it.normalCommandsSynchronized }
+    }
+
+    @Test fun failedConfiguredResetReleasesSetupAndReportsWhyQueriesWereSkipped() = scenario { controller, _ ->
+        val transport = ConnectionTestTransport().apply { autoReset = false }
+        val session = GrblMachineSession(transport, this, handshakeTimeout = 500.milliseconds)
+        controller.connect(session, PostConnectActions(resetController = true), resetConfirmed = true)
+        assertEquals("\u0018", transport.nextNonStatusWrite())
+
+        controller.activeOperation.first { it == null }
+        controller.state.first { it.resetRequired }
+        val diagnostic = controller.awaitTraffic { it.text.contains("Queries skipped") }
+        assertEquals(CommunicationEvent.Direction.LOCAL, diagnostic.direction)
+        assertEquals(CommunicationEvent.Category.ERROR, diagnostic.category)
+        assertTrue(diagnostic.text.startsWith("Controller reset failed"))
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun alarmAfterConfiguredResetInvalidatesTheReturnedQueryEpoch() = scenario { controller, _ ->
@@ -154,22 +180,22 @@ class WorkflowTest {
             }
         }
         controller.connect(session, PostConnectActions(resetController = true), resetConfirmed = true)
-        val setup = assertNotNull(controller.latestPostConnect.value)
-        setup.awaitFinished()
+        controller.activeOperation.first { it == null }
         assertEquals("\u0018", transport.nextNonStatusWrite())
         assertTrue(transport.drainWrites().all { it == "?" })
-        assertTrue(setup.awaitResult().last().contains("Remaining queries skipped"))
+        controller.awaitTraffic { it.direction == CommunicationEvent.Direction.RX && it.text == "ALARM:11" }
+        controller.awaitTraffic { it.category == CommunicationEvent.Category.ERROR && it.text.contains("Remaining queries skipped") }
     }
 
     @Test fun operatorResetInvalidatesSetupAndSkipsRemainingQueries() = scenario { controller, _ ->
         val transport = ConnectionTestTransport()
         controller.connect(GrblMachineSession(transport, this), PostConnectActions())
-        val setup = assertNotNull(controller.latestPostConnect.value)
         assertEquals("\$I\n", transport.nextNonStatusWrite())
+        assertNotNull(controller.activeOperation.value)
         controller.reset()
         assertEquals("\u0018", transport.nextNonStatusWrite())
-        assertTrue(setup.awaitResult().single().contains("Remaining queries skipped"))
-        assertNull(controller.activeOperation.value)
+        controller.activeOperation.first { it == null }
+        controller.awaitTraffic { it.category == CommunicationEvent.Category.ERROR && it.text.contains("Remaining queries skipped") }
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 
@@ -228,13 +254,15 @@ class WorkflowTest {
         val transport = ConnectionTestTransport()
         val session = GrblMachineSession(transport, this, commandTimeout = 150.milliseconds)
         controller.connect(session, PostConnectActions())
-        val setup = assertNotNull(controller.latestPostConnect.value)
         assertEquals("\$I\n", transport.nextNonStatusWrite())
-        setup.awaitFinished()
+        controller.activeOperation.first { it == null }
         controller.state.first { !it.normalCommandsSynchronized }
         transport.emit("ok\n")
         controller.state.first { it.normalCommandsSynchronized }
         assertTrue(transport.drainWrites().all { it == "?" })
-        assertTrue(setup.awaitResult().single().contains("Remaining queries skipped"))
+        val diagnostic = controller.awaitTraffic { it.text.contains("Remaining queries skipped") }
+        assertEquals(CommunicationEvent.Direction.LOCAL, diagnostic.direction)
+        assertEquals(CommunicationEvent.Category.ERROR, diagnostic.category)
+        assertTrue(diagnostic.text.contains("outcome unknown"))
     }
 }

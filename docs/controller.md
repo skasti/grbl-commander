@@ -38,9 +38,9 @@ ownership before it starts the supplied operation under the session lifetime.
 `connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
 post-connect choices and per-attempt reset consent. Startup reserves setup
 without reset. Connect returns after the handshake and after reserving the
-post-connect workflow, which continues in its own lifetime. `latestPostConnect`
-exposes the workflow and its bounded diagnostics. Explicit connection and endpoint
-actions supersede a delayed startup attempt.
+post-connect workflow. `activeOperation` exposes the workflow until it
+retires. Explicit connection and endpoint actions supersede a delayed
+startup attempt.
 
 `sendRealtime(STATUS_QUERY)` requests a report and `queryStatus()` awaits a
 subsequent one. The session writer validates Cycle Start against fresh

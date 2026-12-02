@@ -82,6 +82,7 @@ class GrblMachineSession(
     override val communication = traffic.events
     override val recentCommunication: List<CommunicationEvent> get() = traffic.recent
     override val droppedCommunicationEvents = traffic.dropped
+
     private val normalCommands = Mutex()
     private val statusQueries = Mutex()
     private val writes = Mutex()
@@ -101,6 +102,15 @@ class GrblMachineSession(
         owner.invokeOnCompletion { cause ->
             terminate(cause ?: IOException("Session owner stopped"), Connection.CLOSED)
         }
+    }
+
+    override fun reportDiagnostic(message: String, failure: Boolean) {
+        traffic.publish(
+            CommunicationEvent.Direction.LOCAL,
+            if (failure) CommunicationEvent.Category.ERROR else CommunicationEvent.Category.INFORMATION,
+            message,
+            CommunicationEvent.Outcome.REPORTED,
+        )
     }
 
     override suspend fun connect() {

@@ -8,14 +8,14 @@ data class CommunicationEvent(
     val timestamp: Instant,
     val direction: Direction,
     val category: Category,
-    /** Exact decoded RX line or TX line including its terminating LF; realtime is visible ASCII/hex. */
+    /** Decoded RX, exact TX including LF, or a local diagnostic. Realtime is visible ASCII/hex. */
     val text: String,
     val outcome: Outcome,
-    /** Failure observations refer to the preceding transport handoff attempt. */
+    /** Transport failure observations refer to the preceding transport handoff attempt. */
     val attemptSequence: Long? = null,
     val detail: String? = null,
 ) {
-    enum class Direction { TX, RX }
+    enum class Direction { TX, RX, LOCAL }
     enum class Category { COMMAND, REALTIME, STATUS, ACKNOWLEDGMENT, ERROR, ALARM, STARTUP, INFORMATION }
-    enum class Outcome { RECEIVED, ATTEMPTED, LOCAL_REJECTION, UNCERTAIN }
+    enum class Outcome { RECEIVED, ATTEMPTED, LOCAL_REJECTION, UNCERTAIN, REPORTED }
 }

@@ -27,8 +27,6 @@ class Controller(
     val state = machine.asStateFlow()
     private val active = MutableStateFlow<Operation?>(null)
     val activeOperation = active.asStateFlow()
-    private val postConnect = MutableStateFlow<WorkflowOperation<List<String>>?>(null)
-    val latestPostConnect = postConnect.asStateFlow()
 
     data class SessionIdentity(val id: Long, val endpoint: ControllerEndpoint)
 
@@ -88,14 +86,15 @@ class Controller(
         val suppressed = resetConfigured && intent == ConnectionIntent.STARTUP
         check(!reset || resetConfirmed) { "Confirm controller reset for this connection attempt" }
         val queries = actions?.queries().orEmpty()
-        val setup = if (resetConfigured || queries.isNotEmpty()) postConnectOperation(reset, queries, suppressed) else null
-        replace(endpoint, intent, setup, create)
+        replace(endpoint, intent, createSetup = {
+            if (resetConfigured || queries.isNotEmpty()) postConnectOperation(reset, queries, suppressed) else null
+        }, create = create)
     }
 
     private suspend fun replace(
         endpoint: ControllerEndpoint,
         intent: ConnectionIntent,
-        setup: WorkflowOperation<List<String>>?,
+        createSetup: () -> Operation?,
         create: () -> MachineSession,
     ) {
         val entry = lifecycle.withLock {
@@ -109,7 +108,6 @@ class Controller(
                 val sessionId = SessionIdentity(++nextSessionId, endpoint)
                 selected.value = endpoint
                 identity.value = sessionId
-                postConnect.value = null
                 val next = try {
                     create()
                 } catch (failure: Exception) {
@@ -127,8 +125,7 @@ class Controller(
                     synchronized(gate) {
                         check(owner.isActive && connection === entry && entry.phase == ConnectionPhase.HANDSHAKE)
                         check(next.state.value.connection == MachineSnapshot.Connection.CONNECTED)
-                        if (setup != null) admit(setup, entry, next.normalCommandEpoch)
-                        postConnect.value = setup
+                        createSetup()?.let { admit(it, entry, next.normalCommandEpoch) }
                         entry.phase = ConnectionPhase.READY
                         machine.value = next.state.value
                         entry.statusPoller = scope.launch { pollStatus(next) }
@@ -303,7 +300,6 @@ class Controller(
         synchronized(gate) {
             selected.value = endpoint
             identity.value = null
-            postConnect.value = null
             machine.value = MachineSnapshot()
         }
     }
