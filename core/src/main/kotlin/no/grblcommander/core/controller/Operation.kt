@@ -1,22 +1,17 @@
 package no.grblcommander.core.controller
 
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.Command
 import no.grblcommander.core.commands.CommandBuffer
 import no.grblcommander.core.commands.CommandResult
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 
 class Operation internal constructor(
@@ -24,7 +19,7 @@ class Operation internal constructor(
     val source: CommandSource,
     internal val bufferCapacity: Int,
     private val now: () -> Instant,
-) {
+) : ControllerOperation() {
     constructor(
         lines: List<String>,
         source: CommandSource,
@@ -54,88 +49,49 @@ class Operation internal constructor(
     private val state = MutableStateFlow(Progress())
     val progress = state.asStateFlow()
     private val gate = Any()
-    private val finished = CompletableDeferred<Unit>()
-    private var execution: Job? = null
-    private var buffer: CommandBuffer? = null
-    private var lastSnapshot: MachineSnapshot? = null
+    private var observedSequence = -1L
+    private var lastAckSequence = Long.MAX_VALUE
     private var finalAckSequence = Long.MAX_VALUE
-    private var interruption: String? = null
+    internal override val needsFreshReportAfterRetirement get() = progress.value.phase != Phase.COMPLETED
 
-    internal fun prepare(
-        commandBuffer: CommandBuffer,
-        parent: CoroutineScope,
-        initialSnapshot: MachineSnapshot,
-    ) = synchronized(gate) {
-        check(state.value.phase == Phase.READY) { "Operation already accepted" }
-        commandBuffer.bindReport(::record)
-        lastSnapshot = initialSnapshot
-        buffer = commandBuffer
-        execution = parent.launch(start = CoroutineStart.LAZY) { executor() }
-    }
+    internal override fun canStart(snapshot: MachineSnapshot) =
+        snapshot.usable() && snapshot.status?.state?.type == ControllerStateType.IDLE
 
-    private suspend fun CoroutineScope.executor() {
-        val commandBuffer = synchronized(gate) {
-            checkNotNull(buffer) { "Operation has not been prepared" }
-        }
-        commandBuffer.use {
-            synchronized(gate) {
-                ensureActive()
-                commandBuffer.start(this)
-            }
-
+    internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
+        CommandBuffer(session, bufferCapacity, epoch).use { buffer ->
+            buffer.bindReport(::record)
+            buffer.start(scope)
             for (i in lines.indices) {
-                commandBuffer.awaitDispatchEligibility()
-                commandBuffer.enqueue(Command(source, i + 1, program.wire(i)))
+                buffer.awaitDispatchEligibility()
+                buffer.enqueue(Command(source, i + 1, program.wire(i)))
                 state.update { it.copy(enqueued = i + 1) }
             }
 
-            commandBuffer.finishProduction()
-            commandBuffer.awaitClosed()
+            buffer.finishProduction()
+            buffer.awaitClosed()
             progress.first { it.phase in terminal }
         }
     }
 
-    internal fun start(onFinished: (operation: Operation) -> Unit) {
-        val job = synchronized(gate) {
-            check(state.value.phase == Phase.READY) { "Operation has already started" }
-            val preparedExecution = checkNotNull(execution) { "Operation has not been prepared" }
-            state.value = Progress(Phase.RUNNING)
-            preparedExecution
-        }
-        job.invokeOnCompletion { cause ->
-            synchronized(gate) {
-                buffer = null
-                execution = null
-                state.update {
-                    if (it.phase in terminal) it.copy(executing = null)
-                    else it.copy(
-                        phase = Phase.INTERRUPTED,
-                        executing = null,
-                        error = interruption ?: cause?.message ?: "Execution ended",
-                    )
-                }
-            }
-            try {
-                onFinished(this)
-            } finally {
-                finished.complete(Unit)
-            }
-        }
-        job.start()
+    internal override fun started() {
+        state.value = Progress(Phase.RUNNING)
     }
 
-    internal fun interrupt(reason: String) {
-        val job = synchronized(gate) {
-            if (interruption == null) interruption = reason
-            execution
+    internal override fun retired(cause: Throwable?) {
+        synchronized(gate) {
+            state.update {
+                if (it.phase in terminal) it.copy(executing = null)
+                else it.copy(
+                    phase = Phase.INTERRUPTED,
+                    executing = null,
+                    error = interruptionReason ?: cause?.message ?: "Execution ended",
+                )
+            }
         }
-        job?.cancel(CancellationException(reason))
     }
 
-    internal suspend fun awaitFinished() = finished.await()
-
-    internal fun stateHandler(snapshot: MachineSnapshot) {
-        val invalidated = synchronized(gate) { !observeSnapshot(snapshot) }
+    internal override fun observe(snapshot: MachineSnapshot, epochMatches: Boolean) {
+        val invalidated = !epochMatches || synchronized(gate) { !observeSnapshot(snapshot) }
         if (invalidated) interrupt("Controller session or command correlation lost")
     }
 
@@ -147,15 +103,16 @@ class Operation internal constructor(
         val invalidated = synchronized(gate) {
             val line = checkNotNull(command.line) { "Operation command must have a source line" }
             val sequence = snapshot.reportSequence
-            if (outcome is CommandResult.Reply && outcome.acknowledgment.accepted && line == lines.size) {
-                finalAckSequence = outcome.acknowledgment.reportSequence ?: sequence
+            if (outcome is CommandResult.Reply && outcome.acknowledgment.accepted) {
+                lastAckSequence = outcome.acknowledgment.reportSequence ?: sequence
+                if (line == lines.size) finalAckSequence = lastAckSequence
             }
             state.update {
                 when (outcome) {
                     CommandResult.Sent -> it.copy(sent = line)
                     CommandResult.UncertainWrite -> it.copy(uncertainWrite = line)
                     is CommandResult.Interrupted -> it.copy(
-                        phase = Phase.INTERRUPTED, failedLine = line, error = interruption ?: outcome.cause.message,
+                        phase = Phase.INTERRUPTED, failedLine = line, error = interruptionReason ?: outcome.cause.message,
                     )
                     is CommandResult.Reply -> when {
                         !outcome.acknowledgment.accepted -> it.copy(
@@ -171,10 +128,8 @@ class Operation internal constructor(
     }
 
     private fun observeSnapshot(snapshot: MachineSnapshot): Boolean {
-        if (interruption != null) return true
+        if (interruptionReason != null) return true
         if (!snapshot.usable()) return false
-        if (snapshot == lastSnapshot) return true
-        lastSnapshot = snapshot
 
         val controllerState = snapshot.status?.state?.type
         val sequence = snapshot.reportSequence
@@ -183,11 +138,14 @@ class Operation internal constructor(
             return true
         }
 
+        val newObservation = sequence > observedSequence
+        if (newObservation) observedSequence = sequence
         state.update {
             val executing = program.lineNumbers[snapshot.status?.executingLineNumber]?.takeIf { line ->
-                     (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.HOLD)
-                        && line <= (state.value.acknowledged ?: 0)
-                        && line > (state.value.executing ?: -1)
+                val acknowledged = it.acknowledged ?: 0
+                newObservation && (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.HOLD) &&
+                    (line < acknowledged || (line == acknowledged && sequence > lastAckSequence)) &&
+                    line > (it.executing ?: -1)
             } ?: it.executing
 
             val phase = if (it.phase == Phase.RUNNING

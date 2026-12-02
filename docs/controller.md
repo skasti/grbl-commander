@@ -20,7 +20,7 @@ with their source position, and stops on rejection or failure. A successful
 write can still have an unknown reply. A failed write can have an uncertain
 transmission outcome.
 
-While active, the buffer observes session status and checks the current snapshot
+For line-based runs, the buffer observes session status and checks the current snapshot
 again before each dispatch claim. Only Run and Idle status types open the
 controller gate. Hold, Alarm, Door, Sleep, Home, Jog, Check, unknown and missing
 states keep it closed. A blocked state pauses queued dispatch without cancelling
@@ -43,11 +43,24 @@ It polls for status every 500 ms after connection, using the session's realtime
 writer. Polling skips reset and ends with the session. The session reader
 handles report parsing.
 
-`run(operation)` atomically reserves the supplied [operation](machine-operations.md#source-owned-controller-operations)
-against the current protocol epoch and a synchronized Idle report at most three
-seconds old. Controller supplies the parent scope independently of the caller.
-Its active-operation flow retains the handle until the operation has finished
-and its dispatch worker has terminated.
+The Controller uses one atomic reservation for line-based runs, manual
+commands and post-connect setup. `activeOperation` publishes the exact
+single-use `ControllerOperation` and retains it until its worker and cleanup
+finish. `run(operation)` checks the workflow's readiness policy, including a
+synchronized Idle report at most three seconds old for line-based runs.
+`executeLine(command)` validates the line and admits a single-command workflow
+from fresh synchronized Idle, Alarm or Check. The session applies its protocol
+and alarm restrictions at dispatch. After a manual command retires, the next
+admission requires a newer status report. An ambiguous write or acknowledgment
+can surface as `CommandOutcomeUnknownException`.
+
+`connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
+post-connect choices. A manual attempt with reset enabled requires confirmation
+for that attempt. Startup suppresses reset. Setup reserves dispatch before the
+connected Controller becomes available to the caller. Connect returns after
+the handshake while setup owns its own lifetime. `latestPostConnect` retains
+the setup handle and its bounded results for the latest attempt. See
+[workflow completion](machine-operations.md#manual-commands-and-post-connect-work).
 
 Controller forwards realtime commands to the current session without validating
 Cycle Start against the reported controller state. It does not pause or resume

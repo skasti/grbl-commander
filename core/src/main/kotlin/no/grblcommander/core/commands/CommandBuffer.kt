@@ -22,6 +22,11 @@ internal class CommandBuffer(
     private val session: MachineSession,
     capacity: Int = DEFAULT_CAPACITY,
     private val epoch: Long = session.normalCommandEpoch,
+    private val canDispatch: (MachineSnapshot) -> Boolean = { snapshot ->
+        snapshot.alarm == null && snapshot.status?.state?.type in
+            setOf(ControllerStateType.RUN, ControllerStateType.IDLE)
+    },
+    private val continueAfterRejection: Boolean = false,
 ) : Closeable {
     init { require(capacity in 1 until Channel.UNLIMITED) }
 
@@ -29,10 +34,6 @@ internal class CommandBuffer(
     private var snapshot = session.state.value
     private val gate = MutableStateFlow(Gate.OPEN)
     private var explicitlyHeld = false
-    private val controllerState get() = snapshot.status?.state
-    private val controllerHold get() = snapshot.alarm != null || snapshot.status?.isAlarm == true ||
-        controllerState?.type == ControllerStateType.HOLD || controllerState == null
-
     init { updateGate() }
 
     val suspended: Boolean get() = gate.value == Gate.SUSPENDED
@@ -66,8 +67,7 @@ internal class CommandBuffer(
         }
 
         gate.value = when {
-            explicitlyHeld || controllerHold -> Gate.SUSPENDED
-            controllerState?.type !in setOf(ControllerStateType.RUN, ControllerStateType.IDLE) -> Gate.SUSPENDED
+            explicitlyHeld || !canDispatch(snapshot) -> Gate.SUSPENDED
             else -> Gate.OPEN
         }
     }
@@ -121,7 +121,7 @@ internal class CommandBuffer(
                     break
                 }
                 report(command, CommandResult.Reply(reply))
-                if (!reply.accepted) break
+                if (!reply.accepted && !continueAfterRejection) break
             }
         } finally {
             stateObserver.cancelAndJoin()

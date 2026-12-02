@@ -138,28 +138,18 @@ the same object from admission through its terminal result. `source` is a
 `CommandSource` identifying Terminal, MDI or a named Program. Each queued
 `Command` carries that source and an optional one-based source line. Construction
 snapshots and validates the complete source and indexes unambiguous N words. An
-accepted operation is single-use. The `Controller` owns session admission and
-creates the bounded [command buffer](controller.md) using the operation's
-capacity and the captured session epoch. It passes that buffer to
-`Operation.prepare` together with the initial machine snapshot. The operation
-binds buffer reports to its progress recorder, and the controller forwards
-session snapshots through the operation's state handler. Both paths provide a
-snapshot directly, so the operation does not read the session. It deduplicates
-equal status observations delivered through the session flow and buffer reports.
-After a command result changes progress, the operation reevaluates the snapshot
-carried by that event. The controller monitors the accepted command epoch and
-interrupts the operation if it changes. The producer prepares wire text one line
-at a time and waits for buffer space. Interruption cancels the producer, closes
-the buffer and waits for its worker to settle.
+accepted operation is single-use. The Controller reserves the session epoch
+and supplies a parent scope. The operation owns its buffer, binds command
+results to its progress recorder and consumes the session snapshots forwarded
+by Controller. A command result also carries the current snapshot so, for
+example, an Idle delivered in the same read as the last acknowledgment can
+establish completion. The operation interrupts on loss of its epoch. It
+prepares wire text one line at a time and waits for buffer space.
 
-Preparation binds the buffer while the operation remains in the READY phase.
-Starting changes it to RUNNING immediately before launching the execution job.
-The operation records command results and sampled execution progress. Hold-based
-dispatch suspension and resumption belong to the [command buffer](controller.md),
-which follows machine status independently of the operation's progress logic.
-
-`Controller` and `Operation` use an injectable clock for the shared
-`MachineSnapshot.isFresh` policy.
+Admission sets progress to RUNNING before launching execution. Interruption
+cancels the producer, closes the buffer and waits for its worker to settle.
+Hold and dispatch gating follow the [Controller contract](controller.md).
+Controller and Operation use an injectable clock for status freshness.
 
 Progress distinguishes enqueue, full write, acknowledgment, uncertain write,
 rejection and sampled execution. An execution position advances from a fresh
@@ -172,3 +162,23 @@ changing progress or interrupting the operation. A report ahead of the
 acknowledged line does not update execution progress; a later status report can
 do so. A successful last reply records a report-sequence boundary. Physical
 completion requires a fresh synchronized Idle report beyond that boundary.
+
+
+### Manual commands and post-connect work
+
+Manual commands finish on their correlated reply or explicit failure. An
+acknowledgment describes acceptance or rejection of the line. Use machine
+observations to determine motion progress.
+
+Post-connect setup owns its optional configured reset and runs the enabled
+firmware, parameter and parser-state queries in that order. A successful
+configured reset establishes the epoch once before the first query. A
+correlated error is recorded before the next query can be sent. Loss of
+correlation, timeout, a new alarm or interrupted transport ends query
+production. Failed reset skips queries. A separate operator reset cancels
+and joins setup before starting the requested reset.
+
+Sequential workflows use the same reservation across ordinary commands and
+cleanup. Each command uses the captured session epoch. Cleanup that issues
+commands must check that epoch and session readiness before sending. The
+workflow retains its outcome after the Controller releases its reservation.

@@ -8,10 +8,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import no.grblcommander.core.STATUS_MAX_AGE
 import no.grblcommander.core.STATUS_POLL_INTERVAL
-import no.grblcommander.core.commands.CommandBuffer
 import no.grblcommander.core.connection.ControllerEndpoint
+import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
-import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
 
 /** Exclusive owner of one connection and at most one accepted execution. */
@@ -26,8 +26,10 @@ class Controller(
     private val realtime = Mutex()
     private val machine = MutableStateFlow(MachineSnapshot())
     val state = machine.asStateFlow()
-    private val active = MutableStateFlow<Operation?>(null)
+    private val active = MutableStateFlow<ControllerOperation?>(null)
     val activeOperation = active.asStateFlow()
+    private val postConnect = MutableStateFlow<PostConnectOperation?>(null)
+    val latestPostConnect = postConnect.asStateFlow()
 
     private var session: MachineSession? = null
     private var observer: Job? = null
@@ -36,19 +38,47 @@ class Controller(
     private var readyAfter = -1L
     private var activeEpoch: Long? = null
 
-    suspend fun connect(endpoint: ControllerEndpoint) = replace { controllerSession(endpoint, scope) }
-    internal suspend fun connect(session: MachineSession) = replace { session }
+    enum class ConnectionIntent { MANUAL, STARTUP }
 
-    private suspend fun replace(create: () -> MachineSession) = lifecycle.withLock {
+    suspend fun connect(
+        endpoint: ControllerEndpoint,
+        intent: ConnectionIntent = ConnectionIntent.MANUAL,
+        resetConfirmed: Boolean = false,
+    ) = connect(endpoint.postConnect, intent, resetConfirmed) { controllerSession(endpoint, scope) }
+
+    internal suspend fun connect(
+        session: MachineSession,
+        actions: PostConnectActions? = null,
+        intent: ConnectionIntent = ConnectionIntent.MANUAL,
+        resetConfirmed: Boolean = false,
+    ) = connect(actions, intent, resetConfirmed) { session }
+
+    private suspend fun connect(
+        actions: PostConnectActions?,
+        intent: ConnectionIntent,
+        resetConfirmed: Boolean,
+        create: () -> MachineSession,
+    ) {
+        val reset = actions?.resetController == true && intent == ConnectionIntent.MANUAL
+        check(!reset || resetConfirmed) { "Confirm controller reset for this connection attempt" }
+        val queries = actions?.queries().orEmpty()
+        val setup = if (reset || queries.isNotEmpty()) PostConnectOperation(reset, queries) else null
+        replace(setup, create)
+    }
+
+    private suspend fun replace(setup: PostConnectOperation?, create: () -> MachineSession) = lifecycle.withLock {
         check(owner.isActive)
         disposeSession()
         val next = create()
+        postConnect.value = null
         try {
             next.connect()
             synchronized(gate) {
                 check(owner.isActive)
                 readyAfter = -1
                 session = next
+                if (setup != null) admit(setup, next, next.normalCommandEpoch)
+                postConnect.value = setup
                 machine.value = next.state.value
                 observer = scope.launch { observeState(next) }
                 statusPoller = scope.launch { pollStatus(next) }
@@ -70,43 +100,57 @@ class Controller(
                 if (transitioning) return@collect
 
                 active.value?.let { operation ->
-                    if (observedSession.normalCommandEpoch != activeEpoch) {
+                    if (state.connection != MachineSnapshot.Connection.CONNECTED) {
                         operation.interrupt("Controller session or command correlation lost")
                     } else {
-                        operation.stateHandler(state)
+                        operation.observe(state, observedSession.normalCommandEpoch == activeEpoch)
                     }
                 }
             }
         }
     }
 
-    fun run(operation: Operation) = synchronized(gate) {
-        val current = checkNotNull(session)
+    fun run(operation: ControllerOperation) = synchronized(gate) {
+        val current = checkNotNull(session) { "No controller connected" }
         val epoch = current.normalCommandEpoch
         val snapshot = current.state.value
-        check(owner.isActive && !transitioning && active.value == null && snapshot.usable() &&
-            snapshot.isFresh(now) && snapshot.status?.state?.type == ControllerStateType.IDLE &&
-            snapshot.reportSequence > readyAfter)
-        val commandBuffer = CommandBuffer(current, operation.bufferCapacity, epoch)
-        try {
-            operation.prepare(commandBuffer, scope, snapshot)
-        } catch (failure: Throwable) {
-            commandBuffer.close()
-            throw failure
+        check(owner.isActive && !transitioning && active.value == null) { "Controller is busy or closed" }
+        check(snapshot.isFresh(now) && snapshot.reportSequence > readyAfter && operation.canStart(snapshot)) {
+            "Controller is not ready for this operation"
         }
+        admit(operation, current, epoch)
+    }
+
+    private fun admit(operation: ControllerOperation, current: MachineSession, epoch: Long) {
+        operation.prepare(scope, current, epoch)
         activeEpoch = epoch
         active.value = operation
         operation.start(::handleOperationFinished)
     }
 
-    private fun handleOperationFinished(operation: Operation) = synchronized(gate) {
+    private fun handleOperationFinished(operation: ControllerOperation) = synchronized(gate) {
         if (active.value === operation) {
-            val current = checkNotNull(session)
-            if (operation.progress.value.phase != Operation.Phase.COMPLETED) {
-                readyAfter = current.state.value.reportSequence
+            if (operation.needsFreshReportAfterRetirement) {
+                readyAfter = checkNotNull(session).state.value.reportSequence
             }
             active.value = null
             activeEpoch = null
+        }
+    }
+
+    suspend fun executeLine(command: String): CommandAcknowledgment {
+        GrblProtocol.encodeCommand(command)
+        currentCoroutineContext().ensureActive()
+        val operation = CommandWorkflow { send(command) }
+        run(operation)
+        try {
+            return operation.awaitResult()
+        } catch (cancelled: CancellationException) {
+            if (!currentCoroutineContext().isActive) {
+                operation.interrupt("Manual command caller cancelled")
+                withContext(NonCancellable) { operation.awaitFinished() }
+            }
+            throw cancelled
         }
     }
 
@@ -197,5 +241,7 @@ internal fun MachineSnapshot.isFresh(now: () -> Instant): Boolean {
     return !age.isNegative && age <= STATUS_MAX_AGE
 }
 
-internal fun MachineSnapshot.usable() = connection == MachineSnapshot.Connection.CONNECTED &&
-    normalCommandsSynchronized && !resetInProgress && !resetRequired && alarmCode == null && status?.isAlarm != true
+internal fun MachineSnapshot.protocolReady() = connection == MachineSnapshot.Connection.CONNECTED &&
+    normalCommandsSynchronized && !resetInProgress && !resetRequired
+
+internal fun MachineSnapshot.usable() = protocolReady() && alarmCode == null && status?.isAlarm != true
