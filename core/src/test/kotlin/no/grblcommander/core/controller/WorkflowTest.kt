@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
@@ -27,7 +28,7 @@ class WorkflowTest {
     private fun scenario(
         block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
-        withTimeout(5000.milliseconds) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val controller = Controller(this)
             try {
                 val transport = ConnectionTestTransport()
@@ -91,7 +92,7 @@ class WorkflowTest {
     }
 
     @Test fun startupSuppressesResetAndContinuesAfterAQueryRejection() = runBlocking {
-        withTimeout(5000.milliseconds) {
+        withTimeout(CORE_TEST_TIMEOUT) {
             val controller = Controller(this)
             try {
                 val transport = ConnectionTestTransport()
@@ -190,7 +191,7 @@ class WorkflowTest {
 
     @Test fun missingQueryReplyEndsSetupEvenAfterItsReplyArrivesLate() = scenario { controller, _ ->
         val transport = ConnectionTestTransport()
-        val session = GrblMachineSession(transport, this, commandTimeoutMillis = 150.milliseconds.inWholeMilliseconds)
+        val session = GrblMachineSession(transport, this, commandTimeout = 150.milliseconds)
         controller.connect(session, PostConnectActions())
         val setup = assertNotNull(controller.latestPostConnect.value)
         assertEquals("\$I\n", transport.nextNonStatusWrite())

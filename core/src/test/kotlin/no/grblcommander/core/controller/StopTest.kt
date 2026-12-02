@@ -17,7 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class StopTest {
     private fun scenario(
@@ -26,7 +26,7 @@ class StopTest {
     ) = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport().apply { statusReport = status }
-            val session = GrblMachineSession(transport, this, handshakeTimeout = 1000.milliseconds)
+            val session = GrblMachineSession(transport, this, handshakeTimeout = 1.seconds)
             val controller = Controller(this)
             try {
                 controller.connect(session)
