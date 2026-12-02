@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.tcp
 
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -15,6 +15,8 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import no.grblcommander.machine.transport.MachineTransport
+import no.grblcommander.machine.transport.TRANSPORT_POLL_INTERVAL
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 

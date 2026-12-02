@@ -9,7 +9,7 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.transport.serial.SerialConfiguration
 import no.grblcommander.machine.transport.serial.SerialTransport
-import no.grblcommander.machine.transport.TcpTransport
+import no.grblcommander.machine.transport.tcp.TcpTransport
 import kotlin.test.*
 
 class ControllerConnectionTest {

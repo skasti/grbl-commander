@@ -14,7 +14,7 @@ presentation, and owns [application shutdown](#settings-startup-and-shutdown).
 through `LocalControllerConnection`.
 
 `ControllerEndpoint.Tcp(host, port)` and `ControllerEndpoint.Serial(configuration)`
-select `machine.transport.TcpTransport` and
+select `machine.transport.tcp.TcpTransport` and
 `machine.transport.serial.SerialTransport` through a small factory. Serial uses
 `machine.transport.serial.SerialConfiguration` unchanged, including its
 115200/8N1/no-flow-control defaults (DTR on, RTS off). Native serial-port lookup

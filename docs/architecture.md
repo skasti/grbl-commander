@@ -24,7 +24,7 @@ flowchart TD
 | --- | --- |
 | `:app-desktop` | `Main` wires startup and shutdown. `CommanderApp` assembles concrete mode roots and shared UI. Screens own interaction, view state and drafts. |
 | `:core` | `core.connection` owns the application connection/settings API, endpoint and draft models, validation, settings schema, session factory, connection-level command admission and buffering, polling and shared traffic history. `core.commands` owns source-tagged command values, results and the bounded operation buffer. `core.controller` contains a separate Controller/Operation API for line-based runs; desktop workflows use `core.connection`. Shared application workflows and domain rules belong here. |
-| `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.transport` defines the shared contract and contains the TCP implementation. `machine.transport.serial` owns serial I/O, discovery and configuration. `configuration` adapts JVM Preferences to opaque record storage. |
+| `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.transport` defines the shared contract. Its `tcp` and `serial` subpackages own their I/O; `serial` also owns discovery and configuration. `configuration` adapts JVM Preferences to opaque record storage. |
 
 Core re-exports the infrastructure API used in its public contracts.
 Presentation can read shared values such as `MachineSnapshot` and traffic
