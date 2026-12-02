@@ -20,7 +20,7 @@ data class ControllerEndpointDraft(
     enum class Transport { SERIAL, TCP }
 
     fun endpoint(): ControllerEndpoint = when (transport) {
-        Transport.TCP -> ControllerEndpoint.Tcp(host.trim(), number(tcpPort, "TCP port", 1..65535), postConnect)
+        Transport.TCP -> ControllerEndpoint.Tcp(host.trim(), number(tcpPort, "TCP port", TCP_PORT_RANGE), postConnect)
         Transport.SERIAL -> ControllerEndpoint.Serial(SerialConfiguration(
             port = serialPort.trim(),
             baudRate = number(baudRate, "Baud rate", 1..Int.MAX_VALUE),
