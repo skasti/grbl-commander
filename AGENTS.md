@@ -164,6 +164,27 @@ architecture.
 If a task reveals architectural shortcomings, address them deliberately rather
 than introducing workarounds that undermine established boundaries.
 
+### Package organization
+
+- When adding or moving code, check whether the package contains distinct
+  features or implementations. Types that share a feature prefix, have their
+  own helpers and tests, or depend on a specific platform API can indicate a
+  distinct responsibility.
+- Use a subpackage for a responsibility within its parent. Move types to a
+  sibling package when they belong to a distinct responsibility at the same
+  level. Use an existing package when it already owns that responsibility.
+- Name each package for what it owns and keep its types, supporting code and
+  tests together. Keep shared contracts and utilities in the common parent
+  when they belong to the parent's responsibility. Keep a package together
+  when its types serve one cohesive responsibility.
+
+Suppose `app.reports` contains the `ReportGenerator` interface and its only
+implementation, `SpreadSheetGenerator`. When adding `PdfGenerator`, keep
+`ReportGenerator` in `app.reports`, move `SpreadSheetGenerator` to
+`app.reports.spreadsheet`, and put `PdfGenerator` in `app.reports.pdf`.
+`app.notifications` could be a sibling of `app.reports` and own notification
+delivery for reports and other features.
+
 ### UI packages, screen names, and source files
 
 Follow the [desktop package ownership rules](docs/architecture.md#desktop-package-ownership)
