@@ -2,9 +2,11 @@ package no.grblcommander.core.controller
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
@@ -87,23 +89,34 @@ class WorkflowTest {
         assertNull(controller.activeOperation.value)
     }
 
-    @Test fun startupSuppressesResetAndContinuesAfterAQueryRejection() = scenario { controller, _ ->
-        val transport = ConnectionTestTransport()
-        val session = GrblMachineSession(transport, this)
-        val actions = PostConnectActions(resetController = true)
-        assertFailsWith<IllegalStateException> { controller.connect(session, actions) }
-        assertEquals(0, transport.connectCount)
-        controller.connect(session, actions, Controller.ConnectionIntent.STARTUP)
-        val setup = assertNotNull(controller.latestPostConnect.value)
-        assertSame(setup, controller.activeOperation.value)
-        assertEquals("\$I\n", transport.nextNonStatusWrite())
-        transport.emit("error:20\n")
-        assertEquals("\$#\n", transport.nextNonStatusWrite())
-        transport.emit("ok\n")
-        assertEquals("\$G\n", transport.nextNonStatusWrite())
-        transport.emit("ok\n")
-        setup.awaitFinished()
-        assertEquals(listOf("\$I rejected: error:20.", "\$# acknowledged.", "\$G acknowledged."), setup.results.value)
+    @Test fun startupSuppressesResetAndContinuesAfterAQueryRejection() = runBlocking {
+        withTimeout(5000.milliseconds) {
+            val controller = Controller(this)
+            try {
+                val transport = ConnectionTestTransport()
+                val session = GrblMachineSession(transport, this)
+                val actions = PostConnectActions(resetController = true)
+                assertFailsWith<IllegalStateException> { controller.connect(session, actions) }
+                assertEquals(0, transport.connectCount)
+                controller.connect(session, actions, Controller.ConnectionIntent.STARTUP)
+                val setup = assertNotNull(controller.latestPostConnect.value)
+                assertSame(setup, controller.activeOperation.value)
+                assertEquals("\$I\n", transport.nextNonStatusWrite())
+                transport.emit("error:20\n")
+                assertEquals("\$#\n", transport.nextNonStatusWrite())
+                transport.emit("ok\n")
+                assertEquals("\$G\n", transport.nextNonStatusWrite())
+                transport.emit("ok\n")
+                setup.awaitFinished()
+                assertEquals(
+                    listOf("Controller reset skipped: startup has no operator consent.",
+                        "\$I rejected: error:20.", "\$# acknowledged.", "\$G acknowledged."),
+                    setup.results.value,
+                )
+            } finally {
+                controller.close()
+            }
+        }
     }
 
     @Test fun configuredResetKeepsSetupReservedAndStartsQueriesOnItsNewEpoch() = scenario { controller, _ ->
@@ -117,6 +130,42 @@ class WorkflowTest {
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
         assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
         assertEquals("Controller reset synchronized.", setup.results.value.single())
+    }
+
+    @Test fun operatorResetRetiresSetupBeforeWritingResetAndSkipsRemainingQueries() = scenario { controller, _ ->
+        val transport = ConnectionTestTransport()
+        controller.connect(GrblMachineSession(transport, this), PostConnectActions())
+        val setup = assertNotNull(controller.latestPostConnect.value)
+        assertEquals("\$I\n", transport.nextNonStatusWrite())
+        controller.reset()
+        assertEquals("\u0018", transport.nextNonStatusWrite())
+        assertNull(controller.activeOperation.value)
+        assertTrue(setup.results.value.single().contains("interrupted"))
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
+    @Test fun resetSkipsDirectoryRestorationEvenDuringNonCancellableCleanup() = scenario { controller, transport ->
+        val cleanupAllowed = CompletableDeferred<Boolean>()
+        val workflow = CommandWorkflow {
+            check(send("\$CD=/jobs").accepted)
+            try {
+                send("\$LS")
+            } finally {
+                withContext(NonCancellable) {
+                    cleanupAllowed.complete(canSend)
+                    if (canSend) send("\$CD=/saved")
+                }
+            }
+        }
+        controller.run(workflow)
+        assertEquals("\$CD=/jobs\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("\$LS\n", transport.nextNonStatusWrite())
+        controller.reset()
+        assertEquals("\u0018", transport.nextNonStatusWrite())
+        assertEquals(false, cleanupAllowed.await())
+        assertFailsWith<CommandOutcomeUnknownException> { workflow.awaitResult() }
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun missingQueryReplyEndsSetupEvenAfterItsReplyArrivesLate() = scenario { controller, _ ->

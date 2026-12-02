@@ -26,6 +26,17 @@ Gradle test fixtures. Headless Compose tests cover navigation, overlay input
 isolation and confirmation, plus connection form validation, serial discovery,
 persistence, cancellation, timeout, reconnect and concurrent operations.
 
+The shared [Controller](controller.md) tests use controlled transports for
+exclusive workflow admission, post-connect consent and result handling,
+write-time Hold gating, Stop feedback and explicit reset recovery. Coroutine
+virtual time covers handshake and replacement ordering, paced polling and
+bounded diagnostics under a stalled subscriber. To run this suite with the
+bounded command buffer tests:
+
+```sh
+gradle :core:test --configure-on-demand --tests 'no.grblcommander.core.controller.*' --tests 'no.grblcommander.core.commands.*'
+```
+
 For visual verification, see [Compose UI screenshots](ui-screenshots.md). For
 native distributions and package smoke tests, see [Versions and releases](releases.md).
 

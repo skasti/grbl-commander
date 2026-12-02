@@ -19,7 +19,7 @@ sealed class ControllerOperation {
 
     internal abstract fun canStart(snapshot: MachineSnapshot): Boolean
     internal abstract val needsFreshReportAfterRetirement: Boolean
-    internal open val requiresRecoveryAfterRetirement: Boolean get() = false
+    internal open val recoveryAfterRetirement: Boolean? get() = null
     internal open fun observe(snapshot: MachineSnapshot, epochMatches: Boolean) {}
     internal open fun started() {}
     internal open fun retired(cause: Throwable?) {}

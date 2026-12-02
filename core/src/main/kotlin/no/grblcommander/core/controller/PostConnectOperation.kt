@@ -10,33 +10,37 @@ import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 
 class PostConnectOperation internal constructor(
-    private val reset: Boolean,
+    internal val resetsController: Boolean,
     private val queries: List<String>,
+    startupResetSuppressed: Boolean,
 ) : ControllerOperation() {
-    private val mutableResults = MutableStateFlow<List<String>>(emptyList())
+    private val mutableResults = MutableStateFlow(
+        if (startupResetSuppressed) listOf("Controller reset skipped: startup has no operator consent.") else emptyList(),
+    )
     val results = mutableResults.asStateFlow()
 
     // The Controller reserves setup during connect, before admitting external work.
     internal override fun canStart(snapshot: MachineSnapshot) = false
     internal override val needsFreshReportAfterRetirement = false
-    internal override var requiresRecoveryAfterRetirement = false
+    internal override var recoveryAfterRetirement: Boolean? = null
         private set
 
     internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
-        val queryEpoch = if (reset) {
+        val queryEpoch = if (resetsController) {
             try {
                 session.reset()
+                recoveryAfterRetirement = false
                 record("Controller reset synchronized.")
                 session.normalCommandEpoch
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
-                requiresRecoveryAfterRetirement = true
+                recoveryAfterRetirement = true
                 record("Controller reset failed: ${failure.message}. Queries skipped.")
                 return
             }
         } else epoch
 
-        WorkflowCommands(session, queryEpoch).run(scope) {
+        WorkflowCommands(session, queryEpoch, scope).run {
             for (query in queries) {
                 try {
                     val result = send(query)

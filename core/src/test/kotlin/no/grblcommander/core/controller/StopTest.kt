@@ -1,5 +1,6 @@
 package no.grblcommander.core.controller
 
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -81,6 +82,28 @@ class StopTest {
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         assertIs<StopOutcome.Unavailable>(controller.stop(operation))
+        assertTrue(transport.drainWrites().all { it == "?" })
+        assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
+    }
+
+    @Test fun homingDoesNotReceiveFirmwareStop() = scenario { controller, transport ->
+        val operation = Operation(listOf("\$H"), CommandSource.MDI)
+        controller.run(operation)
+        assertEquals("\$H\n", transport.nextNonStatusWrite())
+        transport.autoStatus = false
+        transport.emit("<Home|FW:grblHAL>\n")
+        controller.state.first { it.status?.executionState == "Home" }
+        assertIs<StopOutcome.Unavailable>(controller.stop(operation))
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
+    @Test fun uncertainStopWriteIsNeverRetried() = scenario { controller, transport ->
+        val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
+        controller.run(operation)
+        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        transport.onWrite = { if (it == "\u0019") throw IOException("transport write outcome unknown") }
+        assertIs<StopOutcome.Unconfirmed>(controller.stop(operation))
+        assertEquals("\u0019", transport.nextNonStatusWrite())
         assertTrue(transport.drainWrites().all { it == "?" })
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
     }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import no.grblcommander.core.commands.Command
@@ -33,10 +34,10 @@ internal class CommandWorkflow<T>(
     internal override val needsFreshReportAfterRetirement = true
 
     internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
-        val dispatcher = WorkflowCommands(session, epoch)
+        val dispatcher = WorkflowCommands(session, epoch, scope)
         commands = dispatcher
         try {
-            result.complete(dispatcher.run(scope, work))
+            result.complete(dispatcher.run(work))
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
             result.completeExceptionally(failure)
@@ -59,31 +60,44 @@ internal class CommandWorkflow<T>(
     }
 }
 
-internal class WorkflowCommands(private val session: MachineSession, private val epoch: Long) {
+internal class WorkflowCommands(
+    private val session: MachineSession,
+    private val epoch: Long,
+    private val scope: CoroutineScope,
+) {
     private val buffer = CommandBuffer(session, capacity = 1, epoch = epoch, canDispatch = { true },
         continueAfterRejection = true)
     private val sending = Mutex()
+    @Volatile private var dispatchAvailable = true
     private val reports = Channel<CommandResult>(1)
     var lineOutcomeUnknown = false
         private set
 
     val canSend: Boolean
-        get() = session.normalCommandEpoch == epoch && session.state.value.protocolReady()
+        get() = dispatchAvailable && scope.coroutineContext.job.isActive &&
+            session.normalCommandEpoch == epoch && session.state.value.protocolReady()
 
     suspend fun send(line: String): CommandAcknowledgment = sending.withLock {
         currentCoroutineContext().ensureActive()
         check(canSend) { "Workflow command correlation is unavailable" }
         buffer.enqueue(Command(CommandSource.Terminal, line = null, text = line))
-        when (val report = reports.receive()) {
-            is CommandResult.Reply -> report.acknowledgment
-            is CommandResult.Interrupted -> {
-                throw if (lineOutcomeUnknown) CommandOutcomeUnknownException(report.cause) else report.cause
+        try {
+            when (val report = reports.receive()) {
+                is CommandResult.Reply -> report.acknowledgment
+                is CommandResult.Interrupted -> {
+                    dispatchAvailable = false
+                    throw if (lineOutcomeUnknown) CommandOutcomeUnknownException(report.cause) else report.cause
+                }
+                else -> error("Expected a settled command result")
             }
-            else -> error("Expected a settled command result")
+        } catch (cancelled: CancellationException) {
+            dispatchAvailable = false
+            buffer.close()
+            throw cancelled
         }
     }
 
-    suspend fun <T> run(scope: CoroutineScope, work: suspend WorkflowCommands.() -> T): T = buffer.use {
+    suspend fun <T> run(work: suspend WorkflowCommands.() -> T): T = buffer.use {
         buffer.bindReport { _, report, _ ->
             when (report) {
                 CommandResult.Sent, CommandResult.UncertainWrite -> lineOutcomeUnknown = true

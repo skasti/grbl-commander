@@ -315,6 +315,7 @@ class GrblMachineSession(
             currentCoroutineContext().ensureActive()
             synchronized(gate) {
                 checkUsable()
+                if (attempt.interrupted) return StopOutcome.Unconfirmed("Session reset before Stop could be sent")
                 val reason = stopUnavailable()
                 if (reason != null) return StopOutcome.Unavailable(reason)
                 attempt.writeStarted = true

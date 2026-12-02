@@ -32,10 +32,14 @@ machine control are separate from this local lifecycle.
 
 ## Session and execution ownership
 
-The public `Controller` owns one machine session and publishes its snapshots.
-It polls for status every 500 ms after connection, using the session's realtime
-writer. Polling skips reset and ends with the session. The session reader
-handles report parsing.
+The public `Controller` owns one machine session. `state` publishes the
+session's `MachineSnapshot`, including connection health and the timestamp of
+the last observation. `statusIsFresh()` checks connectivity and observation
+age. `sessionIdentity` identifies the last attempted session and
+`selectedEndpoint` tracks the selected endpoint. `disconnect()` closes the
+connection and retains its endpoint. `reconfigure(endpoint)` selects an
+endpoint without connecting. A replacement begins after the old handshake,
+operation, poller, observers and transport have terminated.
 
 The Controller uses one atomic reservation for line-based runs, manual
 commands and post-connect setup. `activeOperation` publishes the exact
@@ -50,13 +54,15 @@ can surface as `CommandOutcomeUnknownException`.
 
 `connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
 post-connect choices. A manual attempt with reset enabled requires confirmation
-for that attempt. Startup suppresses reset. Setup reserves dispatch before the
+for that attempt. Startup suppresses reset and connects at most once before
+manual connection or endpoint actions. Setup reserves dispatch before the
 connected Controller becomes available to the caller. Connect returns after
 the handshake while setup owns its own lifetime. `latestPostConnect` retains
 the setup handle and its bounded results for the latest attempt. See
 [workflow completion](machine-operations.md#manual-commands-and-post-connect-work).
 
-Status and Feed Hold use the realtime writer independently of command
+`sendRealtime(STATUS_QUERY)` requests a report and `queryStatus()` awaits a
+subsequent report. Status and Feed Hold use the realtime writer independently of command
 acknowledgments and queue capacity. A software Feed Hold gates the line run as
 soon as it is requested. The reported Hold state remains a separate
 observation. Cycle Start rechecks synchronized, fresh Idle or Hold:0 at the
@@ -79,3 +85,20 @@ command-buffer reports carry the snapshot current at the event as well. The
 operation consumes these snapshots without reading the session, and ignores
 duplicate status observations. It reevaluates the event snapshot after command
 results update operation progress.
+
+
+## Polling and traffic
+
+One status poller starts after handshake, waits 500 ms after each completed
+status write and pauses while reset owns its handshake. Alarms and uncertain
+normal correlation still permit status requests. The session reader parses
+reports and publishes the observations used by Controller and its clients.
+
+`traffic` is a nonblocking stream with 1,024 extra slots. The Controller
+subscribes before the connection handshake and collects the remaining session
+replay tail during awaited disposal. A 5,000-event history is available
+through explicit `diagnosticSnapshot()` calls. Each event carries the selected
+endpoint, session identity and source sequence. `trafficCursor` advances by
+the source sequence distance so a gap counts the union of upstream and
+Controller-stream loss. `droppedCommunicationEvents` reports source
+subscriber losses across sessions separately from retention.

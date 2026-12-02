@@ -199,6 +199,20 @@ class ControllerTest {
         assertEquals("G4 P1\n", replacement.nextNonStatusWrite())
     }
 
+    @Test fun resetCancelsAnOutstandingAckAndQueuedLinesBeforeResetting() = scenario { controller, transport ->
+        val operation = Operation(List(8) { "G1 X$it" }, CommandSource.MDI, bufferCapacity = 1)
+        controller.run(operation)
+        assertEquals("N1 G1 X0\n", transport.nextNonStatusWrite())
+        operation.progress.first { it.enqueued == 2 }
+
+        withTimeout(1500.milliseconds) { controller.reset() }
+
+        assertEquals("\u0018", transport.nextNonStatusWrite())
+        assertEquals(Operation.Phase.INTERRUPTED, operation.progress.value.phase)
+        assertNull(controller.activeOperation.value)
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
     @Test fun replacementWaitsForEnteredWriteAndRetainsUncertainty() = scenario { controller, transport ->
         val entered = CompletableDeferred<Unit>()
         val cleanup = CompletableDeferred<Unit>()
