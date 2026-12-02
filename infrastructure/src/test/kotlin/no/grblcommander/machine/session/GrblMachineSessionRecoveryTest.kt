@@ -1,9 +1,9 @@
 package no.grblcommander.machine.session
 
 import java.io.IOException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -183,6 +184,32 @@ class GrblMachineSessionRecoveryTest {
                 transport.emit("ok\n")
                 assertTrue(next.await().accepted)
             } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
+    @Test fun `transport loss while Stop waits for the writer retains failed session health`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport().apply { statusReport = "<Idle|FW:grblHAL>" }
+            val session = connected(this, transport)
+            val releaseWriter = CompletableDeferred<Unit>()
+            transport.onWrite = { if (it == "!") releaseWriter.await() }
+            try {
+                val hold = launch { session.sendRealtime(RealtimeCommand.FEED_HOLD) }
+                assertEquals("!", transport.writes.receive())
+                val stop = async(start = CoroutineStart.UNDISPATCHED) { session.stop() }
+                transport.disconnect()
+                session.state.first { it.connection == Connection.FAILED }
+                releaseWriter.complete(Unit)
+                hold.join()
+                assertIs<StopOutcome.Unavailable>(stop.await())
+                assertEquals(Connection.FAILED, session.state.value.connection)
+                assertFalse(session.state.value.normalCommandsSynchronized)
+                assertTrue(transport.writes.tryReceive().isFailure)
+            } finally {
+                releaseWriter.complete(Unit)
+                session.close()
+                session.awaitClosed()
+            }
         }
     }
 

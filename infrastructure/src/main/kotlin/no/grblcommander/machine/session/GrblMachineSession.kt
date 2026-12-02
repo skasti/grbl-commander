@@ -335,7 +335,8 @@ class GrblMachineSession(
         } finally {
             synchronized(gate) {
                 stopAttempt = null
-                if (attempt.confirmed && !terminal()) {
+                if (terminal()) return@synchronized
+                if (attempt.confirmed) {
                     discardPending(CommandCorrelationException("Firmware Stop discarded the outstanding line"))
                     stopRecoveryRequired = false
                     unownedAcknowledgment = false
