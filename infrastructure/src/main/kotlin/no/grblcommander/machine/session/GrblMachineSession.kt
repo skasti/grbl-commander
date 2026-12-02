@@ -230,9 +230,13 @@ class GrblMachineSession(
     }
 
     override suspend fun reset() {
+        resetAndGetEpoch()
+    }
+
+    override suspend fun resetAndGetEpoch(): Long {
         var request: ResetAttempt? = null
         try {
-            withTimeout(handshakeTimeout) {
+            return withTimeout(handshakeTimeout) {
                 writes.withLock {
                     currentCoroutineContext().ensureActive()
                     val attempt = synchronized(gate) {
@@ -246,7 +250,8 @@ class GrblMachineSession(
                     synchronized(gate) { invalidateForReset(attempt) }
                 }
                 val attempt = checkNotNull(request)
-                while (true) {
+                var readyEpoch: Long? = null
+                while (readyEpoch == null) {
                     sendRealtime(RealtimeCommand.STATUS_QUERY)
                     withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                         state.first { snapshot ->
@@ -254,17 +259,17 @@ class GrblMachineSession(
                         }
                     }
                     currentCoroutineContext().ensureActive()
-                    val ready = synchronized(gate) {
+                    readyEpoch = synchronized(gate) {
                         checkUsable()
                         if (resetReady(attempt)) {
                             resetAttempt = null
                             stopRecoveryRequired = false
                             refreshSynchronization()
-                            true
-                        } else false
+                            commandEpoch
+                        } else null
                     }
-                    if (ready) break
                 }
+                readyEpoch
             }
         } catch (error: Throwable) {
             request?.let { attempt ->

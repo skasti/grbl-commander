@@ -12,6 +12,7 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -130,6 +131,25 @@ class WorkflowTest {
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
         assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
         assertEquals("Controller reset synchronized.", setup.results.value.single())
+    }
+
+    @Test fun alarmAfterConfiguredResetInvalidatesTheReturnedQueryEpoch() = scenario { controller, _ ->
+        val transport = ConnectionTestTransport()
+        val real = GrblMachineSession(transport, this)
+        val session = object : MachineSession by real {
+            override suspend fun resetAndGetEpoch(): Long {
+                val synchronizedEpoch = real.resetAndGetEpoch()
+                transport.emit("ALARM:11\n")
+                real.state.first { it.alarmCode == 11 }
+                return synchronizedEpoch
+            }
+        }
+        controller.connect(session, PostConnectActions(resetController = true), resetConfirmed = true)
+        val setup = assertNotNull(controller.latestPostConnect.value)
+        setup.awaitFinished()
+        assertEquals("\u0018", transport.nextNonStatusWrite())
+        assertTrue(transport.drainWrites().all { it == "?" })
+        assertTrue(setup.results.value.last().contains("Remaining queries skipped"))
     }
 
     @Test fun operatorResetRetiresSetupBeforeWritingResetAndSkipsRemainingQueries() = scenario { controller, _ ->

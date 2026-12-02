@@ -28,10 +28,10 @@ class PostConnectOperation internal constructor(
     internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
         val queryEpoch = if (resetsController) {
             try {
-                session.reset()
+                val synchronizedEpoch = session.resetAndGetEpoch()
                 recoveryAfterRetirement = false
                 record("Controller reset synchronized.")
-                session.normalCommandEpoch
+                synchronizedEpoch
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
                 recoveryAfterRetirement = true
