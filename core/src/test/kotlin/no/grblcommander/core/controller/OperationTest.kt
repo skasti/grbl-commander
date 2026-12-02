@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
+import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.GrblMachineSession
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
@@ -33,6 +34,16 @@ class OperationTest {
     @Test fun indexesOnlyUnambiguousSourceNumbers() {
         val program = LineProgram(listOf("N7 G1 X1", "N7 G1 X2", "N9 G1 X3"))
         assertEquals(mapOf(9 to 3), program.lineNumbers)
+    }
+
+    @Test fun generatedLineNumbersRespectTheCommandLengthLimit() {
+        val fitsWithPrefix = "G1 X1".padEnd(GrblProtocol.MAX_COMMAND_LENGTH - "N1 ".length)
+        val exceedsLimitWithPrefix = "$fitsWithPrefix "
+        val program = LineProgram(listOf(fitsWithPrefix, exceedsLimitWithPrefix))
+
+        assertEquals("N1 $fitsWithPrefix", program.wire(0))
+        assertEquals(exceedsLimitWithPrefix, program.wire(1))
+        assertEquals(mapOf(1 to 1), program.lineNumbers)
     }
 
     @Test fun executingLineRequiresAFreshRunOrHoldReportAfterItsWrite() = scenario { controller, transport ->

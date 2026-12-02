@@ -18,7 +18,7 @@ internal class LineProgram(lines: List<String>) {
             val normalized = stripComments(line).filterNot(Char::isWhitespace).uppercase()
             simple = simple && simpleMotion.matches(normalized)
             val words = numberWord.findAll(normalized).mapNotNull { it.groupValues[1].toIntOrNull() }
-                .filter { it in 1..10_000_000 }.toList()
+                .filter { it in 1..GrblProtocol.MAX_LINE_NUMBER }.toList()
             for (word in words) {
                 positions[word] = if (words.size == 1 && word !in positions) index + 1 else 0
             }
@@ -26,7 +26,9 @@ internal class LineProgram(lines: List<String>) {
         if (simple) {
             var next = 1
             source.forEachIndexed { index, line ->
-                if (next <= 10_000_000 && line.length + next.toString().length + 2 <= 120) {
+                if (next <= GrblProtocol.MAX_LINE_NUMBER &&
+                    line.length + next.toString().length + 2 <= GrblProtocol.MAX_COMMAND_LENGTH
+                ) {
                     generated[index] = next
                     positions[next++] = index + 1
                 }

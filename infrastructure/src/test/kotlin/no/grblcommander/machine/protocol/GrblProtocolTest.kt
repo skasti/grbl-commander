@@ -39,7 +39,7 @@ class GrblProtocolTest {
     }
 
     @Test fun `executing line belongs to the individual sampled report`() {
-        for ((field, expected) in listOf("|Ln:42" to 42, "|Ln:10000000" to 10_000_000,
+        for ((field, expected) in listOf("|Ln:0" to 0, "|Ln:42" to 42, "|Ln:10000000" to 10_000_000,
             "" to null, "|Ln:-1" to null, "|Ln:x" to null, "|Ln:10000001" to null)) {
             val status = assertIs<GrblMessage.Status>(GrblProtocol.parse("<Run$field>"))
             assertEquals(expected, status.report.executingLineNumber)
@@ -69,6 +69,8 @@ class GrblProtocolTest {
 
     @Test fun `normal command validation excludes line and realtime injection`() {
         assertEquals("\$I\n", GrblProtocol.encodeCommand("\$I").decodeToString())
+        val maximumLengthLine = "a".repeat(120)
+        assertEquals("$maximumLengthLine\n", GrblProtocol.encodeCommand(maximumLengthLine).decodeToString())
         for (line in listOf("", "G0 X1\nG0 X2", "G0 X1\r", "?", "!", "~", "\u0018", "é", "a".repeat(121))) {
             assertFailsWith<IllegalArgumentException> { GrblProtocol.encodeCommand(line) }
         }

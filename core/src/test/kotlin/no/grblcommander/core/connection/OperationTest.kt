@@ -4,6 +4,7 @@ import java.io.IOException
 import java.time.Duration
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.transport.MachineTransport
 import kotlin.test.*
@@ -13,6 +14,15 @@ import kotlin.time.Duration as KotlinDuration
 
 class OperationTest {
     private val endpoint = ControllerEndpoint.Tcp("localhost", 1234, noPostConnectActions())
+
+    @Test fun generatedLineNumbersRespectTheCommandLengthLimit() {
+        val fitsWithPrefix = "G1 X1".padEnd(GrblProtocol.MAX_COMMAND_LENGTH - "N1 ".length)
+        val exceedsLimitWithPrefix = "$fitsWithPrefix "
+        val program = OperationCommands(listOf(fitsWithPrefix, exceedsLimitWithPrefix))
+
+        assertEquals(listOf("N1 $fitsWithPrefix", exceedsLimitWithPrefix), program.commands)
+        assertEquals(mapOf(1 to 1), program.lineNumbers)
+    }
 
     @Test fun acknowledgementAndPhysicalCompletionAreIndependent() = scenario { owner, transport ->
         assertFailsWith<IllegalStateException> { owner.resumeFeedHold() }

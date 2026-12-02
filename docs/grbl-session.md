@@ -40,16 +40,18 @@ remains unverified. Native adapter semantics follow the
 `GrblProtocol` parses acknowledgments, numeric errors/alarms, startup
 banners and status reports, retaining optional/unknown fields. Incremental
 CR/LF decoding bounds each response line to 4096 bytes. Normal commands are
-restricted to a nonblank line of at most 120 printable ASCII bytes. Embedded
-realtime bytes are rejected.
+restricted to a nonblank line of at most 120 printable ASCII bytes before the
+line feed (`GrblProtocol.MAX_COMMAND_LENGTH`). Embedded realtime bytes are
+rejected.
 `MachineSession` defines the application-facing connection, line acknowledgment,
 real-time and status-query API. The session publishes immutable `MachineSnapshot` values via read-only
 `StateFlow`. Reports include execution state, optional machine and work
 positions, coordinate offset, optional and unknown fields, the observation
 timestamp and explicit connection health. `ControllerStatus.executingLineNumber` exposes
-the sampled `Ln` value from that report. A missing or invalid value yields
-`null`. The observation does not establish acknowledgment or completion. An application must distinguish
-retained observations, stale reports and live data.
+the sampled `Ln` value from that report. The valid range is 0 through
+10,000,000 (`GrblProtocol.MAX_LINE_NUMBER`). A missing or invalid value yields
+`null`. The observation does not establish acknowledgment or completion. An
+application must distinguish retained observations, stale reports and live data.
 
 `ControllerStatus.executionState` retains the raw mode token for display, while
 `ControllerStatus.state` exposes a case-insensitive `ControllerState` with a
