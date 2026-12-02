@@ -20,7 +20,7 @@ import kotlin.test.*
 import no.grblcommander.configuration.ControllerEndpointPreferences
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSnapshot
-import no.grblcommander.machine.transport.SerialConfiguration
+import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 class ControllerSettingsTest {
     private class Fixture(val scope: CoroutineScope) {

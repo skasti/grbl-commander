@@ -6,7 +6,7 @@ import kotlinx.coroutines.CancellationException
 import no.grblcommander.desktop.ui.components.dialogs.OptionSelectDialog
 import no.grblcommander.desktop.ui.components.dialogs.OptionSelectDialog.Option
 import no.grblcommander.desktop.ui.components.dialogs.OptionSelectDialog.Options
-import no.grblcommander.machine.transport.DiscoveredSerialPort
+import no.grblcommander.machine.transport.serial.DiscoveredSerialPort
 
 /** Each open gets its own discovery request and returns the device path to the form. */
 internal fun serialPortChoice(load: suspend () -> List<DiscoveredSerialPort>): OptionSelectDialog<String?> =

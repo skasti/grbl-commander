@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.serial
 
 import com.fazecast.jSerialComm.SerialPort
 import com.fazecast.jSerialComm.SerialPortDataListener

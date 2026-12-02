@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.serial
 
 /** Explicit serial settings; no software/hardware flow control or reset by default. */
 data class SerialConfiguration(

@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import no.grblcommander.configuration.ControllerEndpointPreferences
 import no.grblcommander.machine.session.MachineSnapshot
-import no.grblcommander.machine.transport.SerialPortDiscovery
+import no.grblcommander.machine.transport.serial.SerialPortDiscovery
 
 /** UI-independent settings and one-shot startup, using the application-owned connection. */
 class ControllerSettings(

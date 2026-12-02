@@ -1,7 +1,7 @@
 package no.grblcommander.core.connection
 
 import java.net.URI
-import no.grblcommander.machine.transport.SerialConfiguration
+import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 sealed interface ControllerEndpoint {
     val postConnect: PostConnectActions

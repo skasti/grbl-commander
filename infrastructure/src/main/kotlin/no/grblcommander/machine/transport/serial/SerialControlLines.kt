@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.serial
 
 /** Seed native open state, then assert requested levels on the opened handle. No pulse or reset. */
 internal fun openWithControlLines(

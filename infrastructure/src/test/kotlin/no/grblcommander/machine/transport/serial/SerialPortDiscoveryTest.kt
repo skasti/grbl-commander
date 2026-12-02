@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.serial
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking

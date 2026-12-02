@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.tcp
 
 import java.io.IOException
 import java.net.ServerSocket

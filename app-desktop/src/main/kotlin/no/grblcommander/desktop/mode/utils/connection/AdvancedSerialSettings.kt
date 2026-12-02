@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.desktop.ui.components.dialogs.ModalDialog
 import no.grblcommander.desktop.ui.navigation.*
-import no.grblcommander.machine.transport.SerialConfiguration
+import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 /** Local edits are returned only through F7; the parent owns persistence. */
 internal class AdvancedSerialSettings(private val original: ControllerEndpointDraft) : Screen<ControllerEndpointDraft?>(null) {

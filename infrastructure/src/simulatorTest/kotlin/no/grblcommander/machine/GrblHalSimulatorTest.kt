@@ -19,7 +19,7 @@ import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.transport.TcpTransport
+import no.grblcommander.machine.transport.tcp.TcpTransport
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import kotlin.test.assertEquals
