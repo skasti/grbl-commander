@@ -1,6 +1,6 @@
 package no.grblcommander.core.connection
 
-import no.grblcommander.machine.transport.SerialConfiguration
+import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 /** Editable values; creating or validating a draft never touches a controller. */
 data class ControllerEndpointDraft(

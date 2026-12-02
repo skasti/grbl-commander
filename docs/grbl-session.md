@@ -1,8 +1,11 @@
 # GRBL transports and machine session
 
 The machine packages in `:infrastructure` implement the GRBL communication
-boundary. The [application connection](controller-connection.md) owns session
-lifetime and [aggregates traffic](controller-connection.md#traffic-aggregation-and-retention)
+boundary. `machine.transport` defines the shared byte transport contract and
+contains the TCP implementation. `machine.transport.serial` owns serial I/O,
+configuration and discovery. The
+[application connection](controller-connection.md) owns session lifetime and
+[aggregates traffic](controller-connection.md#traffic-aggregation-and-retention)
 from the session events documented here.
 
 ## Transport lifecycle

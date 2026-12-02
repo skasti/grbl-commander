@@ -7,8 +7,8 @@ import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
-import no.grblcommander.machine.transport.SerialConfiguration
-import no.grblcommander.machine.transport.SerialTransport
+import no.grblcommander.machine.transport.serial.SerialConfiguration
+import no.grblcommander.machine.transport.serial.SerialTransport
 import no.grblcommander.machine.transport.TcpTransport
 import kotlin.test.*
 

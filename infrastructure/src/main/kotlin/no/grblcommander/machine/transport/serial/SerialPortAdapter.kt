@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.serial
 
 /** Native boundary only; protocol code depends on MachineTransport instead. */
 internal interface SerialPortAdapter {

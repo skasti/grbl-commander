@@ -14,12 +14,14 @@ presentation, and owns [application shutdown](#settings-startup-and-shutdown).
 through `LocalControllerConnection`.
 
 `ControllerEndpoint.Tcp(host, port)` and `ControllerEndpoint.Serial(configuration)`
-select `TcpTransport` and `SerialTransport` through a small factory. Serial uses
-`SerialConfiguration` unchanged, including its 115200/8N1/no-flow-control
-defaults (DTR on, RTS off). Native serial-port lookup occurs at connect rather than endpoint
-selection. `ControllerEndpointDraft` validates editable fields without DNS lookup
-or I/O. TCP uses an explicitly entered port (1–65535). Serial permits manual Windows port names and Linux device paths, including
-devices absent from discovery.
+select `machine.transport.TcpTransport` and
+`machine.transport.serial.SerialTransport` through a small factory. Serial uses
+`machine.transport.serial.SerialConfiguration` unchanged, including its
+115200/8N1/no-flow-control defaults (DTR on, RTS off). Native serial-port lookup
+occurs at connect rather than endpoint selection. `ControllerEndpointDraft`
+validates editable fields without DNS lookup or I/O. TCP uses an explicitly
+entered port (1–65535). Serial permits manual Windows port names and Linux
+device paths, including devices absent from discovery.
 
 ## Settings, startup and shutdown
 
@@ -59,13 +61,14 @@ independent of core without duplicating models or introducing a repository
 framework. Storage/flush failures propagate through core. Core dispatches storage
 I/O.
 
-`SerialPortDiscovery` in `:infrastructure` enumerates jSerialComm ports on the I/O
-dispatcher, returning device paths/names and descriptive labels without opening
-ports or changing control lines. Empty discovery and native/permission failures
-are distinct results. Cancellation propagates. Discovery is advisory, so manual
-device entry remains valid independently of its result. Presentation requests
-discovery through `ControllerSettings.discoverSerialPorts()`. The native adapter
-and enumeration remain in infrastructure.
+`machine.transport.serial.SerialPortDiscovery` in `:infrastructure` enumerates
+jSerialComm ports on the I/O dispatcher, returning device paths/names and
+descriptive labels without opening ports or changing control lines. Empty
+discovery and native/permission failures are distinct results. Cancellation
+propagates. Discovery is advisory, so manual device entry remains valid
+independently of its result. Presentation requests discovery through
+`ControllerSettings.discoverSerialPorts()`. The native adapter and enumeration
+remain in infrastructure.
 
 ## Explicit connection actions
 

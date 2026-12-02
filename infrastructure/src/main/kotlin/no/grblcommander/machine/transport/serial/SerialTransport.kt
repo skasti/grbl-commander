@@ -1,4 +1,4 @@
-package no.grblcommander.machine.transport
+package no.grblcommander.machine.transport.serial
 
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -11,6 +11,8 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import no.grblcommander.machine.transport.MachineTransport
+import no.grblcommander.machine.transport.TRANSPORT_POLL_INTERVAL
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 

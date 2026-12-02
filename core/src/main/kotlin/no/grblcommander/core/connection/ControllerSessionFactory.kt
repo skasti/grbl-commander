@@ -4,7 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.transport.MachineTransport
-import no.grblcommander.machine.transport.SerialTransport
+import no.grblcommander.machine.transport.serial.SerialTransport
 import no.grblcommander.machine.transport.TcpTransport
 
 /** One fresh production transport per explicit connection attempt. */

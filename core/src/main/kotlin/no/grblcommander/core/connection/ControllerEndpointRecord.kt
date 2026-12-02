@@ -3,7 +3,7 @@ package no.grblcommander.core.connection
 import java.io.StringReader
 import java.io.StringWriter
 import java.util.Properties
-import no.grblcommander.machine.transport.SerialConfiguration
+import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 /** Versioned endpoint configuration mapping, independent of the persistence mechanism. */
 internal object ControllerEndpointRecord {
