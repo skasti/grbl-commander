@@ -4,7 +4,6 @@ import java.io.Closeable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
-import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.ControllerStatus
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
@@ -45,31 +44,12 @@ interface MachineSession : Closeable {
      * soft reset uses reset() to establish a fresh response boundary on the same transport.
      */
     suspend fun sendRealtime(command: RealtimeCommand)
-    /** Apply an application admission check immediately before a realtime write. */
-    suspend fun sendRealtime(command: RealtimeCommand, checkAdmission: () -> Unit) {
-        checkAdmission()
-        sendRealtime(command)
-    }
-    /** Validate Cycle Start at the shared writer before sending the realtime byte. */
-    suspend fun cycleStart(
-        requireHold: Boolean,
-        isFresh: (MachineSnapshot) -> Boolean,
-        checkApplication: (MachineSnapshot) -> Unit,
-        onWritten: (Long) -> Unit,
-    ) {
-        sendRealtime(RealtimeCommand.CYCLE_START) {
-            val snapshot = state.value
-            val controllerState = snapshot.status?.state
-            val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
-            val idleAllowed = !requireHold && controllerState?.type == ControllerStateType.IDLE
-            check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
-                snapshot.alarmCode == null && isFresh(snapshot) && (holdComplete || idleAllowed)) {
-                "Cycle Start requires eligible fresh Idle or Hold:0"
-            }
-            checkApplication(snapshot)
-        }
-        onWritten(state.value.reportSequence)
-    }
+    /**
+     * Validate the latest status at the session writer before sending Cycle Start.
+     * Return the report sequence observed after a successful write.
+     */
+    suspend fun cycleStart(requireHold: Boolean): Long =
+        throw UnsupportedOperationException("Cycle Start is unavailable for this session")
     /**
      * Explicitly reset once and await an initialization banner plus a fresh status report
      * on the same transport. Never replay old lines, unlock or home automatically.

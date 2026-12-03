@@ -28,8 +28,9 @@ persistence, cancellation, timeout, reconnect and concurrent operations.
 
 The shared [Controller](controller.md) tests use controlled transports for
 exclusive workflow admission, post-connect consent and result handling,
-Feed Hold during a writer wait, continued dispatch during a machine-reported
-Hold, scoped Stop confirmation and explicit reset recovery. Coroutine virtual
+Feed Hold during a writer wait or an operation change, continued dispatch during
+a machine-reported Hold, scoped Stop confirmation and explicit reset recovery.
+Coroutine virtual
 time covers handshake and replacement ordering, paced polling and
 bounded diagnostics under a stalled subscriber. To run this suite with the
 bounded command buffer tests:
@@ -46,7 +47,8 @@ native distributions and package smoke tests, see [Versions and releases](releas
 The infrastructure suite runs on Linux and Windows. It covers GRBL framing and
 parsing, TCP loopback, native serial library loading and enumeration, serial
 lifecycle through an injected native adapter, and in-memory session correlation
-and failure handling.
+and failure handling. The session tests also cover a Cycle Start whose
+machine state changes while it waits for the writer.
 
 ```bash
 gradle :infrastructure:test

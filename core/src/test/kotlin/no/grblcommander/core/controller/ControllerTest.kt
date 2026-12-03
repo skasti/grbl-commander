@@ -136,6 +136,42 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
+    @Test fun feedHoldDoesNotSuspendALaterOperation() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val insideWrite = CompletableDeferred<Unit>()
+        val releaseWrite = CompletableDeferred<Unit>()
+        transport.onWrite = { command ->
+            if (command == "?") {
+                insideWrite.complete(Unit)
+                releaseWrite.await()
+            }
+        }
+        val status = launch { controller.sendRealtime(RealtimeCommand.STATUS_QUERY) }
+        val operation = GCodeOperation(listOf("G0 X1", "G0 X2"), CommandSource.MDI)
+        val hold = try {
+            insideWrite.await()
+            val waiting = launch(start = CoroutineStart.UNDISPATCHED) {
+                controller.sendRealtime(RealtimeCommand.FEED_HOLD)
+            }
+            controller.run(operation)
+            waiting
+        } finally {
+            releaseWrite.complete(Unit)
+        }
+        status.join()
+        hold.join()
+
+        assertEquals("!", transport.nextNonStatusWrite())
+        assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
+        report(controller, transport, "Hold:0")
+        transport.emit("ok\n")
+        assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 2 }
+        report(controller, transport, "Idle")
+        controller.activeOperation.first { it == null }
+    }
+
     @Test fun cycleStartRejectsIncompleteHold() = scenario { controller, transport ->
         val operation = GCodeOperation(listOf("G1 X1", "G1 X2"), CommandSource.MDI, bufferCapacity = 1)
         controller.run(operation)

@@ -1,6 +1,7 @@
 package no.grblcommander.machine.session
 
 import java.io.IOException
+import java.time.Duration as JavaDuration
 import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,6 +36,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
+private val CYCLE_START_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
 private val STOP_STATUS_MAX_AGE = 3.seconds
 
 /** One transport, one reader, one normal command in flight, no automatic replay. */
@@ -197,21 +199,42 @@ class GrblMachineSession(
 
     override suspend fun sendRealtime(command: RealtimeCommand) {
         if (command == RealtimeCommand.SOFT_RESET) return reset()
-        sendRealtime(command) {}
+        writeRealtime(command)
     }
 
-    override suspend fun sendRealtime(command: RealtimeCommand, checkAdmission: () -> Unit) {
-        require(command != RealtimeCommand.SOFT_RESET) { "Use reset for a synchronized reset" }
+    override suspend fun cycleStart(requireHold: Boolean): Long =
+        writeRealtime(RealtimeCommand.CYCLE_START) { snapshot ->
+            val controllerState = snapshot.status?.state
+            val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
+            val idleAllowed = !requireHold && controllerState?.type == ControllerStateType.IDLE
+            val age = snapshot.reportedAt?.let { JavaDuration.between(it, Instant.now()) }
+            val fresh = age != null && !age.isNegative && age <= CYCLE_START_STATUS_MAX_AGE
+            check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
+                snapshot.alarmCode == null && fresh && (holdComplete || idleAllowed)) {
+                "Cycle Start requires eligible fresh Idle or Hold:0"
+            }
+        }
+
+    private suspend fun writeRealtime(
+        command: RealtimeCommand,
+        checkProtocol: (MachineSnapshot) -> Unit = {},
+    ): Long {
         var attempted = false
         try {
-            writes.withLock {
+            return writes.withLock {
                 currentCoroutineContext().ensureActive()
-                checkAdmission()
-                synchronized(gate) { checkUsable() }
+                synchronized(gate) {
+                    checkUsable()
+                    checkProtocol(state.value)
+                }
                 attempted = true
                 writeObserved(byteArrayOf(command.byte), if (command == RealtimeCommand.STATUS_QUERY ||
                     command == RealtimeCommand.STATUS_QUERY_ALL) CommunicationEvent.Category.STATUS else CommunicationEvent.Category.REALTIME)
-                synchronized(gate) { mutableState.value = state.value.copy(lastRealtimeFailure = null) }
+                synchronized(gate) {
+                    val snapshot = state.value
+                    mutableState.value = snapshot.copy(lastRealtimeFailure = null)
+                    snapshot.reportSequence
+                }
             }
         } catch (error: Throwable) {
             if (attempted) {

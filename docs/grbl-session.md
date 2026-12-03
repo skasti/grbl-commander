@@ -191,6 +191,13 @@ Ordinary `?` remains available on controllers without that extension.
 ## Realtime control and connection loss
 
 Status and real-time writes bypass normal admission and acknowledgment waits.
+The session serializes each realtime byte and checks the connection at its
+writer. For `cycleStart(requireHold)`, it also checks the latest status and
+command synchronization. The report must be no more than three seconds old,
+with completed Hold:0 or, when allowed by the request, Idle. An alarm or
+unresolved Stop or Reset blocks Cycle Start. The result is the report
+sequence observed after a successful write.
+
 The controller determines which controls it processes in each state. Critical
 loops continue status/reset handling but must not be assumed to execute Feed
 Hold, Cycle Start or overrides normally. No real-time error is retried.

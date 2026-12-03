@@ -127,6 +127,36 @@ class GrblMachineSessionRecoveryTest {
         }
     }
 
+    @Test fun `Cycle Start checks the latest controller state after waiting for the writer`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            val releaseWriter = CompletableDeferred<Unit>()
+            transport.onWrite = { if (it == "!") releaseWriter.await() }
+            try {
+                val hold = launch { session.sendRealtime(RealtimeCommand.FEED_HOLD) }
+                assertEquals("!", transport.writes.receive())
+                transport.emit("<Hold:0>\n")
+                session.state.first { it.status?.executionState == "Hold:0" }
+                val start = async(start = CoroutineStart.UNDISPATCHED) {
+                    runCatching { session.cycleStart(requireHold = true) }
+                }
+                transport.emit("<Hold:1>\n")
+                session.state.first { it.status?.executionState == "Hold:1" }
+                releaseWriter.complete(Unit)
+                hold.join()
+
+                assertIs<IllegalStateException>(start.await().exceptionOrNull())
+                assertTrue(transport.writes.tryReceive().isFailure)
+                assertNull(session.state.value.lastRealtimeFailure)
+            } finally {
+                releaseWriter.complete(Unit)
+                session.close()
+                session.awaitClosed()
+            }
+        }
+    }
+
     @Test fun `cancelling a realtime writer wait sends nothing and preserves the old reply slot`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             for (command in listOf(RealtimeCommand.STATUS_QUERY, RealtimeCommand.SOFT_RESET)) {

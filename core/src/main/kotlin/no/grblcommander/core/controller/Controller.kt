@@ -235,12 +235,7 @@ class Controller(
                 if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
             }
         }
-        current.sendRealtime(command) {
-            synchronized(gate) {
-                check(readyConnection().session === current) { "Controller session changed" }
-                if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(current.state.value.reportSequence)
-            }
-        }
+        current.sendRealtime(command)
     }
 
     suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
@@ -248,17 +243,12 @@ class Controller(
     suspend fun resumeFeedHold() = cycleStart(requireHold = true)
 
     private suspend fun cycleStart(requireHold: Boolean) {
-        val current = synchronized(gate) { readyConnection().session }
-        var written: ((Long) -> Unit)? = null
-        current.cycleStart(requireHold, isFresh = { it.isFresh(now) },
-            checkApplication = { snapshot ->
-                synchronized(gate) {
-                    check(readyConnection().session === current) { "Controller session changed" }
-                    written = active.value?.prepareCycleStart(snapshot)
-                }
-            },
-            onWritten = { written?.invoke(it) },
-        )
+        val (current, onWritten) = synchronized(gate) {
+            val session = readyConnection().session
+            session to active.value?.prepareCycleStart(session.state.value)
+        }
+        val sequence = current.cycleStart(requireHold)
+        onWritten?.invoke(sequence)
     }
 
     private fun readyConnection(): Connection {
