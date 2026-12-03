@@ -436,6 +436,23 @@ class GrblMachineSessionRecoveryTest {
         }
     }
 
+    @Test fun `rejected status poll leaves a transmitted reset unconfirmed`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport().apply { autoReset = false }
+            val session = connected(this, transport)
+            transport.onWrite = {
+                if (it == "\u0018") transport.localWriteFailure = IllegalArgumentException("Status poll rejected")
+            }
+            try {
+                assertIs<RealtimeOutcome.Unconfirmed>(session.reset())
+                assertEquals("\u0018", transport.writes.receive())
+                assertTrue(transport.writes.tryReceive().isFailure)
+                assertTrue(session.state.value.resetRequired)
+                assertFalse(session.state.value.normalCommandsSynchronized)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
     @Test fun `uncertain explicit reset requires recovery but retains the transport`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
@@ -449,7 +466,7 @@ class GrblMachineSessionRecoveryTest {
                 transport.onWrite = null
                 assertEquals("Idle", session.queryStatus().executionState)
                 assertTrue(session.state.value.resetRequired)
-                session.reset()
+                assertIs<RealtimeOutcome.Success>(session.reset())
                 assertFalse(session.state.value.resetRequired)
             } finally { session.close(); session.awaitClosed() }
         }

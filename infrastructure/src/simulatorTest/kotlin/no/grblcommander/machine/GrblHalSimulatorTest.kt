@@ -156,7 +156,7 @@ class GrblHalSimulatorTest {
                     withTimeout(5_000) {
                         while (connected.queryStatus().fields["Pn"]?.contains('X') == true) delay(SIMULATOR_POLL_INTERVAL)
                     }
-                    connected.reset() // same transport; no reconnect, replay, unlock or homing
+                    assertIs<RealtimeOutcome.Success>(connected.reset()) // same transport; no reconnect, replay, unlock or homing
                     assertEquals(Connection.CONNECTED, connected.state.value.connection)
                     assertTrue(connected.state.value.normalCommandsSynchronized)
                     assertFalse(connected.state.value.resetRequired)
