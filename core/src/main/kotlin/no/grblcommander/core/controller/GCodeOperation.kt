@@ -89,7 +89,7 @@ class GCodeOperation internal constructor(
 
     internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
         CommandBuffer(session, bufferCapacity, epoch).use { buffer ->
-            buffer.bindReport(::record)
+            buffer.bindReport { command, outcome, snapshot -> record(command, outcome, snapshot, epoch) }
             synchronized(gate) {
                 currentBuffer = buffer
                 if (heldAfter != null) buffer.hold()
@@ -98,7 +98,7 @@ class GCodeOperation internal constructor(
             val observations = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 session.state.collect { snapshot ->
                     val usable = synchronized(gate) {
-                        session.normalCommandEpoch == epoch && observeSnapshot(snapshot)
+                        session.normalCommandEpoch == epoch && observeSnapshot(snapshot, epoch)
                     }
                     if (!usable) {
                         buffer.invalidate()
@@ -152,6 +152,7 @@ class GCodeOperation internal constructor(
         command: Command,
         outcome: CommandResult,
         snapshot: MachineSnapshot,
+        epoch: Long,
     ) {
         synchronized(gate) {
             val line = checkNotNull(command.line) { "Operation command must have a source line" }
@@ -175,13 +176,13 @@ class GCodeOperation internal constructor(
                     }
                 }
             }
-            observeSnapshot(snapshot)
+            observeSnapshot(snapshot, epoch)
         }
     }
 
-    private fun observeSnapshot(snapshot: MachineSnapshot): Boolean {
+    private fun observeSnapshot(snapshot: MachineSnapshot, epoch: Long): Boolean {
         if (interruptionReason != null) return true
-        if (!snapshot.usable()) return false
+        if (snapshot.commandEpoch != epoch || !snapshot.usable()) return false
 
         val controllerState = snapshot.status?.state?.type
         val sequence = snapshot.reportSequence

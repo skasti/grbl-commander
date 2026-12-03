@@ -142,8 +142,9 @@ requires a fresh synchronized Idle report without an alarm. The operation
 produces lines incrementally and uses the bounded [command buffer](controller.md).
 Progress distinguishes accepted source position, successful writes, uncertain
 writes, acknowledgments and mapped execution observations. The final
-acknowledgment and a fresh later Idle report establish physical completion.
-An invalidated epoch interrupts the program. A sampled Ln cannot resume it.
+acknowledgment and a fresh later Idle report from the operation's command
+epoch establish physical completion. An invalidated epoch interrupts the
+program. A sampled Ln cannot resume it.
 
 An application-requested Feed Hold pauses admission of new dispatch attempts
 through the [buffer's gate](controller.md). The operation releases the gate

@@ -2,12 +2,15 @@ package no.grblcommander.core.controller
 
 import java.time.Instant
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.protocol.GrblProtocol
+import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.MachineSession
 import kotlin.test.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -48,6 +51,39 @@ class GCodeOperationTest {
         assertEquals("N1 $fitsWithPrefix", program.wire(0))
         assertEquals(exceedsLimitWithPrefix, program.wire(1))
         assertEquals(mapOf(1 to 1), program.lineNumbers)
+    }
+
+    @Test fun idleAfterResetCannotCompleteAnOperationWithADelayedFinalAck() = scenario { controller, _ ->
+        val transport = ConnectionTestTransport()
+        val real = GrblMachineSession(transport, this)
+        val session = object : MachineSession by real {
+            override val state = MutableStateFlow(real.state.value)
+
+            override suspend fun connect() {
+                real.connect()
+                state.value = real.state.value
+            }
+
+            override suspend fun executeLine(
+                command: String, expectedEpoch: Long, onUncertainWrite: () -> Unit, onSent: () -> Unit,
+            ): CommandAcknowledgment {
+                val reply = real.executeLine(command, expectedEpoch, onUncertainWrite, onSent)
+                real.reset().getOrThrow()
+                // Expose the new Idle just before returning the ACK, ahead of the state collectors.
+                state.value = real.state.value
+                return reply
+            }
+        }
+        controller.connect(session)
+        val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
+        controller.run(operation)
+        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("\u0018", transport.nextNonStatusWrite())
+
+        operation.awaitFinished()
+        assertEquals(1, operation.progress.value.acknowledged)
+        assertEquals(GCodeOperation.Phase.INTERRUPTED, operation.progress.value.phase)
     }
 
     @Test fun executingLineRequiresAFreshRunOrHoldReportAfterItsWrite() = scenario { controller, transport ->
