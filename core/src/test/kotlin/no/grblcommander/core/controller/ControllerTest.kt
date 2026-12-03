@@ -77,9 +77,9 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
-    @Test fun requestedFeedHoldFencesALineAlreadyWaitingForTheWriter() = scenario { controller, transport ->
+    @Test fun requestedFeedHoldLetsAnAttemptWaitingForTheWriterFinish() = scenario { controller, transport ->
         transport.autoStatus = false
-        val operation = GCodeOperation(listOf("G0 X1", "G0 X2"), CommandSource.MDI, bufferCapacity = 1)
+        val operation = GCodeOperation(listOf("G0 X1", "G0 X2", "G0 X3"), CommandSource.MDI, bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
 
@@ -95,22 +95,29 @@ class ControllerTest {
         val hold = try {
             insideWrite.await()
             transport.emit("ok\n")
-            operation.progress.first { it.acknowledged == 1 }
-            yield()
+            // The third line fills the single queue slot after the worker takes the second.
+            operation.progress.first { it.enqueued == 3 }
             launch(start = CoroutineStart.UNDISPATCHED) { controller.sendRealtime(RealtimeCommand.FEED_HOLD) }
         } finally {
             releaseWrite.complete(Unit)
         }
         status.join()
         hold.join()
-        assertEquals("!", transport.nextNonStatusWrite())
+        val writes = List(2) { transport.nextNonStatusWrite() }
+        assertEquals(setOf("N2 G0 X2\n", "!"), writes.toSet())
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 2 }
+        report(controller, transport, "Hold:0")
         assertTrue(transport.drainWrites().all { it == "?" })
 
-        report(controller, transport, "Hold:0")
         controller.resumeFeedHold()
         assertEquals("~", transport.nextNonStatusWrite())
+        report(controller, transport, "Run")
+        assertEquals("N3 G0 X3\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 3 }
         report(controller, transport, "Idle")
-        assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
+        controller.activeOperation.first { it == null }
     }
 
     @Test fun machineReportedHoldAllowsQueuedProgramDispatch() = scenario { controller, transport ->

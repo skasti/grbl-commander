@@ -84,17 +84,14 @@ acknowledgment wait. Writes are serialized per bounded line/real-time byte,
 without holding the write lock during the acknowledgment wait. A caller
 dispatching a batch can capture the session's normal-command epoch and supply
 it with every line. A reset, alarm or uncertain response invalidates that
-epoch. The session checks it at normal-line admission, including after waiting
-for an earlier line. A late acknowledgment cannot make an old epoch valid again.
+epoch. The session checks protocol admission and the epoch while holding the
+writer, before handing the line to the transport. A late acknowledgment
+cannot make an old epoch valid again.
 The fenced `executeLine` overload calls `onSent` after a full transport write
 returns successfully and before awaiting the response. If the write fails and
 may have transferred bytes, it calls `onUncertainWrite` before propagating the
 failure. Admission failure and known local rejection invoke neither callback.
-The guarded overload checks the caller's dispatch permission while holding the
-writer. A gate that closed while the line waited reports an unsent line without
-invalidating its epoch.
 Each session implementation supplies these signals at its write boundary.
-
 
 The correlated acknowledgment carries the status-report sequence at receipt. A
 consumer can distinguish a later report even when both lines arrive in one read.

@@ -150,20 +150,11 @@ class GrblMachineSession(
         onSent: () -> Unit,
     ): CommandAcknowledgment = executeLineAtEpoch(command, expectedEpoch, onUncertainWrite, onSent)
 
-    override suspend fun executeLine(
-        command: String,
-        expectedEpoch: Long,
-        onUncertainWrite: () -> Unit,
-        onSent: () -> Unit,
-        permitWrite: () -> Boolean,
-    ): CommandAcknowledgment = executeLineAtEpoch(command, expectedEpoch, onUncertainWrite, onSent, permitWrite)
-
     private suspend fun executeLineAtEpoch(
         command: String,
         expectedEpoch: Long?,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
-        permitWrite: () -> Boolean = { true },
     ): CommandAcknowledgment {
         val bytes = GrblProtocol.encodeCommand(command)
         val epoch = synchronized(gate) {
@@ -177,7 +168,6 @@ class GrblMachineSession(
                 withTimeout(commandTimeout) {
                     writes.withLock {
                         currentCoroutineContext().ensureActive()
-                        if (!permitWrite()) throw CommandDispatchPausedException()
                         synchronized(gate) {
                             checkNormalCommands()
                             if (epoch != commandEpoch) {

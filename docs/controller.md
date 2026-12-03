@@ -8,11 +8,12 @@ the same FIFO and waits for that command's correlated reply. Rejected lines
 and interrupted or uncertain outcomes are reported separately. A sequential
 workflow can choose whether to submit a successor after a correlated error.
 
-The owning operation suspends and resumes dispatch using `hold()` and
-`resume()`. The gate is independent of machine execution modes. The worker
-checks the gate again when it acquires the session writer and retains an
-unsent line during suspension. The session enforces protocol admission and
-command correlation.
+The owning operation suspends and resumes admission of dispatch attempts
+using `hold()` and `resume()`. The worker checks the gate before each attempt
+and retains the next unsent line during suspension. An admitted attempt can
+finish, including time spent waiting for the session writer or acknowledgment.
+The gate is independent of machine execution modes. The session enforces its
+own protocol admission and command correlation.
 
 Finishing production drains the FIFO. Epoch invalidation retires the buffer
 and wakes queued producers and result waiters. An already claimed physical

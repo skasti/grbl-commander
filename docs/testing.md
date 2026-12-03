@@ -28,9 +28,9 @@ persistence, cancellation, timeout, reconnect and concurrent operations.
 
 The shared [Controller](controller.md) tests use controlled transports for
 exclusive workflow admission, post-connect consent and result handling,
-write-time gating for app-requested Feed Hold, continued dispatch during a
-machine-reported Hold, scoped Stop confirmation and explicit reset recovery.
-Coroutine virtual time covers handshake and replacement ordering, paced polling and
+Feed Hold during a writer wait, continued dispatch during a machine-reported
+Hold, scoped Stop confirmation and explicit reset recovery. Coroutine virtual
+time covers handshake and replacement ordering, paced polling and
 bounded diagnostics under a stalled subscriber. To run this suite with the
 bounded command buffer tests:
 

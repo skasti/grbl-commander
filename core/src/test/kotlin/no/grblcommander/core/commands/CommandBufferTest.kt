@@ -235,17 +235,29 @@ class CommandBufferTest {
         assertTrue(transport.drainWrites().isEmpty())
     }
 
-    @Test fun uncertainTransmissionRetainsSourceIdentity() = exercise { transport, session ->
-        transport.onWrite = { throw IOException("write outcome unknown") }
+    @Test fun uncertainTransmissionDuringHoldSettlesWithoutReplay() = exercise { transport, session ->
+        val releaseWrite = CompletableDeferred<Unit>()
+        transport.onWrite = {
+            releaseWrite.await()
+            throw IOException("write outcome unknown")
+        }
         val outcomes = mutableListOf<Pair<Command, CommandResult>>()
         val buffer = CommandBuffer(session)
         buffer.bindReport { command, outcome, _ -> outcomes += command to outcome }
-        buffer.enqueue(line(7))
         buffer.start(this)
+        val result = async { runCatching { buffer.execute(line(7)) } }
+        assertEquals("G1 X7\n", transport.nextNonStatusWrite())
+        buffer.enqueue(line(8))
+        buffer.hold()
+        releaseWrite.complete(Unit)
+
+        assertIs<CommandOutcomeUnknownException>(result.await().exceptionOrNull())
         buffer.awaitClosed()
+        buffer.resume()
         assertEquals(listOf(line(7), line(7)), outcomes.map { it.first })
         assertEquals(CommandResult.UncertainWrite, outcomes.first().second)
         assertIs<CommandResult.Interrupted>(outcomes.last().second)
+        assertTrue(transport.drainWrites().isEmpty())
     }
 
     @Test fun closeDuringEnteredWriteAwaitsUncertaintyAndCleanup() = exercise { transport, session ->

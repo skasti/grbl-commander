@@ -15,7 +15,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.CommandCorrelationException
-import no.grblcommander.machine.session.CommandDispatchPausedException
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 
@@ -66,27 +65,21 @@ internal class CommandBuffer(
     }
 
     private suspend fun dispatch(request: Request): CommandAcknowledgment {
+        // Passing the gate admits the entire attempt, including the session writer wait.
+        awaitDispatchEligibility()
+        currentCoroutineContext().ensureActive()
         val command = request.command
-        while (true) {
-            awaitDispatchEligibility()
-            currentCoroutineContext().ensureActive()
-            try {
-                return session.executeLine(
-                    command.text, epoch,
-                    onUncertainWrite = {
-                        request.outcomeUnknown = true
-                        report(command, CommandResult.UncertainWrite)
-                    },
-                    onSent = {
-                        request.outcomeUnknown = true
-                        report(command, CommandResult.Sent)
-                    },
-                    permitWrite = { gate.value == Gate.OPEN },
-                )
-            } catch (_: CommandDispatchPausedException) {
-                // The line never reached the transport. Wait for dispatch to reopen.
-            }
-        }
+        return session.executeLine(
+            command.text, epoch,
+            onUncertainWrite = {
+                request.outcomeUnknown = true
+                report(command, CommandResult.UncertainWrite)
+            },
+            onSent = {
+                request.outcomeUnknown = true
+                report(command, CommandResult.Sent)
+            },
+        )
     }
 
     private class Request(
