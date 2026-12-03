@@ -113,19 +113,16 @@ class ControllerTest {
         assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
     }
 
-    @Test fun holdStatusPausesUntilLaterRunStatus() = scenario { controller, transport ->
+    @Test fun machineReportedHoldAllowsQueuedProgramDispatch() = scenario { controller, transport ->
+        transport.autoStatus = false
         val operation = GCodeOperation(listOf("G0 X0", "G0 X1"), CommandSource.Program("program.nc"), bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G0 X0\n", transport.nextNonStatusWrite())
 
         report(controller, transport, "Hold:0")
         transport.emit("ok\n")
-        operation.progress.first { it.acknowledged == 1 }
-        assertTrue(transport.drainWrites().isEmpty())
-
-        // This Run report can come from the machine's physical Cycle Start button.
-        report(controller, transport, "Run")
         assertEquals("N2 G0 X1\n", transport.nextNonStatusWrite())
+        assertEquals("Hold:0", controller.state.value.status?.executionState)
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 2 }
         report(controller, transport, "Idle")
@@ -140,15 +137,6 @@ class ControllerTest {
         report(controller, transport, "Hold:1")
         assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
         assertTrue(transport.drainWrites().all { it == "?" })
-    }
-
-    @Test fun runStatusAfterTransientHoldResumesDispatch() = scenario { controller, transport ->
-        val operation = GCodeOperation(listOf("G1 X1", "G1 X2"), CommandSource.MDI)
-        controller.run(operation)
-        transport.nextNonStatusWrite()
-        transport.emit("<Hold:0>\n<Run>\nok\n")
-        operation.progress.first { it.acknowledged == 1 }
-        assertEquals("N2 G1 X2\n", transport.nextNonStatusWrite())
     }
 
     @Test fun idleInSameReadAsFinalAckEventuallyCompletesOperation() = scenario { controller, transport ->

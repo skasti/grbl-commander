@@ -8,13 +8,16 @@ the same FIFO and waits for that command's correlated reply. Rejected lines
 and interrupted or uncertain outcomes are reported separately. A sequential
 workflow can choose whether to submit a successor after a correlated error.
 
-A program's dispatch policy allows Run and Idle. The worker checks this
-policy and the software Hold gate again when it acquires the session writer.
-A closed gate keeps the unsent line with the worker. Finishing production
-drains the FIFO. Epoch invalidation retires the buffer and wakes queued
-producers and result waiters. An already claimed physical write can settle.
-Closing the buffer cancels the worker. Both paths permanently retire the
-buffer, and local disposal sends no realtime control.
+The owning operation suspends and resumes dispatch using `hold()` and
+`resume()`. The gate is independent of machine execution modes. The worker
+checks the gate again when it acquires the session writer and retains an
+unsent line during suspension. The session enforces protocol admission and
+command correlation.
+
+Finishing production drains the FIFO. Epoch invalidation retires the buffer
+and wakes queued producers and result waiters. An already claimed physical
+write can settle. Closing the buffer cancels the worker. Both paths
+permanently retire the buffer, and local disposal sends no realtime control.
 
 ## Session and execution ownership
 

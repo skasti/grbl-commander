@@ -13,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommandDispatchPausedException
@@ -25,54 +24,21 @@ internal class CommandBuffer(
     private val session: MachineSession,
     capacity: Int = DEFAULT_CAPACITY,
     private val epoch: Long = session.normalCommandEpoch,
-    private val canDispatch: (MachineSnapshot) -> Boolean = { snapshot ->
-        snapshot.alarm == null && snapshot.status?.state?.type in
-            setOf(ControllerStateType.RUN, ControllerStateType.IDLE)
-    },
     private val continueAfterRejection: Boolean = false,
 ) : Closeable {
     init { require(capacity in 1 until Channel.UNLIMITED) }
 
     private enum class Gate { OPEN, SUSPENDED, CLOSED }
-    private var snapshot = session.state.value
     private val gate = MutableStateFlow(Gate.OPEN)
-    private var explicitlyHeld = false
-    init { updateGate() }
-
-    val suspended: Boolean get() = gate.value == Gate.SUSPENDED
 
     @Synchronized
     fun hold() {
-        if (gate.value == Gate.CLOSED) {
-            return
-        }
-        explicitlyHeld = true
-        updateGate()
+        if (gate.value == Gate.OPEN) gate.value = Gate.SUSPENDED
     }
 
     @Synchronized
     fun resume() {
-        explicitlyHeld = false
-        updateGate()
-    }
-
-    @Synchronized
-    private fun observeMachineState(snapshot: MachineSnapshot) {
-        if (gate.value == Gate.CLOSED) return
-        this.snapshot = snapshot
-
-        updateGate()
-    }
-
-    private fun updateGate() {
-        if (gate.value == Gate.CLOSED) {
-            return
-        }
-
-        gate.value = when {
-            explicitlyHeld || !canDispatch(snapshot) -> Gate.SUSPENDED
-            else -> Gate.OPEN
-        }
+        if (gate.value == Gate.SUSPENDED) gate.value = Gate.OPEN
     }
 
     private var reportHandler: ((Command, CommandResult, MachineSnapshot) -> Unit)? = null
@@ -91,11 +57,8 @@ internal class CommandBuffer(
 
     internal suspend fun awaitDispatchEligibility() {
         while (true) {
-            // StateFlow collectors can be scheduled after an acknowledgment wakes the worker.
-            // Re-read the session snapshot at each claim so a published Hold cannot be skipped.
-            observeMachineState(session.state.value)
             when (gate.value) {
-                Gate.OPEN -> return // For the worker, this read admits its current command.
+                Gate.OPEN -> return
                 Gate.CLOSED -> throw CancellationException("Buffer closed")
                 Gate.SUSPENDED -> gate.first { it != Gate.SUSPENDED }
             }
@@ -118,10 +81,7 @@ internal class CommandBuffer(
                         request.outcomeUnknown = true
                         report(command, CommandResult.Sent)
                     },
-                    permitWrite = {
-                        observeMachineState(session.state.value)
-                        gate.value == Gate.OPEN
-                    },
+                    permitWrite = { gate.value == Gate.OPEN },
                 )
             } catch (_: CommandDispatchPausedException) {
                 // The line never reached the transport. Wait for dispatch to reopen.
@@ -144,8 +104,9 @@ internal class CommandBuffer(
     private fun createWorker(executionScope: CoroutineScope) = executionScope.launch(start = CoroutineStart.LAZY) {
         val stateObserver = launch(start = CoroutineStart.UNDISPATCHED) {
             session.state.collect { snapshot ->
-                if (session.normalCommandEpoch != epoch || snapshot.connection != MachineSnapshot.Connection.CONNECTED) invalidate()
-                else observeMachineState(snapshot)
+                if (session.normalCommandEpoch != epoch || snapshot.connection != MachineSnapshot.Connection.CONNECTED) {
+                    invalidate()
+                }
             }
         }
         try {

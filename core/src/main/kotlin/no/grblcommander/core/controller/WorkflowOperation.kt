@@ -54,8 +54,7 @@ internal suspend fun <T> CoroutineScope.withCommands(
     session: MachineSession,
     epoch: Long,
     work: suspend CommandBuffer.() -> T,
-): T = CommandBuffer(session, capacity = 1, epoch = epoch, canDispatch = { true },
-    continueAfterRejection = true).use { buffer ->
+): T = CommandBuffer(session, capacity = 1, epoch = epoch, continueAfterRejection = true).use { buffer ->
     buffer.start(this)
     buffer.work()
 }

@@ -147,9 +147,10 @@ An invalidated epoch interrupts the program. A sampled Ln cannot resume it.
 
 Requested Feed Hold gates dispatch, including unsent lines already waiting
 for the writer. The operation releases this gate after an explicit eligible
-Cycle Start and a subsequent authoritative Run or Idle report. It tracks
-controller-reported Hold separately. A physical Hold without a host request
-gates the buffer until a reported Run or Idle transition.
+Cycle Start and a subsequent authoritative Run or Idle report. A
+controller-reported Hold describes a firmware-managed pause in motion.
+Dispatch can continue during that pause when the operation's gate is open and
+the session admits commands.
 
 ### Manual commands and post-connect work
 
