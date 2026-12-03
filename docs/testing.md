@@ -26,6 +26,19 @@ Gradle test fixtures. Headless Compose tests cover navigation, overlay input
 isolation and confirmation, plus connection form validation, serial discovery,
 persistence, cancellation, timeout, reconnect and concurrent operations.
 
+The shared [Controller](controller.md) tests use controlled transports for
+exclusive workflow admission, post-connect consent and result handling,
+Feed Hold during a writer wait or an operation change, continued dispatch during
+a machine-reported Hold, scoped Stop confirmation and explicit reset recovery.
+Coroutine virtual
+time covers handshake and replacement ordering, paced polling and
+bounded diagnostics under a stalled subscriber. To run this suite with the
+bounded command buffer tests:
+
+```sh
+gradle :core:test --configure-on-demand --tests 'no.grblcommander.core.controller.*' --tests 'no.grblcommander.core.commands.*'
+```
+
 For visual verification, see [Compose UI screenshots](ui-screenshots.md). For
 native distributions and package smoke tests, see [Versions and releases](releases.md).
 
@@ -34,7 +47,8 @@ native distributions and package smoke tests, see [Versions and releases](releas
 The infrastructure suite runs on Linux and Windows. It covers GRBL framing and
 parsing, TCP loopback, native serial library loading and enumeration, serial
 lifecycle through an injected native adapter, and in-memory session correlation
-and failure handling.
+and failure handling. The session tests also cover a Cycle Start whose
+machine state changes while it waits for the writer.
 
 ```bash
 gradle :infrastructure:test
@@ -62,7 +76,7 @@ binary is missing. Each test process gets an isolated working directory/EEPROM,
 uses `-p <port>` for raw TCP and waits for readiness with a deadline. Bounded
 graceful or forced cleanup runs in `finally`, including on assertion failures.
 Tests cover `$I`, parsed `?` status, `$G`, command rejection, peer disconnection,
-process cleanup and [alarm recovery](grbl-alarms.md#verification-coverage). Linux CI runs this as a
+process cleanup, Stop during a dwell followed by ordinary dispatch, and [alarm recovery](grbl-alarms.md#verification-coverage). Linux CI runs this as a
 separate job. Physical serial ports, virtual-PTY simulator
 integration and controller hardware are outside the automated coverage.
 The upstream simulator is experimental with approximately real-time timing;

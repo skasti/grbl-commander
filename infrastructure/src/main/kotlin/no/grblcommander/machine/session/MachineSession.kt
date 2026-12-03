@@ -24,7 +24,7 @@ interface MachineSession : Closeable {
      */
     suspend fun executeLine(command: String): CommandAcknowledgment
     /** A session-local fence invalidated by a reset, alarm or uncertain response. */
-    val normalCommandEpoch: Long get() = 0L
+    val normalCommandEpoch: Long get() = state.value.commandEpoch
     /**
      * Submit a line only while the caller's correlation fence holds. Invoke [onSent] once
      * after a successful full write and before awaiting its response. Invoke [onUncertainWrite]
@@ -44,12 +44,27 @@ interface MachineSession : Closeable {
      * soft reset uses reset() to establish a fresh response boundary on the same transport.
      */
     suspend fun sendRealtime(command: RealtimeCommand)
+    /** Request Feed Hold and report the transport write outcome. */
+    suspend fun feedHold(): RealtimeOutcome = RealtimeOutcome.Unavailable("Feed Hold is unavailable for this session")
+
+    /**
+     * Validate the latest status at the session writer before sending Cycle Start.
+     * Success includes the report sequence observed after the write.
+     */
+    suspend fun cycleStart(requireHold: Boolean): RealtimeOutcome =
+        RealtimeOutcome.Unavailable("Cycle Start is unavailable for this session")
     /**
      * Explicitly reset once and await an initialization banner plus a fresh status report
      * on the same transport. Never replay old lines, unlock or home automatically.
-     * A remaining alarm/resetRequired flag must still be handled by the application.
+     * Success includes the command epoch at the verified reset boundary.
      */
-    suspend fun reset()
+    suspend fun reset(): RealtimeOutcome
+    /**
+     * Coordinate firmware Stop. [reserve] checks caller ownership and invokes
+     * the supplied barrier installation in the same synchronous critical section.
+     */
+    suspend fun stop(reserve: (() -> Unit) -> Unit = { it() }): RealtimeOutcome =
+        RealtimeOutcome.Unavailable("Firmware Stop is unavailable for this session")
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
     /**

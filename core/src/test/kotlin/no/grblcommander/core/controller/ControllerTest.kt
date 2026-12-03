@@ -11,6 +11,7 @@ import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.*
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 
@@ -30,7 +31,7 @@ class ControllerTest {
 
     @Test fun concurrentAdmissionRetainsWinnerUntilLaterIdle() = scenario { controller, transport ->
         val start = CompletableDeferred<Unit>()
-        val contenders = List(2) { Operation(listOf("G1 X1"), CommandSource.MDI) }
+        val contenders = List(2) { GCodeOperation(listOf("G1 X1"), CommandSource.MDI) }
         val accepted = contenders.map { operation ->
             async(Dispatchers.Default) {
                 start.await()
@@ -47,12 +48,13 @@ class ControllerTest {
         assertSame(winner, controller.activeOperation.value)
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
-        assertEquals(Operation.Phase.COMPLETED, winner.progress.value.phase)
+        assertEquals(GCodeOperation.Phase.COMPLETED, winner.progress.value.phase)
         assertFails { controller.run(winner) }
     }
 
-    @Test fun softwareFeedHoldDoesNotPauseUntilControllerReportsHold() = scenario { controller, transport ->
-        val operation = Operation(listOf("G0 X1", "G0 X2"), CommandSource.Program("program.nc"), bufferCapacity = 1)
+    @Test fun requestedFeedHoldKeepsQueuedLinesBlockedUntilCycleStartAndFreshStatus() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val operation = GCodeOperation(listOf("G0 X1", "G0 X2"), CommandSource.Program("program.nc"), bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
 
@@ -60,8 +62,14 @@ class ControllerTest {
         assertEquals("!", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 1 }
+        report(controller, transport, "Run")
+        assertTrue(transport.drainWrites().all { it == "?" })
 
-        // No Hold status has arrived, so the buffer still has permission to send.
+        report(controller, transport, "Hold:0")
+        controller.resumeFeedHold()
+        assertEquals("~", transport.nextNonStatusWrite())
+        assertTrue(transport.drainWrites().all { it == "?" })
+        report(controller, transport, "Run")
         assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 2 }
@@ -69,57 +77,123 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
-    @Test fun holdStatusPausesUntilLaterRunStatus() = scenario { controller, transport ->
-        val operation = Operation(listOf("G0 X0", "G0 X1"), CommandSource.Program("program.nc"), bufferCapacity = 1)
+    @Test fun requestedFeedHoldLetsAnAttemptWaitingForTheWriterFinish() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val operation = GCodeOperation(listOf("G0 X1", "G0 X2", "G0 X3"), CommandSource.MDI, bufferCapacity = 1)
+        controller.run(operation)
+        assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
+
+        val insideWrite = CompletableDeferred<Unit>()
+        val releaseWrite = CompletableDeferred<Unit>()
+        transport.onWrite = { command ->
+            if (command == "?") {
+                insideWrite.complete(Unit)
+                releaseWrite.await()
+            }
+        }
+        val status = launch { controller.sendRealtime(RealtimeCommand.STATUS_QUERY) }
+        val hold = try {
+            insideWrite.await()
+            transport.emit("ok\n")
+            // The third line fills the single queue slot after the worker takes the second.
+            operation.progress.first { it.enqueued == 3 }
+            launch(start = CoroutineStart.UNDISPATCHED) { controller.sendRealtime(RealtimeCommand.FEED_HOLD) }
+        } finally {
+            releaseWrite.complete(Unit)
+        }
+        status.join()
+        hold.join()
+        val writes = List(2) { transport.nextNonStatusWrite() }
+        assertEquals(setOf("N2 G0 X2\n", "!"), writes.toSet())
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 2 }
+        report(controller, transport, "Hold:0")
+        assertTrue(transport.drainWrites().all { it == "?" })
+
+        controller.resumeFeedHold()
+        assertEquals("~", transport.nextNonStatusWrite())
+        report(controller, transport, "Run")
+        assertEquals("N3 G0 X3\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 3 }
+        report(controller, transport, "Idle")
+        controller.activeOperation.first { it == null }
+    }
+
+    @Test fun machineReportedHoldAllowsQueuedProgramDispatch() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val operation = GCodeOperation(listOf("G0 X0", "G0 X1"), CommandSource.Program("program.nc"), bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G0 X0\n", transport.nextNonStatusWrite())
 
         report(controller, transport, "Hold:0")
         transport.emit("ok\n")
-        operation.progress.first { it.acknowledged == 1 }
-        assertTrue(transport.drainWrites().isEmpty())
-
-        // This Run report can come from the machine's physical Cycle Start button.
-        report(controller, transport, "Run")
         assertEquals("N2 G0 X1\n", transport.nextNonStatusWrite())
+        assertEquals("Hold:0", controller.state.value.status?.executionState)
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 2 }
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
     }
 
-    @Test fun cycleStartIsForwardedWhileAnOperationReportsHoldOne() = scenario { controller, transport ->
-        val operation = Operation(listOf("G1 X1", "G1 X2"), CommandSource.MDI, bufferCapacity = 1)
+    @Test fun feedHoldDoesNotSuspendALaterOperation() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val insideWrite = CompletableDeferred<Unit>()
+        val releaseWrite = CompletableDeferred<Unit>()
+        transport.onWrite = { command ->
+            if (command == "?") {
+                insideWrite.complete(Unit)
+                releaseWrite.await()
+            }
+        }
+        val status = launch { controller.sendRealtime(RealtimeCommand.STATUS_QUERY) }
+        val operation = GCodeOperation(listOf("G0 X1", "G0 X2"), CommandSource.MDI)
+        val hold = try {
+            insideWrite.await()
+            val waiting = launch(start = CoroutineStart.UNDISPATCHED) {
+                controller.sendRealtime(RealtimeCommand.FEED_HOLD)
+            }
+            controller.run(operation)
+            waiting
+        } finally {
+            releaseWrite.complete(Unit)
+        }
+        status.join()
+        hold.join()
+
+        assertEquals("!", transport.nextNonStatusWrite())
+        assertEquals("N1 G0 X1\n", transport.nextNonStatusWrite())
+        report(controller, transport, "Hold:0")
+        transport.emit("ok\n")
+        assertEquals("N2 G0 X2\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 2 }
+        report(controller, transport, "Idle")
+        controller.activeOperation.first { it == null }
+    }
+
+    @Test fun cycleStartRejectsIncompleteHold() = scenario { controller, transport ->
+        val operation = GCodeOperation(listOf("G1 X1", "G1 X2"), CommandSource.MDI, bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
 
         report(controller, transport, "Hold:1")
-        controller.sendRealtime(RealtimeCommand.CYCLE_START)
-
-        assertEquals("~", transport.nextNonStatusWrite())
-    }
-
-    @Test fun runStatusAfterTransientHoldResumesDispatch() = scenario { controller, transport ->
-        val operation = Operation(listOf("G1 X1", "G1 X2"), CommandSource.MDI)
-        controller.run(operation)
-        transport.nextNonStatusWrite()
-        transport.emit("<Hold:0>\n<Run>\nok\n")
-        operation.progress.first { it.acknowledged == 1 }
-        assertEquals("N2 G1 X2\n", transport.nextNonStatusWrite())
+        assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun idleInSameReadAsFinalAckEventuallyCompletesOperation() = scenario { controller, transport ->
-        val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
+        val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         transport.nextNonStatusWrite()
         transport.emit("ok\n<Idle>\n")
         controller.activeOperation.first { it == null }
-        assertEquals(Operation.Phase.COMPLETED, operation.progress.value.phase)
+        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
     }
 
     @Test fun idleBeforeFinalAckCannotCompleteOperation() = scenario { controller, transport ->
         transport.autoStatus = false
-        val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
+        val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         transport.nextNonStatusWrite()
         transport.emit("<Idle>\nok\n")
@@ -127,34 +201,49 @@ class ControllerTest {
         assertSame(operation, controller.activeOperation.value)
         report(controller, transport, "Idle")
         controller.activeOperation.first { it == null }
-        assertEquals(Operation.Phase.COMPLETED, operation.progress.value.phase)
+        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
     }
 
     @Test fun pollingCompletesAnOperationWithoutUnsolicitedStatus() = scenario { controller, transport ->
         val initial = controller.state.value.reportSequence
         controller.state.first { it.reportSequence > initial }
-        val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
+        val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         controller.activeOperation.first { it == null }
-        assertEquals(Operation.Phase.COMPLETED, operation.progress.value.phase)
+        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
     }
 
     @Test fun lossAfterFinalAckInterruptsAndReplacementCanRun() = scenario { controller, transport ->
-        val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
+        val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         transport.nextNonStatusWrite()
         transport.emit("ok\n")
         operation.progress.first { it.acknowledged == 1 }
         transport.disconnect()
         controller.activeOperation.first { it == null }
-        assertEquals(Operation.Phase.INTERRUPTED, operation.progress.value.phase)
-        assertFails { controller.run(Operation(listOf("G4 P0"), CommandSource.MDI)) }
+        assertEquals(GCodeOperation.Phase.INTERRUPTED, operation.progress.value.phase)
+        assertFails { controller.run(GCodeOperation(listOf("G4 P0"), CommandSource.MDI)) }
         val replacement = ConnectionTestTransport()
         controller.connect(GrblMachineSession(replacement, this))
-        controller.run(Operation(listOf("G4 P1"), CommandSource.MDI))
+        controller.run(GCodeOperation(listOf("G4 P1"), CommandSource.MDI))
         assertEquals("G4 P1\n", replacement.nextNonStatusWrite())
+    }
+
+    @Test fun resetCancelsAnOutstandingAckAndQueuedLinesBeforeResetting() = scenario { controller, transport ->
+        val operation = GCodeOperation(List(8) { "G1 X$it" }, CommandSource.MDI, bufferCapacity = 1)
+        controller.run(operation)
+        assertEquals("N1 G1 X0\n", transport.nextNonStatusWrite())
+        operation.progress.first { it.enqueued == 2 }
+
+        withTimeout(1500.milliseconds) { controller.reset() }
+
+        assertEquals("\u0018", transport.nextNonStatusWrite())
+        operation.awaitFinished()
+        assertEquals(GCodeOperation.Phase.INTERRUPTED, operation.progress.value.phase)
+        assertNull(controller.activeOperation.value)
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun replacementWaitsForEnteredWriteAndRetainsUncertainty() = scenario { controller, transport ->
@@ -172,7 +261,7 @@ class ControllerTest {
                 }
             }
         }
-        val first = Operation(List(8) { "G1 X$it" }, CommandSource.Program("program.nc"), bufferCapacity = 1)
+        val first = GCodeOperation(List(8) { "G1 X$it" }, CommandSource.Program("program.nc"), bufferCapacity = 1)
         controller.run(first)
         entered.await()
         val replacement = ConnectionTestTransport()
@@ -182,7 +271,7 @@ class ControllerTest {
             cleanup.await()
             assertSame(first, controller.activeOperation.value)
             assertEquals(0, replacement.connectCount)
-            assertFails { controller.run(Operation(listOf("G4 P0"), CommandSource.MDI)) }
+            assertFails { controller.run(GCodeOperation(listOf("G4 P0"), CommandSource.MDI)) }
         } finally {
             release.complete(Unit)
         }
@@ -191,8 +280,8 @@ class ControllerTest {
         assertEquals(1, first.progress.value.uncertainWrite)
         assertNull(first.progress.value.sent)
         assertNull(first.progress.value.acknowledged)
-        assertEquals(Operation.Phase.INTERRUPTED, first.progress.value.phase)
-        val second = Operation(listOf("G4 P0"), CommandSource.MDI)
+        assertEquals(GCodeOperation.Phase.INTERRUPTED, first.progress.value.phase)
+        val second = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(second)
         assertEquals("G4 P0\n", replacement.nextNonStatusWrite())
         assertSame(second, controller.activeOperation.value)
@@ -203,7 +292,7 @@ class ControllerTest {
             var clockOffset = 10.seconds
             val controller = Controller(this, now = { Instant.now().plus(clockOffset.toJavaDuration()) })
             val transport = ConnectionTestTransport()
-            val operation = Operation(listOf("G4 P0"), CommandSource.MDI)
+            val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
             try {
                 assertFails { controller.run(operation) }
                 controller.connect(GrblMachineSession(transport, this))
@@ -215,7 +304,7 @@ class ControllerTest {
                 transport.emit("ok\n")
                 controller.state.first { !it.normalCommandsSynchronized }
                 assertFails { controller.run(operation) }
-                assertEquals(Operation.Phase.READY, operation.progress.value.phase)
+                assertEquals(GCodeOperation.Phase.READY, operation.progress.value.phase)
             } finally {
                 controller.close()
             }

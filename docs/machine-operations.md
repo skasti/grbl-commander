@@ -130,45 +130,48 @@ controller-hosted workflows and implementation priorities.
 
 ## Source-owned controller operations
 
-This API is implemented in `core.controller`; desktop workflows use
-`core.connection.ControllerConnection`.
+`core.controller.Operation` is the abstract single-use execution contract.
+An operation owns its resource lifetime, responses to machine observations,
+completion and cleanup. The Controller reserves the exact submitted object
+until it retires. Desktop workflows use [ControllerConnection](controller-connection.md).
 
-A caller constructs `core.controller.Operation(lines, source, now)` and retains
-the same object from admission through its terminal result. `source` is a
-`CommandSource` identifying Terminal, MDI or a named Program. Each queued
-`Command` carries that source and an optional one-based source line. Construction
-snapshots and validates the complete source and indexes unambiguous N words. An
-accepted operation is single-use. The `Controller` owns session admission and
-creates the bounded [command buffer](controller.md) using the operation's
-capacity and the captured session epoch. It passes that buffer to
-`Operation.prepare` together with the initial machine snapshot. The operation
-binds buffer reports to its progress recorder, and the controller forwards
-session snapshots through the operation's state handler. Both paths provide a
-snapshot directly, so the operation does not read the session. It deduplicates
-equal status observations delivered through the session flow and buffer reports.
-After a command result changes progress, the operation reevaluates the snapshot
-carried by that event. The controller monitors the accepted command epoch and
-interrupts the operation if it changes. The producer prepares wire text one line
-at a time and waits for buffer space. Interruption cancels the producer, closes
-the buffer and waits for its worker to settle.
+### G-code operations
 
-Preparation binds the buffer while the operation remains in the READY phase.
-Starting changes it to RUNNING immediately before launching the execution job.
-The operation records command results and sampled execution progress. Hold-based
-dispatch suspension and resumption belong to the [command buffer](controller.md),
-which follows machine status independently of the operation's progress logic.
+The source creates and retains `GCodeOperation(lines, source)`. Admission
+requires a fresh synchronized Idle report without an alarm. The operation
+produces lines incrementally and uses the bounded [command buffer](controller.md).
+Progress distinguishes accepted source position, successful writes, uncertain
+writes, acknowledgments and mapped execution observations. The final
+acknowledgment and a fresh later Idle report from the operation's command
+epoch establish physical completion. An invalidated epoch interrupts the
+program. A sampled Ln cannot resume it.
 
-`Controller` and `Operation` use an injectable clock for the shared
-`MachineSnapshot.isFresh` policy.
+An application-requested Feed Hold pauses admission of new dispatch attempts
+through the [buffer's gate](controller.md). The operation releases the gate
+after an explicit eligible Cycle Start and a subsequent authoritative Run or
+Idle report. A controller-reported Hold describes a firmware-managed pause in
+motion.
+Dispatch can continue during that pause when the operation's gate is open and
+the session admits commands.
 
-Progress distinguishes enqueue, full write, acknowledgment, uncertain write,
-rejection and sampled execution. An execution position advances from a fresh
-Run or Hold report with a mapped Ln no later than the most recently
-acknowledged source line. It updates only when the mapped line is later than
-the current position; lower or repeated lines leave the last known position in
-place. Reports without an eligible position also leave that position in place
-while the operation remains active. Stale snapshots are ignored without
-changing progress or interrupting the operation. A report ahead of the
-acknowledged line does not update execution progress; a later status report can
-do so. A successful last reply records a report-sequence boundary. Physical
-completion requires a fresh synchronized Idle report beyond that boundary.
+### Manual commands and post-connect work
+
+`WorkflowOperation<T>` runs a sequential procedure and retains its result.
+Manual commands accept fresh synchronized Idle, Alarm or Check, subject to
+session protocol admission. The workflow completes on the correlated reply
+or an explicit failure. A newer report is required before subsequent admission.
+An acknowledgment can precede physical completion.
+
+Post-connect runs firmware, parameter and parser-state queries in configured
+order. The procedure may intentionally reset after explicit manual consent,
+keep its reservation while the reset handshake runs, and create a fresh
+buffer from the epoch returned by the session. Failure skips queries.
+A correlated query rejection is recorded before the next query. An
+interruption, external reset, alarm, timeout or ambiguous result ends the
+sequence. Callers that hold the workflow can read its results. Firmware replies
+are available in the [session traffic](grbl-session.md#communication-events).
+The machine snapshot exposes connection health and command synchronization.
+
+Procedures can reserve normal dispatch through cleanup, such as restoring a
+working directory. A cleanup command requires the same live session and
+usable buffer epoch. A late response cannot restore an invalidated buffer.

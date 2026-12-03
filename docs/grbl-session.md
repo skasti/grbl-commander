@@ -84,14 +84,14 @@ acknowledgment wait. Writes are serialized per bounded line/real-time byte,
 without holding the write lock during the acknowledgment wait. A caller
 dispatching a batch can capture the session's normal-command epoch and supply
 it with every line. A reset, alarm or uncertain response invalidates that
-epoch. The session checks it at normal-line admission, including after waiting
-for an earlier line. A late acknowledgment cannot make an old epoch valid again.
+epoch. The session checks protocol admission and the epoch while holding the
+writer, before handing the line to the transport. A late acknowledgment
+cannot make an old epoch valid again.
 The fenced `executeLine` overload calls `onSent` after a full transport write
 returns successfully and before awaiting the response. If the write fails and
 may have transferred bytes, it calls `onUncertainWrite` before propagating the
 failure. Admission failure and known local rejection invoke neither callback.
 Each session implementation supplies these signals at its write boundary.
-
 
 The correlated acknowledgment carries the status-report sequence at receipt. A
 consumer can distinguish a later report even when both lines arrive in one read.
@@ -124,25 +124,28 @@ An alarm with no outstanding line creates no response expectation. A
 non-critical alarm such as homing-required (11) permits explicitly requested
 `$H` through the normal API. Repeated reports of the same Alarm state do not
 interrupt that request. An `ok` does not establish homing or operation completion.
-Local rejection/cancellation before write admission preserves other queued work.
+For an ordinary line, local rejection or cancellation before writer admission preserves other queued work.
 A regular `error:n` rejects only its own line.
 
 
 ## Reset and recovery
 
 `reset()` (also used by `sendRealtime(SOFT_RESET)`) sends one explicit reset byte (`0x18`)
-on the existing transport, invalidates pending/queued work and waits under a
-bounded deadline for the initialization banner and a subsequent status report.
+on the existing transport. The session closes normal admission, invalidates
+the old epoch and settles its outstanding acknowledgment wait before queuing
+the reset byte at the shared writer. It then waits under a bounded deadline
+for the initialization banner and a subsequent status report. A successful
+result includes the command epoch established at that boundary.
 Pre-banner statuses and acknowledgments cannot restore synchronization. The
 banner is the core's parser/input-buffer reset boundary. It discards old response
 expectations without replay. The session never opens another transport, retries
 the reset, unlocks or homes. `resetInProgress` describes this handshake separately
-from `connection`. A timeout, cancellation or uncertain reset write leaves control/status
-available on a usable transport while normal work remains blocked. The operator
-may clear the cause and request
-another reset. A known unsent local reset rejection preserves existing work.
-Unexpected initialization also preserves transport/control but requires explicit
-session recovery before admitting normal work.
+from `connection`. When Reset may have reached the firmware and the handshake
+fails, control and status remain available on a usable transport while
+ordinary work stays blocked. A known-unsent Reset keeps the old epoch retired
+and leaves any outstanding ordinary response slot available to drain. An
+unexpected initialization requires explicit session recovery before admitting
+ordinary work.
 
 The session polls during reset and requires an initialization banner followed
 by a status report. The diagram shows a reset attempt on a usable transport.
@@ -153,8 +156,8 @@ sequenceDiagram
     participant Session as GRBL session
     participant Controller as GRBL controller
     App->>Session: Request explicit reset
+    Note over Session: Invalidate old epoch and settle the pending ACK wait
     Session->>Controller: Send one reset byte
-    Note over Session: Invalidate pending normal work
     loop Until synchronized or deadline
         opt Status poll is due
             Session->>Controller: Request status
@@ -189,6 +192,22 @@ Ordinary `?` remains available on controllers without that extension.
 ## Realtime control and connection loss
 
 Status and real-time writes bypass normal admission and acknowledgment waits.
+The session serializes each realtime byte and checks the connection at its
+writer. For `cycleStart(requireHold)`, it also checks the latest status and
+command synchronization. The report must be no more than three seconds old,
+with completed Hold:0 or, when allowed by the request, Idle. An alarm or
+unresolved Stop or Reset blocks Cycle Start.
+
+`feedHold()`, `cycleStart(requireHold)`, `reset()` and `stop()` return
+`RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
+session observation at the command's completion point. Feed Hold and Cycle
+Start complete after the transport write. Reset and Stop complete at their
+respective firmware boundaries. The status can be absent, such as when Stop
+is confirmed without a subsequent report. For Feed Hold and Cycle Start, the
+status can predate the write. `Unavailable` means the command is known to
+be unsent. `Unconfirmed` means the write outcome or expected firmware
+response could not be established. Caller cancellation propagates.
+
 The controller determines which controls it processes in each state. Critical
 loops continue status/reset handling but must not be assumed to execute Feed
 Hold, Cycle Start or overrides normally. No real-time error is retried.
@@ -204,6 +223,44 @@ diagnostic request because ordinary responses have no request IDs. Unsolicited
 acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
+
+## Firmware Stop
+
+`stop()` uses grblHAL's experimental Ctrl+Y (`0x19`). The attempt requires
+identified grblHAL and a recent Idle, Run, Hold or Door report. The session
+installs its command barrier before waiting for the writer. Unsent requests
+from the old epoch cannot write once the writer becomes available. A known
+unsent rejection reports an unavailable Stop. An ambiguous write or missing
+confirmation keeps ordinary dispatch restricted on that session.
+
+At grblHAL Core revision `a53a16a`, the realtime byte handler clears the
+input line and cancels buffered input. The foreground Stop handler sets
+`sys.cancel`, stops active stepping where applicable, clears the planner
+and initializes the parser, then stops spindle and coolant. The command
+loop suppresses the old reply on `ABORTED` before it returns to normal line
+processing. A reply already emitted can still arrive before confirmation.
+The ordered transport stream and a Stop confirmation therefore provide a
+boundary for the previous command slot.
+
+A `[MSG:Stop]` received during the session's own transmitted Stop attempt
+confirms that boundary. The next status provides the actual machine state. Missing status leaves the
+machine observation unavailable until a new report.
+Ordinary dispatch can reopen without Reset, subject to the session's
+remaining alarm and readiness checks. Outside a pending Stop, the same text
+is ordinary information. Firmware feedback can be absent in blocking alarm
+paths, and firmware Stop cannot cancel homing. A status report alone leaves
+Stop unconfirmed. Explicit Reset is available when correlation cannot be
+established. Session replacement creates a fresh connection handshake;
+it does not certify old work or provide a restart cursor.
+
+The simulator exercises the ordinary dwell interruption and subsequent
+command on ordered TCP. Physical controller and driver behavior require
+hardware verification.
+
+- [grblHAL Core command interception](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L855-L866)
+- [grblHAL Core Stop handler and status ordering](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L554-L613)
+- [grblHAL Core pending reply suppression](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L271-L288)
+- [grblHAL Core reset initialization and banner](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/grbllib.c#L482-L501)
 
 ## Controller compatibility requirements
 

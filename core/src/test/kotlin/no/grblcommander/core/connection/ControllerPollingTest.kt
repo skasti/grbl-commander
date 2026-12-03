@@ -58,7 +58,7 @@ class ControllerPollingTest {
             onSent: () -> Unit,
         ): CommandAcknowledgment = error("This fixture does not send fenced commands")
         override suspend fun queryStatus(): ControllerStatus = error("Polling cannot wait for a status response")
-        override suspend fun reset(): Unit = error("Polling cannot reset")
+        override suspend fun reset(): RealtimeOutcome = error("Polling cannot reset")
         override fun close() {
             closed = true
             if (state.value.connection != MachineSnapshot.Connection.FAILED)

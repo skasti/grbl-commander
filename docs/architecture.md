@@ -23,7 +23,7 @@ flowchart TD
 | Module | Owns |
 | --- | --- |
 | `:app-desktop` | `Main` wires startup and shutdown. `CommanderApp` assembles concrete mode roots and shared UI. Screens own interaction, view state and drafts. |
-| `:core` | `core.connection` owns the application connection/settings API, endpoint and draft models, validation, settings schema, session factory, connection-level command admission and buffering, polling and shared traffic history. `core.commands` owns source-tagged command values, results and the bounded operation buffer. `core.controller` contains a separate Controller/Operation API for line-based runs; desktop workflows use `core.connection`. Shared application workflows and domain rules belong here. |
+| `:core` | `core.connection` owns the application connection/settings API, endpoint and draft models, validation, settings schema, session factory, connection-level command admission and buffering, polling and shared traffic history. `core.commands` owns source-tagged command values, results and the bounded operation buffer. `core.controller` owns the shared Controller API, operation reservation and operation policies. Desktop workflows use `core.connection`. Shared application workflows and domain rules belong here. |
 | `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.transport` defines the shared contract. Its `tcp` and `serial` subpackages own their I/O; `serial` also owns discovery and configuration. `configuration` adapts JVM Preferences to opaque record storage. |
 
 Core re-exports the infrastructure API used in its public contracts.
@@ -108,6 +108,7 @@ when it forms part of the same contract and has no independent use.
 | [Desktop UI layout](ui-layout.md) | Persistent shell, operator modes and supported interaction model |
 | [Screen navigation and softkeys](screen-stack.md) · [Dialogs](dialogs.md) | Retained stacks, input isolation, typed results, softkey placement, binding and paging, and dialog primitives |
 | [Workspace grid sizing](layout-grid-unit.md) · [Touch keypads](keypads.md) · [G-code editor](gcode-editor.md) | Grid sizing, keymaps and reusable editing |
+| [Controller](controller.md) | Shared Controller lifecycle, workflow admission and bounded dispatch |
 | [Controller connection and settings](controller-connection.md) | Core lifecycle, startup, persistence, polling, admission, traffic aggregation and the Util form |
 | [GRBL session](grbl-session.md) · [grblHAL alarms](grbl-alarms.md) | Transports, protocol, correlation, recovery, session events and firmware alarm details |
 | [Terminal and traffic diagnostics](terminal.md) | Operator console, traffic presentation and command recall |

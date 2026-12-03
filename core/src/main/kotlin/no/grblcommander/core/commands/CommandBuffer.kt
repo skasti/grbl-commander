@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.session.CommandAcknowledgment
+import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 
@@ -22,58 +23,25 @@ internal class CommandBuffer(
     private val session: MachineSession,
     capacity: Int = DEFAULT_CAPACITY,
     private val epoch: Long = session.normalCommandEpoch,
+    private val continueAfterRejection: Boolean = false,
 ) : Closeable {
     init { require(capacity in 1 until Channel.UNLIMITED) }
 
     private enum class Gate { OPEN, SUSPENDED, CLOSED }
-    private var snapshot = session.state.value
     private val gate = MutableStateFlow(Gate.OPEN)
-    private var explicitlyHeld = false
-    private val controllerState get() = snapshot.status?.state
-    private val controllerHold get() = snapshot.alarm != null || snapshot.status?.isAlarm == true ||
-        controllerState?.type == ControllerStateType.HOLD || controllerState == null
-
-    init { updateGate() }
-
-    val suspended: Boolean get() = gate.value == Gate.SUSPENDED
 
     @Synchronized
     fun hold() {
-        if (gate.value == Gate.CLOSED) {
-            return
-        }
-        explicitlyHeld = true
-        updateGate()
+        if (gate.value == Gate.OPEN) gate.value = Gate.SUSPENDED
     }
 
     @Synchronized
     fun resume() {
-        explicitlyHeld = false
-        updateGate()
-    }
-
-    @Synchronized
-    private fun observeMachineState(snapshot: MachineSnapshot) {
-        if (gate.value == Gate.CLOSED) return
-        this.snapshot = snapshot
-
-        updateGate()
-    }
-
-    private fun updateGate() {
-        if (gate.value == Gate.CLOSED) {
-            return
-        }
-
-        gate.value = when {
-            explicitlyHeld || controllerHold -> Gate.SUSPENDED
-            controllerState?.type !in setOf(ControllerStateType.RUN, ControllerStateType.IDLE) -> Gate.SUSPENDED
-            else -> Gate.OPEN
-        }
+        if (gate.value == Gate.SUSPENDED) gate.value = Gate.OPEN
     }
 
     private var reportHandler: ((Command, CommandResult, MachineSnapshot) -> Unit)? = null
-    private var worker: Job? = null
+    @Volatile private var worker: Job? = null
 
     @Synchronized
     internal fun bindReport(handler: (Command, CommandResult, MachineSnapshot) -> Unit) {
@@ -83,56 +51,80 @@ internal class CommandBuffer(
     }
 
     private fun report(command: Command, result: CommandResult) {
-        val handler = checkNotNull(reportHandler) { "Report handler must be bound before the buffer starts" }
-        handler(command, result, session.state.value)
+        reportHandler?.invoke(command, result, session.state.value)
     }
 
     internal suspend fun awaitDispatchEligibility() {
         while (true) {
-            // StateFlow collectors can be scheduled after an acknowledgment wakes the worker.
-            // Re-read the session snapshot at each claim so a published Hold cannot be skipped.
-            observeMachineState(session.state.value)
             when (gate.value) {
-                Gate.OPEN -> return // For the worker, this read admits its current command.
+                Gate.OPEN -> return
                 Gate.CLOSED -> throw CancellationException("Buffer closed")
                 Gate.SUSPENDED -> gate.first { it != Gate.SUSPENDED }
             }
         }
     }
 
-    private val queue = Channel<Command>(capacity)
+    private suspend fun dispatch(request: Request): CommandAcknowledgment {
+        // Passing the gate admits the entire attempt, including the session writer wait.
+        awaitDispatchEligibility()
+        currentCoroutineContext().ensureActive()
+        val command = request.command
+        return session.executeLine(
+            command.text, epoch,
+            onUncertainWrite = {
+                request.outcomeUnknown = true
+                report(command, CommandResult.UncertainWrite)
+            },
+            onSent = {
+                request.outcomeUnknown = true
+                report(command, CommandResult.Sent)
+            },
+        )
+    }
+
+    private class Request(
+        val command: Command,
+        val result: CompletableDeferred<CommandAcknowledgment>? = null,
+    ) {
+        var outcomeUnknown = false
+    }
+
+    private val queue = Channel<Request>(capacity, onUndeliveredElement = {
+        it.result?.completeExceptionally(CommandCorrelationException("Buffer closed before transmission"))
+    })
     private val terminated = CompletableDeferred<Unit>()
+
     private fun createWorker(executionScope: CoroutineScope) = executionScope.launch(start = CoroutineStart.LAZY) {
         val stateObserver = launch(start = CoroutineStart.UNDISPATCHED) {
-            session.state.collect(::observeMachineState)
+            session.state.collect { snapshot ->
+                if (session.normalCommandEpoch != epoch || snapshot.connection != MachineSnapshot.Connection.CONNECTED) {
+                    invalidate()
+                }
+            }
         }
         try {
-            for (command in queue) {
+            for (request in queue) {
                 val reply = try {
-                    awaitDispatchEligibility()
-                    currentCoroutineContext().ensureActive()
-                    session.executeLine(command.text, epoch,
-                        onUncertainWrite = { report(command, CommandResult.UncertainWrite) },
-                        onSent = { report(command, CommandResult.Sent) },
-                    )
+                    dispatch(request)
                 } catch (error: Exception) {
-                    report(command, CommandResult.Interrupted(error))
+                    report(request.command, CommandResult.Interrupted(error))
+                    request.result?.completeExceptionally(
+                        if (request.outcomeUnknown) CommandOutcomeUnknownException(error) else error,
+                    )
                     if (error is CancellationException) throw error
                     break
                 }
-                report(command, CommandResult.Reply(reply))
-                if (!reply.accepted) break
+                request.result?.complete(reply)
+                report(request.command, CommandResult.Reply(reply))
+                if (!reply.accepted && !continueAfterRejection) break
             }
         } finally {
             stateObserver.cancelAndJoin()
         }
     }.also { task ->
         task.invokeOnCompletion {
-            synchronized(this) {
-                gate.value = Gate.CLOSED
-                queue.cancel()
-                terminated.complete(Unit)
-            }
+            invalidate()
+            terminated.complete(Unit)
         }
     }
 
@@ -141,19 +133,44 @@ internal class CommandBuffer(
         checkNotNull(executionScope.coroutineContext[Job]) { "An execution lifetime is required" }
         check(gate.value != Gate.CLOSED) { "Buffer is closed" }
         check(worker == null) { "Buffer has already started or closed" }
-        checkNotNull(reportHandler) { "Report handler must be bound before the buffer starts" }
         val task = createWorker(executionScope)
         worker = task
         check(task.start()) { "Buffer has already started or closed" }
     }
-    suspend fun enqueue(command: Command) = queue.send(command)
+    suspend fun enqueue(command: Command) = queue.send(Request(command))
+
+    val canSend: Boolean
+        get() = worker?.isActive == true && gate.value != Gate.CLOSED &&
+            session.normalCommandEpoch == epoch && session.state.value.normalCommandsSynchronized
+
+    suspend fun execute(line: String): CommandAcknowledgment = execute(Command(CommandSource.Terminal, null, line))
+
+    suspend fun execute(command: Command): CommandAcknowledgment {
+        currentCoroutineContext().ensureActive()
+        if (!canSend) throw CommandCorrelationException("Workflow command correlation is unavailable")
+        val result = CompletableDeferred<CommandAcknowledgment>()
+        try {
+            queue.send(Request(command, result))
+            return result.await()
+        } catch (cancelled: CancellationException) {
+            close()
+            throw cancelled
+        }
+    }
+
     fun finishProduction() { queue.close() }
+
+    /** Retire queued work while allowing a claimed physical write to settle. */
+    @Synchronized
+    fun invalidate() {
+        gate.value = Gate.CLOSED
+        queue.cancel()
+    }
 
     @Synchronized
     override fun close() {
-        gate.value = Gate.CLOSED
+        invalidate()
         worker?.cancel() ?: terminated.complete(Unit)
-        queue.cancel()
     }
 
     suspend fun awaitClosed() = terminated.await()

@@ -32,7 +32,7 @@ class ControllerTrafficTest {
             onSent: () -> Unit,
         ): CommandAcknowledgment = error("This fixture does not send fenced commands")
         override suspend fun sendRealtime(command: RealtimeCommand) = Unit
-        override suspend fun reset() = Unit
+        override suspend fun reset(): RealtimeOutcome = error("Traffic fixture cannot reset")
         override suspend fun queryStatus(): ControllerStatus = error("Not needed")
         override fun close() { state.value = state.value.copy(connection = MachineSnapshot.Connection.CLOSED) }
         override fun prepareSessionTask(block: suspend () -> Unit): Job = error("Post-connect is disabled")

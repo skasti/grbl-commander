@@ -5,13 +5,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.core.connection.ConnectionTestTransport
-import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import kotlin.test.*
-import kotlin.time.Duration.Companion.seconds
-
-private val BUFFER_STATE_TIMEOUT = 1.seconds
 
 class CommandBufferTest {
     private fun exercise(test: suspend CoroutineScope.(ConnectionTestTransport, GrblMachineSession) -> Unit) = runBlocking {
@@ -48,6 +44,44 @@ class CommandBufferTest {
         assertEquals(listOf(1, 2, 3), replies)
     }
 
+    @Test fun queuedAndAwaitedCommandsUseTheSameFifoAndPreserveReplies() = exercise { transport, session ->
+        val buffer = CommandBuffer(session, capacity = 2, continueAfterRejection = true)
+        buffer.start(this)
+        try {
+            buffer.enqueue(line(1))
+            buffer.enqueue(line(2))
+            val awaited = async { buffer.execute(line(3)) }
+            assertEquals("G1 X1\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            assertEquals("G1 X2\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            assertEquals("G1 X3\n", transport.nextNonStatusWrite())
+            transport.emit("error:20\n")
+            assertEquals(20, awaited.await().errorCode)
+        } finally {
+            buffer.close()
+            buffer.awaitClosed()
+        }
+    }
+
+    @Test fun invalidationSettlesAnImmediateWaiterBehindAQueuedLine() = exercise { transport, session ->
+        val buffer = CommandBuffer(session, capacity = 2)
+        buffer.start(this)
+        try {
+            buffer.enqueue(line(1))
+            assertEquals("G1 X1\n", transport.nextNonStatusWrite())
+            val result = async(start = CoroutineStart.UNDISPATCHED) { runCatching { buffer.execute(line(2)) } }
+            buffer.invalidate()
+            assertTrue(result.await().isFailure)
+            transport.emit("ok\n")
+            buffer.awaitClosed()
+            assertTrue(transport.drainWrites().isEmpty())
+        } finally {
+            buffer.close()
+            buffer.awaitClosed()
+        }
+    }
+
     @Test fun waitsForPermissionBeforeSendingNextCommand() = exercise { transport, session ->
         val firstReply = CompletableDeferred<Unit>()
         val buffer = CommandBuffer(session, 1)
@@ -58,11 +92,53 @@ class CommandBufferTest {
         buffer.start(this)
         assertEquals("G1 X1\n", transport.nextNonStatusWrite())
         buffer.enqueue(line(2))
-        buffer.hold()
-        assertTrue(buffer.suspended)
+        repeat(2) { buffer.hold() }
         transport.emit("ok\n")
         firstReply.await()
         assertTrue(transport.drainWrites().isEmpty())
+        repeat(2) { buffer.resume() }
+        assertEquals("G1 X2\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        buffer.finishProduction()
+        buffer.awaitClosed()
+    }
+
+    @Test fun executionModeDoesNotSuspendQueuedDispatch() = exercise { transport, session ->
+        for (mode in listOf("Hold:0", "Check")) {
+            val buffer = CommandBuffer(session, capacity = 1)
+            buffer.start(this)
+            buffer.enqueue(line(1))
+            assertEquals("G1 X1\n", transport.nextNonStatusWrite())
+            buffer.enqueue(line(2))
+
+            transport.emit("<$mode>\n")
+            session.state.first { it.status?.executionState == mode }
+            transport.emit("ok\n")
+            assertEquals("G1 X2\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            buffer.finishProduction()
+            buffer.awaitClosed()
+        }
+    }
+
+    @Test fun reportedRunDoesNotReleaseExplicitSuspension() = exercise { transport, session ->
+        val firstReply = CompletableDeferred<Unit>()
+        val buffer = CommandBuffer(session, capacity = 1)
+        buffer.bindReport { command, outcome, _ ->
+            if (command.line == 1 && outcome is CommandResult.Reply) firstReply.complete(Unit)
+        }
+        buffer.start(this)
+        buffer.enqueue(line(1))
+        assertEquals("G1 X1\n", transport.nextNonStatusWrite())
+        buffer.enqueue(line(2))
+        buffer.hold()
+
+        transport.emit("<Hold:0>\nok\n<Run>\n")
+        firstReply.await()
+        session.state.first { it.status?.executionState == "Run" }
+        yield()
+        assertTrue(transport.drainWrites().isEmpty())
+
         buffer.resume()
         assertEquals("G1 X2\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
@@ -70,158 +146,19 @@ class CommandBufferTest {
         buffer.awaitClosed()
     }
 
-    @Test fun holdStatusSuspendsDispatchUntilRunOrIdleStatus() = exercise { transport, session ->
-        var lineNumber = 1
-        for (resumeMode in listOf("Run", "Idle")) {
-            val firstLine = lineNumber++
-            val secondLine = lineNumber++
-            val firstReply = CompletableDeferred<Unit>()
-            val buffer = CommandBuffer(session, 1)
-            buffer.bindReport { command, outcome, _ ->
-                if (command.line == firstLine && outcome is CommandResult.Reply) firstReply.complete(Unit)
-            }
-            buffer.enqueue(line(firstLine))
-            buffer.start(this)
-            assertEquals("G1 X$firstLine\n", transport.nextNonStatusWrite())
-            buffer.enqueue(line(secondLine))
-
-            val previousSequence = session.state.value.reportSequence
-            transport.emit("<Hold:0>\n")
-            val hold = session.state.first {
-                it.reportSequence > previousSequence && it.status?.executionState == "Hold:0"
-            }
-            awaitSuspended(buffer)
-            transport.emit("ok\n")
-            firstReply.await()
-            assertTrue(transport.drainWrites().isEmpty())
-
-            transport.emit("<$resumeMode>\n")
-            session.state.first {
-                it.reportSequence > hold.reportSequence && it.status?.executionState == resumeMode
-            }
-            awaitOpen(buffer)
-            assertEquals("G1 X$secondLine\n", transport.nextNonStatusWrite())
-            transport.emit("ok\n")
-            buffer.finishProduction()
-            buffer.awaitClosed()
-        }
-    }
-
-    @Test fun blocksDispatchForControllerStatesOutsideRunAndIdle() = exercise { transport, session ->
-        val blockedStates = listOf("Hold:0", "Door:1", "Sleep", "Home", "Jog", "Check", "FutureState")
-        var lineNumber = 1
-
-        for (state in blockedStates) {
-            val firstLine = lineNumber++
-            val secondLine = lineNumber++
-            val firstReply = CompletableDeferred<Unit>()
-            val buffer = CommandBuffer(session, 1)
-            buffer.bindReport { command, result, _ ->
-                if (command.line == firstLine && result is CommandResult.Reply) firstReply.complete(Unit)
-            }
-            buffer.enqueue(line(firstLine))
-            buffer.start(this)
-            assertEquals("G1 X$firstLine\n", transport.nextNonStatusWrite())
-            buffer.enqueue(line(secondLine))
-
-            val previousSequence = session.state.value.reportSequence
-            transport.emit("<$state>\n")
-            val blocked = session.state.first {
-                it.reportSequence > previousSequence && it.status?.executionState == state
-            }
-            awaitSuspended(buffer)
-            assertTrue(buffer.suspended, "Expected $state to suspend dispatch")
-            if (state == "FutureState") {
-                assertEquals(ControllerStateType.UNKNOWN, blocked.status?.state?.type)
-            }
-
-            transport.emit("ok\n")
-            firstReply.await()
-            assertTrue(transport.drainWrites().isEmpty(), "$state must block the queued command")
-
-            transport.emit("<Run>\n")
-            session.state.first {
-                it.reportSequence > blocked.reportSequence && it.status?.executionState == "Run"
-            }
-            awaitOpen(buffer)
-            assertEquals("G1 X$secondLine\n", transport.nextNonStatusWrite())
-            transport.emit("ok\n")
-            buffer.finishProduction()
-            buffer.awaitClosed()
-        }
-    }
-
-    @Test fun initializesSuspendedForAlarmSnapshotWithoutStatus() = exercise { transport, session ->
-        transport.emit("ALARM:1\n")
-        session.state.first { it.status == null && it.alarmCode == 1 }
-
-        val buffer = CommandBuffer(session)
-        assertTrue(buffer.suspended)
-        buffer.close()
-        buffer.awaitClosed()
-    }
-
-    @Test fun initializesSuspendedForAlarmStatusWithoutCode() = exercise { transport, session ->
-        transport.emit("<Alarm>\n")
-        session.state.first { it.status?.isAlarm == true && it.alarmCode == null }
-
-        val buffer = CommandBuffer(session)
-        assertTrue(buffer.suspended)
-        buffer.close()
-        buffer.awaitClosed()
-    }
-
-    @Test fun initializesSuspendedWithoutControllerStatus() = runBlocking {
-        val session = GrblMachineSession(ConnectionTestTransport(), this)
-        try {
-            val buffer = CommandBuffer(session)
-            assertTrue(buffer.suspended)
-            buffer.close()
-            buffer.awaitClosed()
-        } finally {
-            session.close()
-            session.awaitClosed()
-        }
-    }
-
-    @Test fun machineResumeDoesNotReleaseManualSuspension() = exercise { transport, session ->
-        val buffer = CommandBuffer(session, 1)
-        buffer.bindReport { _, _, _ -> }
+    @Test fun epochInvalidationRetiresSuspendedBuffer() = exercise { transport, session ->
+        val buffer = CommandBuffer(session, capacity = 1)
+        buffer.hold()
         buffer.enqueue(line(1))
         buffer.start(this)
-        assertEquals("G1 X1\n", transport.nextNonStatusWrite())
-        buffer.enqueue(line(2))
+        buffer.enqueue(line(2)) // The worker is waiting at the gate with line 1.
 
-        val previousSequence = session.state.value.reportSequence
-        transport.emit("<Hold:0>\n")
-        val hold = session.state.first {
-            it.reportSequence > previousSequence && it.status?.executionState == "Hold:0"
-        }
-        awaitSuspended(buffer)
-        buffer.hold()
-        transport.emit("ok\n")
-        transport.emit("<Run>\n")
-        session.state.first { it.reportSequence > hold.reportSequence && it.status?.executionState == "Run" }
-        assertTrue(buffer.suspended)
+        transport.emit("ALARM:1\n")
+        buffer.awaitClosed()
+        buffer.resume()
+
         assertTrue(transport.drainWrites().isEmpty())
-
-        buffer.resume()
-        awaitOpen(buffer)
-        assertEquals("G1 X2\n", transport.nextNonStatusWrite())
-        buffer.close()
-        buffer.awaitClosed()
-    }
-
-    @Test fun holdAndResumeAreIdempotent() = exercise { _, session ->
-        val buffer = CommandBuffer(session)
-        buffer.hold()
-        buffer.hold()
-        assertTrue(buffer.suspended)
-        buffer.resume()
-        buffer.resume()
-        assertFalse(buffer.suspended)
-        buffer.close()
-        buffer.awaitClosed()
+        assertFails { buffer.enqueue(line(3)) }
     }
 
     @Test fun finishingProductionDrainsQueuedCommandsThenCloses() = exercise { transport, session ->
@@ -298,17 +235,29 @@ class CommandBufferTest {
         assertTrue(transport.drainWrites().isEmpty())
     }
 
-    @Test fun uncertainTransmissionRetainsSourceIdentity() = exercise { transport, session ->
-        transport.onWrite = { throw IOException("write outcome unknown") }
+    @Test fun uncertainTransmissionDuringHoldSettlesWithoutReplay() = exercise { transport, session ->
+        val releaseWrite = CompletableDeferred<Unit>()
+        transport.onWrite = {
+            releaseWrite.await()
+            throw IOException("write outcome unknown")
+        }
         val outcomes = mutableListOf<Pair<Command, CommandResult>>()
         val buffer = CommandBuffer(session)
         buffer.bindReport { command, outcome, _ -> outcomes += command to outcome }
-        buffer.enqueue(line(7))
         buffer.start(this)
+        val result = async { runCatching { buffer.execute(line(7)) } }
+        assertEquals("G1 X7\n", transport.nextNonStatusWrite())
+        buffer.enqueue(line(8))
+        buffer.hold()
+        releaseWrite.complete(Unit)
+
+        assertIs<CommandOutcomeUnknownException>(result.await().exceptionOrNull())
         buffer.awaitClosed()
+        buffer.resume()
         assertEquals(listOf(line(7), line(7)), outcomes.map { it.first })
         assertEquals(CommandResult.UncertainWrite, outcomes.first().second)
         assertIs<CommandResult.Interrupted>(outcomes.last().second)
+        assertTrue(transport.drainWrites().isEmpty())
     }
 
     @Test fun closeDuringEnteredWriteAwaitsUncertaintyAndCleanup() = exercise { transport, session ->
@@ -373,7 +322,6 @@ class CommandBufferTest {
         buffer.resume()
         buffer.hold() // Revoke permission before the worker can claim on this dispatcher.
         yield()
-        assertTrue(buffer.suspended)
         assertTrue(transport.drainWrites().isEmpty())
         buffer.close()
         buffer.awaitClosed()
@@ -394,12 +342,4 @@ class CommandBufferTest {
     }
 
     private fun line(n: Int) = Command(CommandSource.MDI, n, "G1 X$n")
-
-    private suspend fun awaitSuspended(buffer: CommandBuffer) = withTimeout(BUFFER_STATE_TIMEOUT) {
-        while (!buffer.suspended) yield()
-    }
-
-    private suspend fun awaitOpen(buffer: CommandBuffer) = withTimeout(BUFFER_STATE_TIMEOUT) {
-        while (buffer.suspended) yield()
-    }
 }

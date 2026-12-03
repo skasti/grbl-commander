@@ -88,7 +88,7 @@ class CommunicationEventsTest {
                 session.state.first { it.lastMessage == "ALARM:11" }
                 session.sendRealtime(RealtimeCommand.FEED_HOLD)
                 session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL)
-                session.reset()
+                assertIs<RealtimeOutcome.Success>(session.reset())
                 session.queryStatus()
                 val events = session.recentCommunication
                 assertTrue(events.zipWithNext().all { (a, b) -> a.sequence < b.sequence })

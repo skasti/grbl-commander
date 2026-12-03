@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -93,7 +94,7 @@ class GrblAlarmProtocolTest {
                     assertFalse(session.state.value.normalCommandsSynchronized)
                     session.sendRealtime(RealtimeCommand.FEED_HOLD)
                     assertEquals("!", transport.writes.receive())
-                    session.reset()
+                    assertIs<RealtimeOutcome.Success>(session.reset())
                     assertEquals(Connection.CONNECTED, session.state.value.connection)
                     assertTrue(session.state.value.normalCommandsSynchronized)
                     assertEquals(1, transport.connectCount)
@@ -213,7 +214,7 @@ class GrblAlarmProtocolTest {
                     session.state.first { it.lastMessage?.startsWith("GrblHAL") == true }
                     assertFalse(reset.isCompleted)
                     transport.emit("ok\n<Alarm:1|MPos:1,2,3>\n") // old critical code can persist after reset
-                    reset.await()
+                    assertIs<RealtimeOutcome.Success>(reset.await())
                     assertEquals(Connection.CONNECTED, session.state.value.connection)
                     assertEquals(1, session.state.value.alarmCode)
                     assertTrue(session.state.value.alarm!!.isCritical!!)
@@ -246,7 +247,7 @@ class GrblAlarmProtocolTest {
                 assertEquals("\u0018", transport.writes.receive())
                 transport.autoStatus = false
                 transport.emit("GrblHAL 1.1f ['$' for help]\nALARM:2\n<Alarm:2|FW:grblHAL|\$C:1>\n")
-                reset.await()
+                assertIs<RealtimeOutcome.Success>(reset.await())
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertEquals(2, session.state.value.alarmCode)
                 assertTrue(session.state.value.resetRequired)
@@ -264,7 +265,7 @@ class GrblAlarmProtocolTest {
                     transport.emit("ALARM:1\n")
                     session.state.first { it.resetRequired }
                     transport.statusReport = "<Alarm|MPos:0,0,0>"
-                    session.reset()
+                    assertIs<RealtimeOutcome.Success>(session.reset())
                     while (transport.writes.tryReceive().isSuccess) { /* consume reset/status writes */ }
                     val unlock = async { session.executeLine("\$X") }
                     assertEquals("\$X\n", transport.writes.receive())
@@ -293,7 +294,7 @@ class GrblAlarmProtocolTest {
         transport.emit("ALARM:1\n")
         session.state.first { it.resetRequired }
         transport.statusReport = report
-        session.reset()
+        assertIs<RealtimeOutcome.Success>(session.reset())
         assertFalse(session.state.value.resetRequired)
         assertTrue(session.state.value.normalCommandsSynchronized)
         while (transport.writes.tryReceive().isSuccess) { /* consume reset/status writes */ }
@@ -424,7 +425,7 @@ class GrblAlarmProtocolTest {
                 val session = connected(this, transport)
                 try {
                     transport.statusReport = "<Alarm:$code|FW:grblHAL>"
-                    session.reset() // pre-reset state was Idle, so there is no known retained code
+                    assertIs<RealtimeOutcome.Success>(session.reset()) // pre-reset state was Idle, so there is no known retained code
                     assertEquals(code, session.state.value.alarmCode)
                     assertEquals(code != 11, session.state.value.resetRequired)
                     assertEquals(code == 11, session.state.value.normalCommandsSynchronized)
@@ -439,7 +440,7 @@ class GrblAlarmProtocolTest {
             val session = GrblMachineSession(transport, this, handshakeTimeout = 100.milliseconds)
             session.connect()
             try {
-                assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { session.reset() }
+                assertIs<RealtimeOutcome.Unconfirmed>(session.reset())
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertTrue(session.state.value.resetRequired)
                 assertFalse(session.state.value.resetInProgress)
@@ -447,7 +448,9 @@ class GrblAlarmProtocolTest {
                 assertEquals("Idle", session.queryStatus().executionState)
                 assertTrue(session.state.value.resetRequired)
                 transport.autoReset = true
-                session.reset()
+                val confirmed = assertIs<RealtimeOutcome.Success>(session.reset())
+                val observed = session.state.value
+                assertEquals(RealtimeOutcome.Success(observed.status, observed.reportSequence, observed.commandEpoch), confirmed)
                 assertFalse(session.state.value.resetRequired)
                 assertEquals(1, transport.connectCount)
                 val sent = mutableListOf<String>()
@@ -462,7 +465,7 @@ class GrblAlarmProtocolTest {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             transport.writeFailure = true
-            assertFailsWith<IOException> { session.reset() }
+            assertIs<RealtimeOutcome.Unconfirmed>(session.reset())
             session.awaitClosed()
             assertEquals(Connection.FAILED, session.state.value.connection)
             assertFalse(transport.isConnected)
