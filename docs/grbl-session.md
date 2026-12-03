@@ -134,7 +134,8 @@ A regular `error:n` rejects only its own line.
 on the existing transport. The session closes normal admission, invalidates
 the old epoch and settles its outstanding acknowledgment wait before queuing
 the reset byte at the shared writer. It then waits under a bounded deadline
-for the initialization banner and a subsequent status report.
+for the initialization banner and a subsequent status report. A successful
+result includes the command epoch established at that boundary.
 Pre-banner statuses and acknowledgments cannot restore synchronization. The
 banner is the core's parser/input-buffer reset boundary. It discards old response
 expectations without replay. The session never opens another transport, retries
@@ -195,8 +196,17 @@ The session serializes each realtime byte and checks the connection at its
 writer. For `cycleStart(requireHold)`, it also checks the latest status and
 command synchronization. The report must be no more than three seconds old,
 with completed Hold:0 or, when allowed by the request, Idle. An alarm or
-unresolved Stop or Reset blocks Cycle Start. The result is the report
-sequence observed after a successful write.
+unresolved Stop or Reset blocks Cycle Start.
+
+`feedHold()`, `cycleStart(requireHold)`, `reset()` and `stop()` return
+`RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
+session observation at the command's completion point. Feed Hold and Cycle
+Start complete after the transport write. Reset and Stop complete at their
+respective firmware boundaries. The status can be absent, such as when Stop
+is confirmed without a subsequent report. For Feed Hold and Cycle Start, the
+status can predate the write. `Unavailable` means the command is known to
+be unsent. `Unconfirmed` means the write outcome or expected firmware
+response could not be established. Caller cancellation propagates.
 
 The controller determines which controls it processes in each state. Critical
 loops continue status/reset handling but must not be assumed to execute Feed

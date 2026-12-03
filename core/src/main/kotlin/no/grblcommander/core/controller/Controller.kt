@@ -235,7 +235,8 @@ class Controller(
                 if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
             }
         }
-        current.sendRealtime(command)
+        if (command == RealtimeCommand.FEED_HOLD) current.feedHold().getOrThrow()
+        else current.sendRealtime(command)
     }
 
     suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
@@ -247,8 +248,8 @@ class Controller(
             val session = readyConnection().session
             session to active.value?.prepareCycleStart(session.state.value)
         }
-        val sequence = current.cycleStart(requireHold)
-        onWritten?.invoke(sequence)
+        val outcome = current.cycleStart(requireHold).getOrThrow()
+        onWritten?.invoke(outcome.reportSequence)
     }
 
     private fun readyConnection(): Connection {
@@ -260,10 +261,12 @@ class Controller(
         return entry
     }
 
-    suspend fun reset() = synchronized(gate) { readyConnection().session }.reset()
+    suspend fun reset() {
+        synchronized(gate) { readyConnection().session }.reset().getOrThrow()
+    }
 
     /** Issue a coordinated firmware Stop for the exact active reservation. */
-    suspend fun stop(operation: Operation): StopOutcome {
+    suspend fun stop(operation: Operation): RealtimeOutcome {
         val selected = synchronized(gate) {
             check(active.value === operation) { "The operation is no longer active" }
             readyConnection()

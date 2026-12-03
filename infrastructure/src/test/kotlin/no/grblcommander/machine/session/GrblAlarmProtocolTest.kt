@@ -439,7 +439,7 @@ class GrblAlarmProtocolTest {
             val session = GrblMachineSession(transport, this, handshakeTimeout = 100.milliseconds)
             session.connect()
             try {
-                assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { session.reset() }
+                assertIs<RealtimeOutcome.Unconfirmed>(session.reset())
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertTrue(session.state.value.resetRequired)
                 assertFalse(session.state.value.resetInProgress)
@@ -447,7 +447,9 @@ class GrblAlarmProtocolTest {
                 assertEquals("Idle", session.queryStatus().executionState)
                 assertTrue(session.state.value.resetRequired)
                 transport.autoReset = true
-                session.reset()
+                val confirmed = assertIs<RealtimeOutcome.Success>(session.reset())
+                val observed = session.state.value
+                assertEquals(RealtimeOutcome.Success(observed.status, observed.reportSequence, observed.commandEpoch), confirmed)
                 assertFalse(session.state.value.resetRequired)
                 assertEquals(1, transport.connectCount)
                 val sent = mutableListOf<String>()
@@ -462,7 +464,7 @@ class GrblAlarmProtocolTest {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             transport.writeFailure = true
-            assertFailsWith<IOException> { session.reset() }
+            assertIs<RealtimeOutcome.Unconfirmed>(session.reset())
             session.awaitClosed()
             assertEquals(Connection.FAILED, session.state.value.connection)
             assertFalse(transport.isConnected)

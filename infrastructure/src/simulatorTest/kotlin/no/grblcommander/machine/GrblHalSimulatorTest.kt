@@ -18,7 +18,7 @@ import kotlinx.coroutines.withTimeout
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.session.StopOutcome
+import no.grblcommander.machine.session.RealtimeOutcome
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.tcp.TcpTransport
@@ -202,7 +202,7 @@ class GrblHalSimulatorTest {
                         }
                         session.queryStatus()
                         assertFalse(dwell.isCompleted)
-                        val stopped = assertIs<StopOutcome.FirmwareReported>(session.stop())
+                        val stopped = assertIs<RealtimeOutcome.Success>(session.stop())
                         assertEquals("Idle", stopped.status?.executionState)
                         assertFailsWith<CommandCorrelationException> { dwell.await() }
                         assertTrue(session.state.value.normalCommandsSynchronized)

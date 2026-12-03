@@ -10,7 +10,7 @@ import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.session.GrblMachineSession
-import no.grblcommander.machine.session.StopOutcome
+import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -51,13 +51,15 @@ class StopTest {
         controller.state.first { it.lastMessage == "[MSG:Stop]" }
         assertFalse(stop.isCompleted)
         transport.emit("<Door:0|FW:grblHAL>\n")
-        val outcome = assertIs<StopOutcome.FirmwareReported>(stop.await())
+        val outcome = assertIs<RealtimeOutcome.Success>(stop.await())
         assertEquals("Door:0", outcome.status?.executionState)
+        val observed = controller.state.first { it.normalCommandsSynchronized && it.status == outcome.status }
+        assertEquals(observed.reportSequence, outcome.reportSequence)
+        assertEquals(observed.commandEpoch, outcome.epoch)
         operation.awaitFinished()
         assertNull(controller.activeOperation.value)
         assertEquals(GCodeOperation.Phase.INTERRUPTED, operation.progress.value.phase)
         assertTrue(transport.drainWrites().all { it == "?" })
-        controller.state.first { it.normalCommandsSynchronized }
         val next = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         assertFailsWith<IllegalStateException> { controller.run(next) }
 
@@ -85,12 +87,15 @@ class StopTest {
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         transport.autoStatus = false
+        val epochBeforeStop = controller.state.value.commandEpoch
         transport.onWrite = { if (it == "\u0019") transport.emit("[MSG:Stop]\n") }
-        val outcome = assertIs<StopOutcome.FirmwareReported>(controller.stop(operation))
+        val outcome = assertIs<RealtimeOutcome.Success>(controller.stop(operation))
         assertNull(outcome.status)
+        assertTrue(outcome.epoch > epochBeforeStop)
         assertEquals("\u0019", transport.nextNonStatusWrite())
         operation.awaitFinished()
-        controller.state.first { it.status == null && it.normalCommandsSynchronized }
+        val observed = controller.state.first { it.status == null && it.normalCommandsSynchronized }
+        assertEquals(observed.reportSequence, outcome.reportSequence)
         val next = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         assertFailsWith<IllegalStateException> { controller.run(next) }
         transport.emit("<Idle|FW:grblHAL>\n")
@@ -103,7 +108,7 @@ class StopTest {
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
-        assertIs<StopOutcome.Unconfirmed>(controller.stop(operation))
+        assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
     }
@@ -112,7 +117,7 @@ class StopTest {
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
-        assertIs<StopOutcome.Unconfirmed>(controller.stop(operation))
+        assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
         controller.state.first { it.resetRequired }
 
@@ -126,7 +131,7 @@ class StopTest {
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
-        assertIs<StopOutcome.Unavailable>(controller.stop(operation))
+        assertIs<RealtimeOutcome.Unavailable>(controller.stop(operation))
         assertTrue(transport.drainWrites().all { it == "?" })
         assertSame(operation, controller.activeOperation.value)
         assertFalse(controller.state.value.resetRequired)
@@ -139,7 +144,7 @@ class StopTest {
         transport.autoStatus = false
         transport.emit("<Home|FW:grblHAL>\n")
         controller.state.first { it.status?.executionState == "Home" }
-        assertIs<StopOutcome.Unavailable>(controller.stop(operation))
+        assertIs<RealtimeOutcome.Unavailable>(controller.stop(operation))
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 
@@ -148,7 +153,7 @@ class StopTest {
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         transport.onWrite = { if (it == "\u0019") throw IOException("transport write outcome unknown") }
-        assertIs<StopOutcome.Unconfirmed>(controller.stop(operation))
+        assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
         assertTrue(transport.drainWrites().all { it == "?" })
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
@@ -159,7 +164,7 @@ class StopTest {
         controller.run(operation)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         transport.onWrite = { if (it == "\u0019") transport.disconnect() }
-        assertIs<StopOutcome.Unconfirmed>(controller.stop(operation))
+        assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
     }

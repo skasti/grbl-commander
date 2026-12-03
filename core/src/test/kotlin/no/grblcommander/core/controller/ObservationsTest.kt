@@ -20,6 +20,7 @@ import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -180,13 +181,15 @@ class ObservationsTest {
             onPoll()
         }
 
-        override suspend fun reset() {
+        override suspend fun reset(): RealtimeOutcome {
             state.value = state.value.copy(resetInProgress = true)
             try {
                 onReset()
             } finally {
                 state.value = state.value.copy(resetInProgress = false)
             }
+            val snapshot = state.value
+            return RealtimeOutcome.Success(snapshot.status, snapshot.reportSequence, snapshot.commandEpoch)
         }
 
         override fun close() {

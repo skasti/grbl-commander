@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -198,11 +199,13 @@ class GrblMachineSession(
     }
 
     override suspend fun sendRealtime(command: RealtimeCommand) {
-        if (command == RealtimeCommand.SOFT_RESET) return reset()
-        writeRealtime(command)
+        val outcome = if (command == RealtimeCommand.SOFT_RESET) reset() else writeRealtime(command)
+        outcome.getOrThrow()
     }
 
-    override suspend fun cycleStart(requireHold: Boolean): Long =
+    override suspend fun feedHold(): RealtimeOutcome = writeRealtime(RealtimeCommand.FEED_HOLD)
+
+    override suspend fun cycleStart(requireHold: Boolean): RealtimeOutcome =
         writeRealtime(RealtimeCommand.CYCLE_START) { snapshot ->
             val controllerState = snapshot.status?.state
             val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
@@ -218,7 +221,7 @@ class GrblMachineSession(
     private suspend fun writeRealtime(
         command: RealtimeCommand,
         checkProtocol: (MachineSnapshot) -> Unit = {},
-    ): Long {
+    ): RealtimeOutcome {
         var attempted = false
         try {
             return writes.withLock {
@@ -233,34 +236,43 @@ class GrblMachineSession(
                 synchronized(gate) {
                     val snapshot = state.value
                     mutableState.value = snapshot.copy(lastRealtimeFailure = null)
-                    snapshot.reportSequence
+                    snapshot.realtimeSuccess()
                 }
             }
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (attempted) {
                 if (!transport.isConnected) terminate(error)
                 else recordRealtimeFailure("$command", error)
             }
-            throw error
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException) throw error
+            return error.realtimeFailure(attempted && error !is IllegalArgumentException)
         }
     }
 
-    override suspend fun reset() {
-        resetAndGetEpoch()
+    private fun MachineSnapshot.realtimeSuccess() =
+        RealtimeOutcome.Success(status, reportSequence, commandEpoch)
+
+    private fun Exception.realtimeFailure(mayHaveBeenSent: Boolean): RealtimeOutcome {
+        val reason = message ?: javaClass.simpleName
+        return if (mayHaveBeenSent) RealtimeOutcome.Unconfirmed(reason, this)
+        else RealtimeOutcome.Unavailable(reason, this)
     }
 
-    override suspend fun resetAndGetEpoch(): Long {
+    override suspend fun reset(): RealtimeOutcome {
         currentCoroutineContext().ensureActive()
         val (attempt, previous) = synchronized(gate) {
-            checkUsable()
-            if (stopAttempt != null) throw IOException("Stop is in progress")
-            if (resetAttempt?.abandoned == false) throw IOException("Reset already in progress")
+            val connection = state.value.connection
+            if (connection != Connection.CONNECTED) return RealtimeOutcome.Unavailable("Session is $connection")
+            if (stopAttempt != null) return RealtimeOutcome.Unavailable("Stop is in progress")
+            if (resetAttempt?.abandoned == false) return RealtimeOutcome.Unavailable("Reset already in progress")
             val previous = resetAttempt
             val accepted = ResetAttempt(state.value.alarmCode)
             resetAttempt = accepted
             invalidateForReset(accepted)
             accepted to previous
         }
+        var writeCompleted = false
         try {
             return withTimeout(handshakeTimeout) {
                 writes.withLock {
@@ -270,9 +282,10 @@ class GrblMachineSession(
                         attempt.writeStarted = true
                     }
                     writeObserved(byteArrayOf(RealtimeCommand.SOFT_RESET.byte), CommunicationEvent.Category.REALTIME)
+                    writeCompleted = true
                 }
-                var readyEpoch: Long? = null
-                while (readyEpoch == null) {
+                var result: RealtimeOutcome.Success? = null
+                while (result == null) {
                     sendRealtime(RealtimeCommand.STATUS_QUERY)
                     withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                         state.first { snapshot ->
@@ -280,38 +293,44 @@ class GrblMachineSession(
                         }
                     }
                     currentCoroutineContext().ensureActive()
-                    readyEpoch = synchronized(gate) {
+                    result = synchronized(gate) {
                         checkUsable()
                         if (resetReady(attempt)) {
                             resetAttempt = null
                             stopRecoveryRequired = false
                             refreshSynchronization()
-                            commandEpoch
+                            state.value.realtimeSuccess()
                         } else null
                     }
                 }
-                readyEpoch
+                result
             }
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
+            val mayHaveBeenSent = attempt.writeStarted && (writeCompleted || error !is IllegalArgumentException)
             if (!transport.isConnected) terminate(error)
             else synchronized(gate) {
                 if (resetAttempt === attempt) {
-                    if (!attempt.writeStarted || error is IllegalArgumentException) resetAttempt = previous
+                    if (!mayHaveBeenSent) resetAttempt = previous
                     else attempt.abandoned = true
                     refreshSynchronization()
                 }
             }
             if (attempt.writeStarted) recordRealtimeFailure("SOFT_RESET", error)
-            throw error
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+            return error.realtimeFailure(mayHaveBeenSent)
         }
     }
 
-    override suspend fun stop(reserve: (() -> Unit) -> Unit): StopOutcome {
+    override suspend fun stop(reserve: (() -> Unit) -> Unit): RealtimeOutcome {
         currentCoroutineContext().ensureActive()
         val attempt = synchronized(gate) {
-            checkUsable()
-            check(stopAttempt == null && resetAttempt?.abandoned != false) { "Controller is already recovering" }
-            stopUnavailable()?.let { return StopOutcome.Unavailable(it) }
+            val connection = state.value.connection
+            if (connection != Connection.CONNECTED) return RealtimeOutcome.Unavailable("Session is $connection")
+            if (stopAttempt != null || resetAttempt?.abandoned == false) {
+                return RealtimeOutcome.Unavailable("Controller is already recovering")
+            }
+            stopUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
             StopAttempt(stopRecoveryRequired).also { accepted ->
                 reserve {
                     stopAttempt = accepted
@@ -323,27 +342,23 @@ class GrblMachineSession(
         try {
             return withTimeoutOrNull(handshakeTimeout) { stopAndObserve(attempt) } ?: synchronized(gate) {
                 when {
-                    attempt.confirmed && !terminal() -> StopOutcome.FirmwareReported(null)
-                    attempt.writeStarted -> StopOutcome.Unconfirmed("Timed out waiting for Stop confirmation")
-                    else -> StopOutcome.Unavailable("Timed out waiting for the Stop writer")
+                    attempt.confirmed && !terminal() -> stopSuccess(attempt)
+                    attempt.writeStarted -> RealtimeOutcome.Unconfirmed("Timed out waiting for Stop confirmation")
+                    else -> RealtimeOutcome.Unavailable("Timed out waiting for the Stop writer")
                 }
             }
         } catch (failure: Exception) {
             if (!transport.isConnected) terminate(failure)
             else if (attempt.writeStarted) recordRealtimeFailure("STOP", failure)
             currentCoroutineContext().ensureActive()
-            val reason = failure.message ?: "Stop outcome unavailable"
+            if (failure is CancellationException) throw failure
             if (failure is IllegalArgumentException && !attempt.writeCompleted) {
                 synchronized(gate) { stopRecoveryRequired = attempt.previouslyUncertain }
-                return StopOutcome.Unavailable(reason)
+                return failure.realtimeFailure(mayHaveBeenSent = false)
             }
             return synchronized(gate) {
-                when {
-                    attempt.confirmed && !terminal() ->
-                        StopOutcome.FirmwareReported(state.value.takeIf { it.follows(attempt) }?.status)
-                    attempt.writeStarted -> StopOutcome.Unconfirmed(reason)
-                    else -> StopOutcome.Unavailable(reason)
-                }
+                if (attempt.confirmed && !terminal()) stopSuccess(attempt)
+                else failure.realtimeFailure(attempt.writeStarted)
             }
         } finally {
             synchronized(gate) {
@@ -361,14 +376,14 @@ class GrblMachineSession(
         }
     }
 
-    private suspend fun stopAndObserve(attempt: StopAttempt): StopOutcome {
+    private suspend fun stopAndObserve(attempt: StopAttempt): RealtimeOutcome {
         writes.withLock {
             currentCoroutineContext().ensureActive()
             synchronized(gate) {
                 checkUsable()
-                if (attempt.interrupted) return StopOutcome.Unconfirmed("Session reset before Stop could be sent")
+                if (attempt.interrupted) return RealtimeOutcome.Unavailable("Session reset before Stop could be sent")
                 val reason = stopUnavailable()
-                if (reason != null) return StopOutcome.Unavailable(reason)
+                if (reason != null) return RealtimeOutcome.Unavailable(reason)
                 attempt.writeStarted = true
                 stopRecoveryRequired = true
             }
@@ -377,7 +392,7 @@ class GrblMachineSession(
         }
         while (true) {
             sendRealtime(RealtimeCommand.STATUS_QUERY)
-            val status = withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
+            withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                 state.first { snapshot ->
                     synchronized(gate) {
                         attempt.interrupted || isTerminal(snapshot.connection) || snapshot.follows(attempt)
@@ -386,11 +401,17 @@ class GrblMachineSession(
             } ?: continue
             return synchronized(gate) {
                 if (attempt.interrupted || isTerminal(state.value.connection)) {
-                    return@synchronized StopOutcome.Unconfirmed("Session changed before Stop was observed")
+                    return@synchronized RealtimeOutcome.Unconfirmed("Session changed before Stop was observed")
                 }
-                StopOutcome.FirmwareReported(status.status)
+                stopSuccess(attempt)
             }
         }
+    }
+
+    private fun stopSuccess(attempt: StopAttempt): RealtimeOutcome.Success {
+        val snapshot = state.value
+        return if (snapshot.follows(attempt)) snapshot.realtimeSuccess()
+        else RealtimeOutcome.Success(null, snapshot.reportSequence, snapshot.commandEpoch)
     }
 
     private fun MachineSnapshot.follows(attempt: StopAttempt) =

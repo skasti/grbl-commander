@@ -236,7 +236,7 @@ class ControllerConnection(
                     result("Controller reset skipped: startup has no operator consent.")
                 } else if (actions.resetController) {
                     try {
-                        entry.session.reset()
+                        entry.session.reset().getOrThrow()
                         result("Controller reset synchronized.")
                     } catch (error: Exception) {
                         currentCoroutineContext().ensureActive()
@@ -490,7 +490,7 @@ class ControllerConnection(
         }
         try {
             selected.commands.cancelBatch()
-            selected.session.reset()
+            selected.session.reset().getOrThrow()
         } finally {
             synchronized(gate) {
                 if (active === selected) mutableState.value = state.value.copy(

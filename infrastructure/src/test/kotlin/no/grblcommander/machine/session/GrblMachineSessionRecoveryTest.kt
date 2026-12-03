@@ -46,8 +46,11 @@ class GrblMachineSessionRecoveryTest {
                 transport.statusReport = "<Alarm|MPos:0,0,0>"
                 assertEquals("Alarm", session.queryStatus().executionState)
                 assertEquals("?", transport.writes.receive())
-                session.sendRealtime(RealtimeCommand.FEED_HOLD)
+                val outcome = assertIs<RealtimeOutcome.Success>(session.feedHold())
                 assertEquals("!", transport.writes.receive())
+                assertEquals(session.state.value.status, outcome.status)
+                assertEquals(session.state.value.reportSequence, outcome.reportSequence)
+                assertEquals(session.normalCommandEpoch, outcome.epoch)
                 val unlock = async { session.executeLine("\$X") }
                 assertEquals("\$X\n", transport.writes.receive())
                 transport.emit("ok\n")
@@ -138,17 +141,21 @@ class GrblMachineSessionRecoveryTest {
                 assertEquals("!", transport.writes.receive())
                 transport.emit("<Hold:0>\n")
                 session.state.first { it.status?.executionState == "Hold:0" }
-                val start = async(start = CoroutineStart.UNDISPATCHED) {
-                    runCatching { session.cycleStart(requireHold = true) }
-                }
+                val start = async(start = CoroutineStart.UNDISPATCHED) { session.cycleStart(requireHold = true) }
                 transport.emit("<Hold:1>\n")
                 session.state.first { it.status?.executionState == "Hold:1" }
                 releaseWriter.complete(Unit)
                 hold.join()
 
-                assertIs<IllegalStateException>(start.await().exceptionOrNull())
+                assertIs<RealtimeOutcome.Unavailable>(start.await())
                 assertTrue(transport.writes.tryReceive().isFailure)
                 assertNull(session.state.value.lastRealtimeFailure)
+
+                transport.emit("<Hold:0>\n")
+                val ready = session.state.first { it.status?.executionState == "Hold:0" }
+                val written = assertIs<RealtimeOutcome.Success>(session.cycleStart(requireHold = true))
+                assertEquals("~", transport.writes.receive())
+                assertEquals(RealtimeOutcome.Success(ready.status, ready.reportSequence, ready.commandEpoch), written)
             } finally {
                 releaseWriter.complete(Unit)
                 session.close()
@@ -231,7 +238,7 @@ class GrblMachineSessionRecoveryTest {
                 session.state.first { it.connection == Connection.FAILED }
                 releaseWriter.complete(Unit)
                 hold.join()
-                assertIs<StopOutcome.Unavailable>(stop.await())
+                assertIs<RealtimeOutcome.Unavailable>(stop.await())
                 assertEquals(Connection.FAILED, session.state.value.connection)
                 assertFalse(session.state.value.normalCommandsSynchronized)
                 assertTrue(transport.writes.tryReceive().isFailure)
@@ -253,7 +260,7 @@ class GrblMachineSessionRecoveryTest {
                     val line = async { session.executeLine("\$I") }
                     assertEquals("\$I\n", transport.writes.receive())
                     transport.localWriteFailure = IllegalArgumentException("reset locally rejected")
-                    assertFailsWith<IllegalArgumentException> { session.reset() }
+                    assertIs<RealtimeOutcome.Unavailable>(session.reset())
                     assertFailsWith<CommandCorrelationException> { line.await() }
                     assertTrue(session.normalCommandEpoch > epoch)
                     assertFalse(session.state.value.resetRequired)
@@ -361,7 +368,7 @@ class GrblMachineSessionRecoveryTest {
                 val line = async { session.executeLine("\$I") }
                 assertEquals("\$I\n", transport.writes.receive())
                 transport.writeFailure = true
-                assertFailsWith<IOException> { session.sendRealtime(RealtimeCommand.FEED_HOLD) }
+                assertIs<RealtimeOutcome.Unconfirmed>(session.feedHold())
                 assertFailsWith<IOException> { line.await() }
                 session.awaitClosed()
                 assertEquals(Connection.FAILED, session.state.value.connection)

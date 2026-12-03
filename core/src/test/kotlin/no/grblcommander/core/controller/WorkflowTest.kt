@@ -18,6 +18,7 @@ import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -164,11 +165,11 @@ class WorkflowTest {
         val transport = ConnectionTestTransport()
         val real = GrblMachineSession(transport, this)
         val session = object : MachineSession by real {
-            override suspend fun resetAndGetEpoch(): Long {
-                val synchronizedEpoch = real.resetAndGetEpoch()
+            override suspend fun reset(): RealtimeOutcome {
+                val outcome = real.reset()
                 transport.emit("ALARM:11\n")
                 real.state.first { it.alarmCode == 11 }
-                return synchronizedEpoch
+                return outcome
             }
         }
         controller.connect(session, PostConnectActions(resetController = true), resetConfirmed = true)

@@ -20,7 +20,7 @@ internal fun postConnectOperation(
     if (startupResetSuppressed) record("Controller reset skipped: startup has no operator consent.")
     val queryEpoch = if (reset) {
         try {
-            session.resetAndGetEpoch().also { record("Controller reset synchronized.") }
+            session.reset().getOrThrow().epoch.also { record("Controller reset synchronized.") }
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
             record("Controller reset failed: ${failure.message}. Queries skipped.")

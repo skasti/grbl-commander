@@ -49,9 +49,9 @@ startup attempt.
 `sendRealtime(STATUS_QUERY)` requests a report and `queryStatus()` awaits a
 subsequent one. For Feed Hold and Cycle Start, the Controller selects the
 current session and applies the active operation's policy before delegation.
-Feed Hold suspends dispatch for that operation. Cycle Start returns the
-session's report sequence after a successful write to the operation that
-approved it. A change of active operation during the writer wait leaves those
+Feed Hold suspends dispatch for that operation. Cycle Start passes the report
+sequence from the session's successful outcome to the operation that approved
+it. A change of active operation during the writer wait leaves those
 operation decisions attached to the original request. The [session
 writer](grbl-session.md#realtime-control-and-connection-loss) checks Cycle Start
 against fresh synchronized Idle or Hold:0. `resumeFeedHold()` requires Hold:0.
