@@ -29,12 +29,10 @@ class ControllerSettingsTest {
         assertEquals(legacy, settings.configuration.value)
         settings.save(draft)
         assertEquals(draft.endpoint(), settings.configuration.value)
-        val restarted = ControllerSettings(ControllerEndpointPreferences(
-                Preferences.userRoot().node(node.absolutePath()),
-            ))
-            assertNull(restarted.configuration.value)
-            assertEquals(draft, restarted.load())
-            assertEquals(draft.endpoint(), restarted.configuration.value)
+        val restarted = ControllerSettings(ControllerEndpointPreferences(Preferences.userRoot().node(node.absolutePath())))
+        assertNull(restarted.configuration.value)
+        assertEquals(draft, restarted.load())
+        assertEquals(draft.endpoint(), restarted.configuration.value)
     }
 
     @Test fun `invalid loaded data clears configured endpoint and invalid edits leave saved configuration intact`() = fixture {

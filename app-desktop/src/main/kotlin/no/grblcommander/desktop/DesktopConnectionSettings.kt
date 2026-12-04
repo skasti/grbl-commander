@@ -1,6 +1,7 @@
 package no.grblcommander.desktop
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.core.connection.ControllerSettings
@@ -14,6 +15,7 @@ class DesktopConnectionSettings(
 ) {
     val savedDraft get() = settings.savedDraft
     internal val startupError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val startupAllowed = AtomicBoolean(true)
     private val startup = scope.launch(start = CoroutineStart.LAZY) {
         try {
             settings.load()
@@ -24,6 +26,7 @@ class DesktopConnectionSettings(
             return@launch
         }
         val endpoint = settings.configuration.value ?: return@launch
+        if (!startupAllowed.compareAndSet(true, false)) return@launch
         try { connection.connect(endpoint, Controller.ConnectionIntent.STARTUP) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* Controller publishes connection failures. */ }
@@ -35,7 +38,8 @@ class DesktopConnectionSettings(
     suspend fun discoverSerialPorts() = settings.discoverSerialPorts()
     suspend fun save(draft: ControllerEndpointDraft) {
         draft.endpoint()
-        stopStartup()
+        // Save supersedes delayed startup without closing an already admitted handshake.
+        startupAllowed.set(false)
         settings.save(draft)
     }
 

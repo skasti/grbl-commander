@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerSettings
@@ -26,6 +26,53 @@ import no.grblcommander.configuration.ControllerEndpointPreferences
 
 @OptIn(ExperimentalTestApi::class)
 class CommanderAppConnectionTest {
+    @Test fun `Save supersedes delayed startup without interrupting an admitted handshake`() = runBlocking {
+        ConnectionSettingsFixture().use { fixture ->
+            val saved = fixture.draft.copy(tcpPort = "1234")
+            fixture.settings.save(saved)
+            fixture.settings.presentationReady()
+            fixture.settings.stopStartup()
+            assertTrue(fixture.transports.isEmpty())
+            assertEquals(saved, fixture.settings.load())
+
+            fixture.autoStatus = false
+            val settings = DesktopConnectionSettings(fixture.owner,
+                ControllerSettings(ControllerEndpointPreferences(fixture.preferences)), fixture.scope)
+            settings.presentationReady()
+            kotlinx.coroutines.withTimeout(5_000) {
+                fixture.owner.state.first { it.connection == no.grblcommander.machine.session.MachineSnapshot.Connection.CONNECTING }
+            }
+            settings.save(fixture.draft)
+            assertEquals(saved.endpoint(), fixture.owner.selectedEndpoint.value)
+            assertEquals(1, fixture.transports.size)
+            assertTrue(!fixture.transports.single().closed)
+            settings.stopStartup()
+            assertTrue(fixture.transports.single().closed)
+        }
+    }
+
+    @Test fun `startup storage failure stays in settings and leaves machine disconnected`() = runComposeUiTest {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val node = Preferences.userRoot().node("no/grblcommander/tests/${UUID.randomUUID()}")
+        node.removeNode()
+        val owner = Controller(scope, { _, _ -> error("A storage failure must not open a session") })
+        val settings = DesktopConnectionSettings(owner, ControllerSettings(ControllerEndpointPreferences(node)), scope)
+        try {
+            setContent { CommanderApp(owner, settings) }
+            waitUntil(timeoutMillis = 5_000) { settings.startupError.value != null }
+            onNodeWithText("DISCONNECTED").assertExists()
+            val detail = checkNotNull(settings.startupError.value)
+            onNodeWithText(detail).assertDoesNotExist()
+            onNodeWithContentDescription("Util").performClick()
+            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithText(detail).performScrollTo().assertIsDisplayed()
+            assertNull(owner.sessionIdentity.value)
+        } finally {
+            runBlocking { settings.stopStartup(); owner.close() }
+            scope.cancel()
+        }
+    }
+
     @Test fun `automatic failure changes header only and details remain available in settings`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val node = Preferences.userRoot().node("no/grblcommander/tests/${UUID.randomUUID()}")
