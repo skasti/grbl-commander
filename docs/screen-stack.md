@@ -52,7 +52,9 @@ a key is held. Covered layers consume pointer events in the Initial pass before
 their children. Covered focus groups reject focus entry and key preview handlers block
 stale focused descendants. Covered content is removed from accessibility
 semantics. Focus returns to the active layer, not necessarily the previously
-focused editor field. The header and softkeys stay outside this input boundary.
+focused editor field. The header and softkeys stay outside this input boundary. The
+[window-level realtime failure dialog](dialogs.md#realtime-failure-dialogs)
+is presented above the shell and leaves the active stack in place.
 
 ## Independent mode stacks
 

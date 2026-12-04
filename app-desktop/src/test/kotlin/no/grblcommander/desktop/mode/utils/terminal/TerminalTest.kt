@@ -285,18 +285,53 @@ class TerminalTest {
             onNodeWithText("The command was not sent. Cycle Start is unavailable during this operation").assertIsDisplayed()
             assertTrue(f.transport.drainWrites().all { it == "?" })
             screenshot("terminal-realtime-unavailable")
-            acknowledge.assertTextContains("OK").performClick()
+            onNodeWithText("OK").performClick()
             onNodeWithTag("terminal-prompt").assertIsDisplayed()
             runBlocking { f.transport.emit("ok\n") }
 
-            f.transport.onWrite = { if (it == "!") throw IOException("Feed Hold handoff failed") }
+            val releaseWrite = CompletableDeferred<Unit>()
+            f.transport.onWrite = {
+                if (it == "!") {
+                    releaseWrite.await()
+                    throw IOException("Feed Hold handoff failed")
+                }
+            }
             onNodeWithTag("softkey-F2").performClick()
+            assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithText("Controller connection").assertIsDisplayed()
+            releaseWrite.complete(Unit)
+
             waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
             onNodeWithText("The command outcome could not be confirmed. Feed Hold handoff failed").assertIsDisplayed()
-            assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             screenshot("terminal-realtime-unconfirmed")
-            acknowledge.assertTextContains("OK").performClick()
-            onNodeWithTag("terminal-prompt").assertIsDisplayed()
+            onNodeWithText("OK").performClick()
+            onNodeWithText("Controller connection").assertIsDisplayed()
+            onNodeWithText("Feed Hold").assertDoesNotExist()
+        }
+    }
+
+    @Test fun `realtime failure remains visible after switching modes`() = runComposeUiTest {
+        Fixture().use { f ->
+            f.connect()
+            hostApplication(f)
+            val releaseWrite = CompletableDeferred<Unit>()
+            f.transport.onWrite = {
+                if (it == "!") {
+                    releaseWrite.await()
+                    throw IOException("Feed Hold handoff failed")
+                }
+            }
+            onNodeWithTag("softkey-F2").performClick()
+            assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            onNode(hasText("MDI") and hasClickAction()).performClick()
+            onNodeWithTag("mdi-workspace").assertIsDisplayed()
+            releaseWrite.complete(Unit)
+
+            waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
+            onNodeWithText("OK").performClick()
+            onNodeWithTag("mdi-workspace").assertIsDisplayed()
+            onNodeWithText("Feed Hold").assertDoesNotExist()
         }
     }
 

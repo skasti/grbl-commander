@@ -18,7 +18,6 @@ import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
-import no.grblcommander.desktop.ui.components.dialogs.showRealtimeFailure
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
@@ -34,7 +33,10 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 
-class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
+class MdiMode(
+    private val controller: Controller,
+    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
+) : Screen<Unit>(Unit) {
     private val editor = GCodeEditor()
     private val letters = KeyClusterState(Keymaps.code)
     private val numbers = KeyClusterState(Keymaps.numPlus)
@@ -122,7 +124,7 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         // The Skiko composition dispatcher can resume inline on a controller thread.
         activeScope.launch(Dispatchers.Main) {
             try {
-                showRealtimeFailure(name, action())
+                reportRealtimeOutcome(name, action())
             } finally {
                 if (cycleStarting) cycleStartPending = false else controlPending = false
             }

@@ -146,7 +146,7 @@ class MdiModeTest {
             onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle or Hold:0").assertIsDisplayed()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
             screenshot("mdi-cycle-start-unavailable")
-            start.assertTextContains("OK").performClick()
+            onNodeWithText("OK").performClick()
             fixture.report("<Hold:0>")
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             start.assertTextContains("Cycle Start", substring = true).assertIsEnabled()

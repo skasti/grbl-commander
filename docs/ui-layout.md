@@ -57,7 +57,7 @@ See the [machine operations guide](machine-operations.md) for shared execution.
 ## System guides
 
 - [Screen navigation, mode stacks and softkeys](screen-stack.md)
-- [Shared workspace dialogs](dialogs.md)
+- [Desktop dialogs](dialogs.md)
 - [Workspace grid sizing](layout-grid-unit.md)
 - [CNC and text touch keypads](keypads.md)
 - [Controller connection and settings](controller-connection.md)

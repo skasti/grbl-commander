@@ -53,7 +53,6 @@ import no.grblcommander.core.connection.description
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
 import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
-import no.grblcommander.desktop.ui.components.dialogs.showRealtimeFailure
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
@@ -64,7 +63,10 @@ import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Persistent Util root, observing the application connection rather than owning I/O. */
-class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(Unit) {
+class Terminal(
+    private val settings: DesktopConnectionSettings,
+    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
+) : Screen<Unit>(Unit) {
     private val connection get() = settings.connection
     internal val filters = TerminalFilters()
     internal var prompt by mutableStateOf(TextFieldValue())
@@ -142,7 +144,7 @@ class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(U
         realtimeBusy[slot] = true
         scope?.launch(Dispatchers.Main) {
             try {
-                showRealtimeFailure(name, action())
+                reportRealtimeOutcome(name, action())
             } finally {
                 realtimeBusy[slot] = false
             }

@@ -1,6 +1,7 @@
-# Shared workspace dialogs
+# Desktop dialogs
 
-The desktop `ui.components.dialogs` package provides the following Compose primitives. Use the owning [screen stack](screen-stack.md) to open a dialog and receive its result.
+The desktop `ui.components.dialogs` package provides these Compose primitives. Workspace dialogs use the owning
+[screen stack](screen-stack.md) for opening and result delivery.
 
 ## BaseDialog and ModalDialog
 
@@ -58,8 +59,10 @@ calling mode, as in the [connection form](controller-connection.md#connection-fo
 
 ## Realtime failure dialogs
 
-Terminal and MDI open a workspace modal after an operator action returns a
-realtime failure. The title names the action. The message includes the reason
-and says whether the command was unsent or its outcome could not be confirmed.
-F1 **OK** acknowledges and dismisses the modal. Background status polling
-does not open this dialog.
+The application window presents failures from operator-triggered Terminal and
+MDI realtime commands in a Compose modal above the shell. The title names the
+action. The message includes the reason and says whether the command was unsent
+or its outcome could not be confirmed. The modal handles its own focus and input,
+and its **OK** button dismisses it without changing the current mode or screen.
+The outcome is visible even after the operator navigates away from the originating
+screen. Background status polling does not open this dialog.

@@ -34,7 +34,7 @@ when changing visible UI.
 | `terminal` | Util Terminal with the first letter and number pages |
 | `terminal-page-2` | Both second pages with a focused command draft |
 | `terminal-command-interrupted` | Unknown command outcome after disconnection, with the edited prompt retained |
-| `terminal-realtime-unavailable`, `terminal-realtime-unconfirmed` | Realtime failure dialogs for unsent and unconfirmed controls |
+| `terminal-realtime-unavailable`, `terminal-realtime-unconfirmed` | Window-level realtime failure dialogs for an unsent control and an unconfirmed control over Connection Settings |
 | `terminal-acknowledged` | Command acknowledged while simulated execution is Run |
 | `terminal-idle-first-letter` | Idle following Run and the first post-command keypress |
 | `mdi` | New-line draft and saved MDI line with the DRO placeholder and first keypad pages |
