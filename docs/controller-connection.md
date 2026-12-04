@@ -116,11 +116,11 @@ marks retained reports stale after three seconds, even without a new state emiss
 Disconnected/unknown reports are not live.
 
 Each active connection owns one core background polling coroutine, independent
-of UI composition and mode selection. After successful handshake it waits 500 ms
+of UI composition and mode selection. After successful handshake it waits 200 ms
 and sends `RealtimeCommand.STATUS_QUERY` through the existing session realtime
 writer. It does not await a response or hold the explicit `queryStatus()` mutex.
 The single session reader handles every report. Normal-command acknowledgment
-slots and traffic categorization are unchanged. Polling waits 500 ms after each
+slots and traffic categorization are unchanged. Polling waits 200 ms after each
 write completes, so slow writes cannot overlap or create catch-up bursts.
 
 Polling pauses while `resetInProgress` because reset owns its status handshake.

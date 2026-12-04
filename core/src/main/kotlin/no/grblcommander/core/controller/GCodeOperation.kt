@@ -47,6 +47,7 @@ class GCodeOperation internal constructor(
         val acknowledged: Int? = null,
         val uncertainWrite: Int? = null,
         val executing: Int? = null,
+        val executingLineChangedAt: Instant? = null,
         val failedLine: Int? = null,
         val error: String? = null,
     )
@@ -138,10 +139,10 @@ class GCodeOperation internal constructor(
         synchronized(gate) {
             currentBuffer = null
             state.update {
-                if (it.phase in terminal) it.copy(executing = null)
+                if (it.phase in terminal) it.copy(executing = null, executingLineChangedAt = null)
                 else it.copy(
                     phase = Phase.INTERRUPTED,
-                    executing = null,
+                    executing = null, executingLineChangedAt = null,
                     error = interruptionReason ?: cause?.message ?: "Execution ended",
                 )
             }
@@ -213,7 +214,15 @@ class GCodeOperation internal constructor(
                 && controllerState == ControllerStateType.IDLE
                 && sequence > finalAckSequence
             ) Phase.COMPLETED else it.phase
-            it.copy(phase = phase, executing = executing.takeIf { phase !== Phase.COMPLETED })
+            it.copy(
+                phase = phase,
+                executing = executing.takeUnless { phase == Phase.COMPLETED },
+                executingLineChangedAt = when {
+                    phase == Phase.COMPLETED -> null
+                    executing != it.executing -> snapshot.executingLineChangedAt
+                    else -> it.executingLineChangedAt
+                },
+            )
         }
         return true
     }

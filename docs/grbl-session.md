@@ -96,6 +96,8 @@ Each session implementation supplies these signals at its write boundary.
 The correlated acknowledgment carries the status-report sequence at receipt. A
 consumer can distinguish a later report even when both lines arrive in one read.
 
+The session timestamps the first report of each valid `Ln` value with that report’s observation time. Repeated values retain the timestamp. Missing or invalid values and invalidated status observations clear it.
+
 ## Alarms and command correlation
 
 Alarm presentation, transport health and ordinary command correlation are

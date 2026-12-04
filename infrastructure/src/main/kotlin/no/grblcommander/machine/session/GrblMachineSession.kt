@@ -370,7 +370,7 @@ class GrblMachineSession(
                     unownedAcknowledgment = false
                     val snapshot = state.value
                     refreshSynchronization(if (snapshot.follows(attempt)) snapshot
-                        else snapshot.copy(status = null, reportedAt = null))
+                        else snapshot.copy(status = null, reportedAt = null, executingLineChangedAt = null))
                 } else refreshSynchronization()
             }
         }
@@ -532,8 +532,15 @@ class GrblMachineSession(
                 val previous = state.value
                 val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
                 val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
+                val reportedAt = Instant.now()
+                val lineNumber = message.report.executingLineNumber
                 val observed = previous.copy(
-                    status = message.report, reportedAt = Instant.now(),
+                    status = message.report, reportedAt = reportedAt,
+                    executingLineChangedAt = when (lineNumber) {
+                        null -> null
+                        previous.status?.executingLineNumber -> previous.executingLineChangedAt ?: reportedAt
+                        else -> reportedAt
+                    },
                     reportSequence = previous.reportSequence + 1, alarmCode = code,
                     alarmDescription = code?.let { alarmDescriptions[it] },
                 )
@@ -553,7 +560,7 @@ class GrblMachineSession(
             is GrblMessage.Error -> acknowledge(message.code)
             is GrblMessage.Alarm -> {
                 val observed = state.value.copy(
-                    lastMessage = line, status = null, reportedAt = null, alarmCode = message.code,
+                    lastMessage = line, status = null, reportedAt = null, executingLineChangedAt = null, alarmCode = message.code,
                     alarmDescription = alarmDescriptions[message.code],
                 )
                 observeAlarm(message.code)
@@ -576,7 +583,7 @@ class GrblMachineSession(
                 blockingAlarmLatched = false
                 unownedAcknowledgment = false
                 mutableState.value = state.value.copy(
-                    lastMessage = line, status = null, reportedAt = null, alarmCode = null, alarmDescription = null,
+                    lastMessage = line, status = null, reportedAt = null, executingLineChangedAt = null, alarmCode = null, alarmDescription = null,
                 )
                 refreshSynchronization()
             }
@@ -719,7 +726,7 @@ class GrblMachineSession(
             if (terminal()) return
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             mutableState.value = state.value.copy(
-                connection = connection, failure = error.message ?: error.javaClass.simpleName,
+                executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,
             )
             resetAttempt = null

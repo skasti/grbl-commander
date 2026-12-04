@@ -65,7 +65,7 @@ and [firmware Stop](grbl-session.md#firmware-stop).
 
 ## Polling and traffic
 
-One status poller starts after handshake, waits 500 ms after each completed
+One status poller starts after handshake, waits 200 ms after each completed
 status write and pauses while reset owns its handshake. Alarms and uncertain
 normal correlation still permit status requests. The session reader parses
 reports and publishes the observations used by Controller and its clients.

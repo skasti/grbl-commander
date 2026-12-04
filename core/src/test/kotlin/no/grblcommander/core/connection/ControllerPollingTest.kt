@@ -12,7 +12,7 @@ import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-private val EXPECTED_POLL_INTERVAL = 500.milliseconds
+private val EXPECTED_POLL_INTERVAL = 200.milliseconds
 private val SLOW_POLL_WRITE_DURATION = 1_200.milliseconds
 private val POLL_WRITE_TIMEOUT = 100.milliseconds
 
