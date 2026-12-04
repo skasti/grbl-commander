@@ -2,7 +2,7 @@ package no.grblcommander.desktop.mode.utils.terminal
 
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.desktop.DesktopConnectionSettings
-import java.io.IOException
+import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.*
 import no.grblcommander.machine.session.CommunicationEvent
@@ -28,7 +28,7 @@ class TerminalHandoffTest {
                     assertEquals("G4 P1", terminal.commandHistory.single())
                     response?.let { transport.emit(it) }
                     val result = command.await()
-                    if (response == null) assertIs<TimeoutCancellationException>(result.exceptionOrNull())
+                    if (response == null) assertIs<CommandOutcomeUnknownException>(result.exceptionOrNull())
                     else assertEquals(response == "ok\n", result.getOrThrow().accepted)
                     assertEquals(listOf("G4 P1"), terminal.commandHistory.toList())
                     assertEquals(1, owner.diagnosticSnapshot().count { it.event.category == CommunicationEvent.Category.COMMAND })

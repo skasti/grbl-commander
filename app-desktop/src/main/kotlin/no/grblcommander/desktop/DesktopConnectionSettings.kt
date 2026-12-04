@@ -2,7 +2,14 @@ package no.grblcommander.desktop
 
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.core.controller.Controller
@@ -14,7 +21,8 @@ class DesktopConnectionSettings(
     scope: CoroutineScope,
 ) {
     val savedDraft get() = settings.savedDraft
-    internal val startupError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val startupFailure = MutableStateFlow<String?>(null)
+    internal val startupError = startupFailure.asStateFlow()
     private val startupAllowed = AtomicBoolean(true)
     private val startup = scope.launch(start = CoroutineStart.LAZY) {
         try {
@@ -22,17 +30,23 @@ class DesktopConnectionSettings(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            startupError.value = failure.message ?: "Could not load controller settings"
+            startupFailure.value = failure.message ?: "Could not load controller settings"
             return@launch
         }
         val endpoint = settings.configuration.value ?: return@launch
         if (!startupAllowed.compareAndSet(true, false)) return@launch
-        try { connection.connect(endpoint, Controller.ConnectionIntent.STARTUP) }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { /* Controller publishes connection failures. */ }
+        try {
+            connection.connect(endpoint, Controller.ConnectionIntent.STARTUP)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Controller publishes connection failures.
+        } catch (failure: LinkageError) {
+            startupFailure.value = "Serial driver unavailable: ${failure.message.orEmpty()}"
+        }
     }
 
-    fun presentationReady() { startup.start() }
+    fun presentationReady(): Job = startup.also { it.start() }
     suspend fun stopStartup() { startup.cancelAndJoin() }
     suspend fun load() = settings.load()
     suspend fun discoverSerialPorts() = settings.discoverSerialPorts()

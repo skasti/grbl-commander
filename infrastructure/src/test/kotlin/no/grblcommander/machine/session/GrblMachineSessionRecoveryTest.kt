@@ -148,6 +148,7 @@ class GrblMachineSessionRecoveryTest {
                 hold.join()
 
                 assertIs<RealtimeOutcome.Unavailable>(start.await())
+                assertFailsWith<IllegalStateException> { session.sendRealtime(RealtimeCommand.CYCLE_START) }
                 assertTrue(transport.writes.tryReceive().isFailure)
                 assertNull(session.state.value.lastRealtimeFailure)
 

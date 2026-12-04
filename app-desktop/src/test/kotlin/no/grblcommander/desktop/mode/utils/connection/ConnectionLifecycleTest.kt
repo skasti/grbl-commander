@@ -201,7 +201,8 @@ class ConnectionLifecycleTest {
             runOnIdle {
                 assertEquals(1, fixture.preferences.flushes.get())
                 assertEquals(fixture.draft.endpoint(), fixture.settings.let { runBlocking { it.load().endpoint() } })
-                assertEquals(Connection.DISCONNECTED, fixture.owner.state.value.connection)
+                val expectedHealth = if (loseConnection) Connection.FAILED else Connection.DISCONNECTED
+                assertEquals(expectedHealth, fixture.owner.state.value.connection)
             }
         }
     }

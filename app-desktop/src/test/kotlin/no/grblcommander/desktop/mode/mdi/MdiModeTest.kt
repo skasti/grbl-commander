@@ -179,6 +179,36 @@ class MdiModeTest {
         }
     }
 
+    @Test fun `navigation preserves the accepted MDI run and another operation cannot supply its live marker`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            saveLine("N10 G1 X1")
+            onNodeWithTag("softkey-F1").performClick()
+            assertEquals("N10 G1 X1\n", fixture.nextCommand())
+            val accepted = fixture.owner.activeOperation.value as GCodeOperation
+            onNodeWithContentDescription("Util").performClick()
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { accepted.progress.value.acknowledged == 1 }
+            fixture.report("<Run|Ln:10>")
+            waitUntil(timeoutMillis = 5_000) { accepted.progress.value.executing == 1 }
+            onNode(hasText("MDI") and hasClickAction()).performClick()
+            onNodeWithText("Executing line 1", substring = true).assertExists()
+            fixture.report("<Idle>")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+
+            val other = GCodeOperation(listOf("N10 G1 X2"), no.grblcommander.core.commands.CommandSource.Program("other.nc"))
+            fixture.owner.run(other)
+            assertEquals("N10 G1 X2\n", fixture.nextCommand())
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { other.progress.value.acknowledged == 1 }
+            fixture.report("<Run|Ln:10>")
+            waitUntil(timeoutMillis = 5_000) { other.progress.value.executing == 1 }
+            onNodeWithText("Completed").assertExists()
+            onNodeWithTag("gcode-executing-line", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("gcode-input").assertIsDisplayed()
+        }
+    }
+
     @Test fun `MDI shows rejection and requires confirmation before an interrupting reset`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             openMdi(fixture)

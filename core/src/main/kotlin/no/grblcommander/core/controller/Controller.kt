@@ -17,9 +17,11 @@ import no.grblcommander.machine.session.*
 /** Exclusive owner of one connection and at most one accepted execution. */
 class Controller(
     parent: CoroutineScope,
-    private val sessionFactory: (ControllerEndpoint, CoroutineScope) -> MachineSession = ::controllerSession,
+    private val sessionFactory: (ControllerEndpoint, CoroutineScope) -> MachineSession,
     private val now: () -> Instant = Instant::now,
 ) {
+    constructor(parent: CoroutineScope, now: () -> Instant = Instant::now) : this(parent, ::controllerSession, now)
+
     private val owner = SupervisorJob(requireNotNull(parent.coroutineContext[Job]))
     private val scope = CoroutineScope(parent.coroutineContext + owner)
     private val gate = Any()

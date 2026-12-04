@@ -30,8 +30,7 @@ class CommanderAppConnectionTest {
         ConnectionSettingsFixture().use { fixture ->
             val saved = fixture.draft.copy(tcpPort = "1234")
             fixture.settings.save(saved)
-            fixture.settings.presentationReady()
-            fixture.settings.stopStartup()
+            fixture.settings.presentationReady().join()
             assertTrue(fixture.transports.isEmpty())
             assertEquals(saved, fixture.settings.load())
 
