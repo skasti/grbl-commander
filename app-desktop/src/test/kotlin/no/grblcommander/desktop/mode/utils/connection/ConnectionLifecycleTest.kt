@@ -39,9 +39,9 @@ class ConnectionLifecycleTest {
             onNodeWithText("Last connection error:", substring = true).assertDoesNotExist()
             onNodeWithText("Last machine state: Idle").assertExists()
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
-            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.CONNECTED }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.CONNECTED }
             fixture.transports.last().disconnect()
-            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.FAILED }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.FAILED }
             onNodeWithText("Last connection error:", substring = true).assertExists()
             onNodeWithText("Machine state is stale or unavailable.", substring = true).assertExists()
             screenshot("connection-failed")
@@ -57,23 +57,23 @@ class ConnectionLifecycleTest {
                 // Cancellation also needs confirmation before the queued Connect publishes CONNECTING.
                 assertTrue(activateSoftKey({ fixture.stack }, BottomSoftKeySlot.F6))
             }
-            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.CONNECTING }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.CONNECTING }
             onNodeWithText("Interrupt current connection?").assertExists()
             onNodeWithTag("softkey-F8").performClick()
             onNodeWithText("Waiting for controller status…").assertExists()
             screenshot("connection-connecting")
             runOnIdle {
-                assertEquals(Connection.CONNECTING, fixture.owner.state.value.snapshot.connection)
+                assertEquals(Connection.CONNECTING, fixture.owner.state.value.connection)
                 assertFalse(fixture.transports.single().closed)
             }
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
             onNodeWithTag("softkey-F1").performClick()
-            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.DISCONNECTED }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.DISCONNECTED }
             waitUntil(timeoutMillis = 5_000) { fixture.stack.softKeyDefinition(BottomSoftKeySlot.F6)!!.enabled() }
             runOnIdle { assertEquals(1, fixture.transports.single().closeCount) }
             fixture.autoStatus = true
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
-            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.CONNECTED }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.CONNECTED }
             runOnIdle { assertEquals(2, fixture.transports.size) }
         }
     }
@@ -100,7 +100,7 @@ class ConnectionLifecycleTest {
             screenshot("connection-saved")
             runOnIdle {
                 assertEquals(1, fixture.preferences.flushes.get())
-                assertEquals(Connection.CONNECTED, fixture.owner.state.value.snapshot.connection)
+                assertEquals(Connection.CONNECTED, fixture.owner.state.value.connection)
                 assertFalse(fixture.transports.single().closed)
             }
         }
@@ -121,13 +121,12 @@ class ConnectionLifecycleTest {
                 assertFalse(fixture.stack.softKeyDefinition(BottomSoftKeySlot.F7)!!.enabled())
                 assertFalse(fixture.stack.softKeyDefinition(BottomSoftKeySlot.F6)!!.enabled())
                 assertEquals(1, fixture.awaitEntered.get())
-                assertTrue(fixture.owner.state.value.closing)
             }
             onNodeWithText("Interrupt current connection?").assertDoesNotExist()
             fixture.releaseClose!!.complete(Unit)
             waitUntil(timeoutMillis = 5_000) { fixture.stack.softKeyDefinition(BottomSoftKeySlot.F7)!!.enabled() }
             runOnIdle {
-                assertEquals(Connection.DISCONNECTED, fixture.owner.state.value.snapshot.connection)
+                assertEquals(Connection.DISCONNECTED, fixture.owner.state.value.connection)
                 assertEquals(1, fixture.awaitEntered.get())
                 assertEquals(1, fixture.transports.single().closeCount)
             }
@@ -155,7 +154,7 @@ class ConnectionLifecycleTest {
             }
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
             onNodeWithTag("softkey-F1").performClick()
-            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.DISCONNECTED }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.DISCONNECTED }
             waitUntil(timeoutMillis = 5_000) { fixture.stack.softKeyDefinition(BottomSoftKeySlot.F7)!!.enabled() }
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
             waitUntil(timeoutMillis = 5_000) {
@@ -163,7 +162,7 @@ class ConnectionLifecycleTest {
             }
             runOnIdle {
                 assertTrue(fixture.transports.first().closed)
-                assertEquals(fixture.draft.copy(tcpPort = "1234").endpoint(), fixture.owner.state.value.endpoint)
+                assertEquals(fixture.draft.copy(tcpPort = "1234").endpoint(), fixture.owner.selectedEndpoint.value)
                 assertTrue(fixture.transports.all { port -> port.writes.tryReceive().getOrNull() == "?" })
             }
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
@@ -171,7 +170,7 @@ class ConnectionLifecycleTest {
             runOnIdle { assertFalse(fixture.transports.last().closed) }
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
             onNodeWithTag("softkey-F1").performClick()
-            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.DISCONNECTED }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.DISCONNECTED }
             runOnIdle { assertTrue(fixture.transports.all { it.closed }) }
         }
     }
@@ -188,10 +187,10 @@ class ConnectionLifecycleTest {
             fixture.preferences.blockFlush = true
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
             waitUntil(timeoutMillis = 5_000) { fixture.preferences.flushEntered.count == 0L }
-            runOnIdle { assertEquals(Connection.CONNECTED, fixture.owner.state.value.snapshot.connection) }
+            runOnIdle { assertEquals(Connection.CONNECTED, fixture.owner.state.value.connection) }
             if (loseConnection) {
                 fixture.transports.single().disconnect()
-                waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.snapshot.connection == Connection.FAILED }
+                waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.connection == Connection.FAILED }
             }
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
             onNodeWithTag("softkey-F1").performClick()
@@ -202,7 +201,7 @@ class ConnectionLifecycleTest {
             runOnIdle {
                 assertEquals(1, fixture.preferences.flushes.get())
                 assertEquals(fixture.draft.endpoint(), fixture.settings.let { runBlocking { it.load().endpoint() } })
-                assertEquals(Connection.DISCONNECTED, fixture.owner.state.value.snapshot.connection)
+                assertEquals(Connection.DISCONNECTED, fixture.owner.state.value.connection)
             }
         }
     }
@@ -215,7 +214,7 @@ class ConnectionLifecycleTest {
             waitUntil(timeoutMillis = 6_000) {
                 runCatching { onNodeWithText("Machine state is stale or unavailable.", substring = true).assertExists() }.isSuccess
             }
-            runOnIdle { assertEquals(Connection.CONNECTED, fixture.owner.state.value.snapshot.connection) }
+            runOnIdle { assertEquals(Connection.CONNECTED, fixture.owner.state.value.connection) }
             screenshot("connection-stale")
         }
     }

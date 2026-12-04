@@ -1,5 +1,7 @@
 package no.grblcommander.desktop.mode.utils.connection
 
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -9,7 +11,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import no.grblcommander.core.connection.ControllerConnection
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
@@ -31,12 +32,11 @@ class CommanderAppConnectionTest {
         val preferences = ControllerEndpointPreferences(node)
         preferences.save("version=1\ntransport=TCP\nhost=localhost\nport=1234")
         var attempts = 0
-        val owner = ControllerConnection(scope, { _, _ -> attempts++; error("Startup endpoint unavailable") })
-        val settings = ControllerSettings(owner, preferences)
-        val initialization = scope.launch { settings.initialize() }
+        val owner = Controller(scope, { _, _ -> attempts++; error("Startup endpoint unavailable") })
+        val settings = DesktopConnectionSettings(owner, ControllerSettings(preferences), scope)
         try {
             setContent { CommanderApp(owner, settings) }
-            waitUntil(timeoutMillis = 5_000) { owner.state.value.snapshot.failure != null }
+            waitUntil(timeoutMillis = 5_000) { owner.state.value.failure != null }
             onNodeWithText("FAILED").assertExists()
             onNodeWithText("Startup endpoint unavailable", substring = true).assertDoesNotExist()
             onNodeWithTag("terminal-prompt").assertDoesNotExist() // Program mode was not replaced.
@@ -46,10 +46,9 @@ class CommanderAppConnectionTest {
                 runCatching { onNodeWithText("Startup endpoint unavailable", substring = true).assertExists() }.isSuccess
             }
             assertEquals(1, attempts)
-            assertNotNull(owner.state.value.snapshot.failure)
+            assertNotNull(owner.state.value.failure)
         } finally {
-            scope.cancel(); owner.close()
-            runBlocking { initialization.join(); owner.awaitClosed() }
+            runBlocking { settings.stopStartup(); owner.close() }; scope.cancel()
             node.removeNode()
         }
     }
@@ -57,9 +56,9 @@ class CommanderAppConnectionTest {
     @Test fun `gear selects Util and invalid form stays on same stack across modes without opening transport`() = runAtScreenshotSizes { screenshot ->
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var opened = 0
-        val owner = ControllerConnection(scope, { _, _ -> opened++; error("Invalid form must not open transport") })
+        val owner = Controller(scope, { _, _ -> opened++; error("Invalid form must not open transport") })
         try {
-            val settings = ControllerSettings(owner, ControllerEndpointPreferences(ConnectionTestPreferences()))
+            val settings = DesktopConnectionSettings(owner, ControllerSettings(ControllerEndpointPreferences(ConnectionTestPreferences())), scope)
             setContent { CommanderApp(owner, settings) }
             onNodeWithContentDescription("GRBL Commander splash screen").assertIsDisplayed()
             onNodeWithTag("softkey-F1").assertTextContains("F1")
@@ -108,7 +107,7 @@ class CommanderAppConnectionTest {
             onNodeWithText("0").assertExists()
             onRoot().performKeyInput { pressKey(Key.F6) }
             onNodeWithText("TCP port must be a number between 1 and 65535").assertExists()
-            runOnIdle { assertEquals(0, opened); assertNull(owner.state.value.endpoint) }
+            runOnIdle { assertEquals(0, opened); assertNull(owner.selectedEndpoint.value) }
             onNodeWithText("Program", substring = true).performClick()
             onNodeWithContentDescription("Util").performClick()
             onNodeWithText("controller.example").assertExists()
@@ -116,6 +115,6 @@ class CommanderAppConnectionTest {
             onNodeWithTag("terminal-prompt").assertExists()
             onNodeWithText("Hostname / IP address").assertDoesNotExist()
             runOnIdle { assertEquals(0, opened) }
-        } finally { owner.close(); runBlocking { owner.awaitClosed() }; scope.cancel() }
+        } finally { runBlocking { owner.close() }; scope.cancel() }
     }
 }

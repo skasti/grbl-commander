@@ -1,5 +1,7 @@
 package no.grblcommander.desktop.mode.utils.terminal
 
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -22,10 +24,10 @@ class TerminalPerformanceTest {
     @Test fun `production buffers remain responsive with 10000 rows and sustained traffic`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val transport = ConnectionTestTransport()
-        val owner = ControllerConnection(scope, { _, child ->
+        val owner = Controller(scope, { _, child ->
             GrblMachineSession(transport, child)
         })
-        val terminal = Terminal(ControllerSettings(owner))
+        val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(), scope))
         val stack = ScreenStack(terminal)
         try {
             setContent { MaterialTheme { AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) } } }
@@ -87,6 +89,6 @@ class TerminalPerformanceTest {
             println("TERMINAL_PERF mode=production preload=10000 loadMs=%.2f sustainedEvents=%d uiTasks=%d concurrent=%d p95Ms=%.2f maxMs=%.2f retained=%d missed=%d".format(
                 loadMillis, produced.get(), latency.size, concurrentTasks, sorted[(sorted.size * .95).toInt()], sorted.last(), terminal.history.size, terminal.history.missed,
             ))
-        } finally { owner.close(); runBlocking { owner.awaitClosed() }; scope.cancel() }
+        } finally { runBlocking { owner.close() }; scope.cancel() }
     }
 }

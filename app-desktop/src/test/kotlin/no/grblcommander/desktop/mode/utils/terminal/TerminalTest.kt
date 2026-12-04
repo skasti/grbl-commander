@@ -118,7 +118,7 @@ class TerminalTest {
             onNodeWithTag("keypad-CODE-2").performTouchInput { click() }
             onNodeWithTag("terminal-prompt").performTextInput("X")
             runBlocking { f.transport.emit("ok\n") }
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.manualCommandPending }
+            waitUntil(timeoutMillis = 5_000) { f.owner.activeOperation.value == null }
             onNodeWithTag("terminal-prompt").assertPromptText("GX")
         }
     }
@@ -138,7 +138,7 @@ class TerminalTest {
             waitUntil(timeoutMillis = 5_000) { f.terminal.prompt.text.isEmpty() }
             f.transport.statusReport = "<Idle|MPos:100,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Idle" }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Idle" }
             onNodeWithTag("keypad-CODE-2").performMouseInput { click() }
             onNodeWithTag("terminal-prompt").assertPromptText("G")
         }
@@ -162,7 +162,7 @@ class TerminalTest {
             if (motion) {
                 f.transport.statusReport = "<Run|MPos:1,0,0>"
                 runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Run" }
+                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Run" }
             }
             runBlocking { f.transport.emit("ok\n") }
             waitUntilExactlyOneExists(
@@ -178,7 +178,7 @@ class TerminalTest {
             if (motion) {
                 f.transport.statusReport = "<Idle|MPos:100,0,0>"
                 runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Idle" }
+                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Idle" }
             }
             if (mouse) onNodeWithTag("keypad-CODE-2").performMouseInput { click() }
             else if (touch) onNodeWithTag("keypad-CODE-2").performTouchInput { click() }
@@ -206,7 +206,7 @@ class TerminalTest {
             onNodeWithTag("terminal-prompt").performImeAction()
             runOnIdle { assertContains(f.terminal.localError.orEmpty(), "ASCII"); assertContains(f.terminal.prompt.text, "\n") }
             runBlocking { f.transport.emit("ok\n") } // Unowned acknowledgment invalidates correlation.
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.snapshot.normalCommandsSynchronized }
+            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.normalCommandsSynchronized }
             runOnIdle { f.terminal.prompt = TextFieldValue("\$I") }
             onNodeWithTag("terminal-prompt").performImeAction()
             runOnIdle { assertEquals("\$I", f.terminal.prompt.text); assertNotNull(f.terminal.localError) }
@@ -236,7 +236,7 @@ class TerminalTest {
             onNodeWithTag("softkey-F1").performClick()
             onNodeWithTag("softkey-F1").performClick()
             assertEquals("\u0018", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.snapshot.resetInProgress }
+            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.resetInProgress }
             runOnIdle { assertSame(f.terminal, f.util.top) }
         }
     }
@@ -254,10 +254,10 @@ class TerminalTest {
             onNodeWithTag("terminal-prompt").performKeyInput { pressKey(Key.Enter) }
             assertEquals("G1 X100 F100\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             runBlocking { f.transport.emit("ok\n") }
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.manualCommandPending }
+            waitUntil(timeoutMillis = 5_000) { f.owner.activeOperation.value == null }
             f.transport.statusReport = "<Run|MPos:1,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Run" }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Run" }
             waitUntil(timeoutMillis = 5_000) {
                 runCatching { onNodeWithTag("softkey-F1").assertIsNotEnabled() }.isSuccess
             }
@@ -266,7 +266,7 @@ class TerminalTest {
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             f.transport.statusReport = "<Hold:1|MPos:2,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Hold:1" }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Hold:1" }
             waitUntil(timeoutMillis = 5_000) {
                 runCatching { onNodeWithTag("softkey-F1").assertIsNotEnabled() }.isSuccess
             }

@@ -1,5 +1,7 @@
 package no.grblcommander.desktop.mode.utils.connection
 
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -11,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import no.grblcommander.core.connection.ControllerConnection
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.configuration.ControllerEndpointPreferences
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
@@ -23,10 +24,10 @@ import kotlin.test.*
 class UtilModeTest {
     @Test fun `connection stays on persistent Util stack and bank selection restores on return`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val owner = ControllerConnection(scope)
+        val owner = Controller(scope)
         val node = Preferences.userRoot().node("no/grblcommander/tests/${UUID.randomUUID()}")
         try {
-            val root = Terminal(ControllerSettings(owner, ControllerEndpointPreferences(node)))
+            val root = Terminal(DesktopConnectionSettings(owner, ControllerSettings(ControllerEndpointPreferences(node)), scope))
             val util = ScreenStack(root)
             val program = ScreenStack(ManualMode())
             var active by mutableStateOf(util)
@@ -64,10 +65,10 @@ class UtilModeTest {
                 assertNull(util.softKeyDefinition(BottomSoftKeySlot.F6))
                 assertEquals("Filters", util.softKeyDefinition(BottomSoftKeySlot.F7)!!.label)
                 assertNull(util.softKeyDefinition(BottomSoftKeySlot.F5))
-                assertNull(owner.state.value.endpoint)
+                assertNull(owner.selectedEndpoint.value)
             }
         } finally {
-            owner.close(); runBlocking { owner.awaitClosed() }; scope.cancel()
+            runBlocking { owner.close() }; scope.cancel()
             node.removeNode(); Preferences.userRoot().flush()
         }
     }

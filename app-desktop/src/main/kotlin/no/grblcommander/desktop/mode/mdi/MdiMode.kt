@@ -14,10 +14,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import no.grblcommander.core.connection.BufferState
-import no.grblcommander.core.connection.ControllerConnection
-import no.grblcommander.core.connection.ControllerConnectionState
-import no.grblcommander.core.connection.Operation
+import no.grblcommander.core.commands.CommandSource
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.GCodeOperation
+import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
@@ -32,18 +32,19 @@ import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 
-class MdiMode(private val connection: ControllerConnection) : Screen<Unit>(Unit) {
+class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
     private val editor = GCodeEditor()
     private val letters = KeyClusterState(Keymaps.code)
     private val numbers = KeyClusterState(Keymaps.numPlus)
 
-    private var operation by mutableStateOf<Operation?>(null)
-    private var connectionState by mutableStateOf(connection.state.value)
-    private var now by mutableStateOf(Instant.now())
+    private var operation by mutableStateOf<GCodeOperation?>(null)
+    private var connectionState by mutableStateOf(controller.state.value)
+    private var fresh by mutableStateOf(false)
+    private var busy by mutableStateOf(false)
     private var scope: CoroutineScope? = null
     private var controlPending by mutableStateOf(false)
     private var controlError by mutableStateOf<String?>(null)
-    private val connected get() = !connectionState.closing && connectionState.snapshot.connection == Connection.CONNECTED
+    private val connected get() = connectionState.connection == Connection.CONNECTED
 
     override val rightKeys = editor.rightKeys
 
@@ -51,44 +52,48 @@ class MdiMode(private val connection: ControllerConnection) : Screen<Unit>(Unit)
         "▶️\nCycle Start", action = ::startOperation, enabled = ::canStartOperation, repeatable = false,
     )
     private val resume = SoftKeyDefinition(
-        "▶️\nResume (~)", action = { control { connection.resumeFeedHold() } }, enabled = ::canResume, repeatable = false,
+        "▶️\nResume (~)", action = { control { controller.resumeFeedHold() } }, enabled = ::canResume, repeatable = false,
     )
     private val controlKeys = editor.bottomKeys + mapOf(
         BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "⏸️\nFeed Hold (!)", action = { control { connection.sendRealtime(RealtimeCommand.FEED_HOLD) } },
-            enabled = { connected && !controlPending && !connectionState.resetPending }, repeatable = false,
+            "⏸️\nFeed Hold (!)", action = { control { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
+            enabled = { connected && !controlPending }, repeatable = false,
         ),
         BottomSoftKeySlot.F3 to SoftKeyDefinition(
             "🔄\nSoft Reset", action = ::confirmReset,
-            enabled = { connected && !controlPending && !connectionState.resetPending &&
-                !connectionState.snapshot.resetInProgress }, repeatable = false,
+            enabled = { connected && !controlPending &&
+                !connectionState.resetInProgress }, repeatable = false,
         ),
     )
     private val startKeys = controlKeys + (BottomSoftKeySlot.F1 to start)
     private val resumeKeys = controlKeys + (BottomSoftKeySlot.F1 to resume)
     override val bottomKeys get() =
-        if (connectionState.snapshot.status?.executionState?.startsWith("Hold:") == true) resumeKeys else startKeys
+        if (connectionState.status?.executionState?.startsWith("Hold:") == true) resumeKeys else startKeys
 
-    private fun canStartOperation(): Boolean = !controlPending && startBlockReason(connectionState, now) == null
+    private fun canStartOperation(): Boolean = !controlPending && startBlockReason(connectionState) == null
 
-    private fun startBlockReason(state: ControllerConnectionState, time: Instant): String? =
-        state.commandBlockReason(time) ?: when {
-            state.snapshot.alarmCode != null -> "Controller alarm blocks Cycle Start."
-            state.snapshot.status?.executionState != "Idle" -> "Cycle Start requires the controller to be Idle."
-            editor.source.isEmpty() -> "Press Enter to add a line before starting."
-            else -> null
-        }
+    private fun startBlockReason(state: MachineSnapshot): String? = when {
+        !connected -> "Controller is disconnected."
+        busy -> "A machine operation still owns the command stream."
+        !fresh -> "Waiting for a fresh controller status report."
+        state.resetRequired -> "Controller reset is required before sending commands."
+        !state.normalCommandsSynchronized -> "Waiting for command responses to synchronize."
+        state.alarmCode != null -> "Controller alarm blocks Cycle Start."
+        state.status?.executionState != "Idle" -> "Cycle Start requires the controller to be Idle."
+        editor.source.isEmpty() -> "Press Enter to add a line before starting."
+        else -> null
+    }
 
-    private fun canResume(): Boolean = !controlPending && connectionState.canCycleStart(now) &&
-        connectionState.snapshot.status?.executionState == "Hold:0"
+    private fun canResume(): Boolean = !controlPending && fresh && connectionState.status?.executionState == "Hold:0"
 
     private fun startOperation() {
         if (screenStack.top !== this || !canStartOperation()) return
         controlError = null
         try {
-            val run = connection.startOperation(Operation.Source.MDI, "mdi", editor.source)
+            val run = GCodeOperation(editor.source, CommandSource.MDI)
+            controller.run(run)
             operation = run
-            editor.readOnly = run.state.value.isActive()
+            editor.readOnly = run.progress.value.phase == GCodeOperation.Phase.RUNNING
         } catch (failure: Exception) {
             controlError = failure.message ?: "Unable to start MDI"
         }
@@ -97,7 +102,7 @@ class MdiMode(private val connection: ControllerConnection) : Screen<Unit>(Unit)
     private fun confirmReset() {
         if (!connected || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) control { connection.reset() }
+            if (confirmed) control { controller.reset() }
         }
     }
 
@@ -120,17 +125,17 @@ class MdiMode(private val connection: ControllerConnection) : Screen<Unit>(Unit)
         }
     }
 
-    private fun Operation.Progress.isActive(): Boolean =
-        phase == Operation.Phase.PREPARED || phase == Operation.Phase.RUNNING || phase == Operation.Phase.HELD
-
     @Composable
     override fun Content() {
-        val currentConnection by connection.state.collectAsState(context = Dispatchers.Main)
+        val currentConnection by controller.state.collectAsState(context = Dispatchers.Main)
+        val active by controller.activeOperation.collectAsState(context = Dispatchers.Main)
         val time = rememberCurrentTime()
+        val statusFresh = controller.statusIsFresh()
         SideEffect {
             connectionState = currentConnection
-            now = time
-            editor.readOnly = operation?.state?.value?.isActive() == true
+            fresh = statusFresh
+            busy = active != null
+            editor.readOnly = operation != null && active === operation
         }
         val compositionScope = rememberCoroutineScope()
         DisposableEffect(compositionScope) {
@@ -138,10 +143,10 @@ class MdiMode(private val connection: ControllerConnection) : Screen<Unit>(Unit)
             onDispose { scope = null }
         }
         val run = operation
-        val progress = run?.state?.collectAsState(context = Dispatchers.Main)?.value
-        val editingLocked = progress?.isActive() == true
-        val executingLine = progress?.executingLineNumber?.takeUnless { currentConnection.reportIsStale(time) }
-        val sentLine = progress?.lastSentLineNumber?.takeIf { line ->
+        val progress = run?.progress?.collectAsState(context = Dispatchers.Main)?.value
+        val editingLocked = run != null && active === run
+        val executingLine = progress?.executing?.takeIf { editingLocked && statusFresh && controller.activeOperation.value === run }
+        val sentLine = progress?.sent?.takeIf { line ->
             val index = line - 1
             val sentSource = run.lines.getOrNull(index)
             sentSource != null && sentSource == editor.source.getOrNull(index)
@@ -155,11 +160,11 @@ class MdiMode(private val connection: ControllerConnection) : Screen<Unit>(Unit)
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("MDI buffer", style = MaterialTheme.typography.titleMedium)
                         progress?.let {
-                            Text(operationStatus(it, executingLine), Modifier.testTag("mdi-operation-status"),
+                            Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!editingLocked && currentConnection.snapshot.status?.executionState?.startsWith("Hold:") != true) {
-                            startBlockReason(currentConnection, time)?.let {
+                        if (!editingLocked && currentConnection.status?.executionState?.startsWith("Hold:") != true) {
+                            startBlockReason(currentConnection)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -191,34 +196,30 @@ class MdiMode(private val connection: ControllerConnection) : Screen<Unit>(Unit)
         }
     }
 
-    private fun operationStatus(progress: Operation.Progress, executingLine: Int?): String {
+    private fun operationStatus(progress: GCodeOperation.Progress, executingLine: Int?, now: Instant): String {
         val position = executingLine?.let { line ->
-            val elapsed = progress.activeLineElapsed?.toMillis()?.let { " · ~${it / 1000.0} s" }.orEmpty()
+            val elapsed = progress.executingLineChangedAt?.let {
+                val millis = java.time.Duration.between(it, now).toMillis().coerceAtLeast(0)
+                " · ~${millis / 1000.0} s"
+            }.orEmpty()
             "Executing line $line$elapsed"
         } ?: "Active line unknown"
-        val dispatch = progress.lastSentLineNumber?.let { line ->
-            when (progress.reply) {
-                BufferState.Reply.Pending -> " · Line $line sent"
-                BufferState.Reply.Ok -> " · Line $line accepted"
-                else -> ""
-            }
+        val dispatch = progress.sent?.let { line ->
+            if (line == progress.acknowledged) " · Line $line accepted" else " · Line $line sent"
         }.orEmpty()
         return when (progress.phase) {
-            Operation.Phase.PREPARED -> "Starting MDI"
-            Operation.Phase.RUNNING -> "Running · $position$dispatch"
-            Operation.Phase.HELD -> "Held · $position$dispatch"
-            Operation.Phase.COMPLETED -> "Completed"
-            Operation.Phase.FAILED -> {
-                val line = progress.lastSentLineNumber
-                val error = (progress.reply as? BufferState.Reply.Error)?.code
-                "Line $line rejected (error:$error)"
+            GCodeOperation.Phase.READY -> "Starting MDI"
+            GCodeOperation.Phase.RUNNING -> {
+                val label = if (connectionState.status?.executionState?.startsWith("Hold:") == true) "Held" else "Running"
+                "$label · $position$dispatch"
             }
-            Operation.Phase.INTERRUPTED -> buildString {
+            GCodeOperation.Phase.COMPLETED -> "Completed"
+            GCodeOperation.Phase.FAILED -> "Line ${progress.failedLine} rejected (${progress.error})"
+            GCodeOperation.Phase.INTERRUPTED -> buildString {
                 append("Interrupted · completion unknown")
-                progress.uncertainWriteLineNumber?.let { append(" · write uncertain at line $it") }
-                progress.detail?.let { append(" · $it") }
+                progress.uncertainWrite?.let { append(" · write uncertain at line $it") }
+                progress.error?.let { append(" · $it") }
             }
         }
     }
-
 }

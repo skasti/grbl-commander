@@ -45,7 +45,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import no.grblcommander.core.connection.ControllerEndpointDraft
-import no.grblcommander.core.connection.ControllerSettings
+import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.core.connection.description
 import no.grblcommander.desktop.ui.components.dialogs.ModalDialog
 import no.grblcommander.desktop.ui.components.dialogs.OptionSelectDialog
@@ -59,7 +59,7 @@ import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
 /** Form and screen-local confirmations; all lifecycle actions use the shared application owner. */
-class ControllerConnectionSettings(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
+class ControllerConnectionSettings(private val settings: DesktopConnectionSettings) : Screen<Unit>(Unit) {
     internal var draft by mutableStateOf(ControllerEndpointDraft())
     private var loaded by mutableStateOf(false)
     private var operation by mutableStateOf<Operation?>(null)
@@ -280,10 +280,12 @@ class ControllerConnectionSettings(private val settings: ControllerSettings) : S
             finally { loaded = true }
         }
         val state by settings.connection.state.collectAsState()
-        connectionPresent = state.closing || state.snapshot.connection in setOf(Connection.CONNECTED, Connection.CONNECTING)
-        val now = rememberCurrentTime()
+        connectionPresent = state.connection in setOf(Connection.CONNECTED, Connection.CONNECTING)
+        rememberCurrentTime()
+        val endpoint by settings.connection.selectedEndpoint.collectAsState()
+        val startupError by settings.startupError.collectAsState()
         val editable = !busy && confirmation == null
-        val disconnecting = state.closing || operation?.action == Action.DISCONNECT
+        val disconnecting = operation?.action == Action.DISCONNECT
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
                 val keypadFraction = if (edit?.field?.numeric == false) .66f else .58f
@@ -296,17 +298,17 @@ class ControllerConnectionSettings(private val settings: ControllerSettings) : S
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text("Controller connection", style = MaterialTheme.typography.headlineSmall)
-                        Text(if (disconnecting) "Closing connection…" else "Controller: ${state.snapshot.connection}")
-                        Text("Current endpoint: ${state.endpoint?.description() ?: "None"}")
-                        if (!disconnecting) state.snapshot.failure?.let { Text("Last connection error: $it", color = MaterialTheme.colorScheme.error) }
-                        state.snapshot.status?.let { Text("Last machine state: ${it.executionState}") }
+                        Text(if (disconnecting) "Closing connection…" else "Controller: ${state.connection}")
+                        Text("Current endpoint: ${endpoint?.description() ?: "None"}")
+                        if (!disconnecting) state.failure?.let { Text("Last connection error: $it", color = MaterialTheme.colorScheme.error) }
+                        state.status?.let { Text("Last machine state: ${it.executionState}") }
                         if (disconnecting) Text("Disconnecting…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else when (state.snapshot.connection) {
+                        else when (state.connection) {
                             Connection.DISCONNECTED, Connection.CLOSED -> Text(
                                 "Disconnected. Machine state is not being updated.", color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Connection.CONNECTING -> Text("Waiting for controller status…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            else -> if (state.reportIsStale(now)) Text(
+                            else -> if (!settings.connection.statusIsFresh()) Text(
                                 "Machine state is stale or unavailable. Do not treat retained values as live.", color = MaterialTheme.colorScheme.tertiary,
                             )
                         }
@@ -322,8 +324,7 @@ class ControllerConnectionSettings(private val settings: ControllerSettings) : S
                             Text("F2 refreshes discovery. Manual entry works for undiscovered devices.")
                             Text("If connection fails, check device permissions and whether another program is using the port.")
                         }
-                        if (state.postConnectPending && state.snapshot.connection == Connection.CONNECTED) Text("Running post-connect actions…")
-                        state.postConnectResults.forEach { Text(it) }
+                        startupError?.takeIf { state.failure == null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         message?.let { Text(it) }
                     }

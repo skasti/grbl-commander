@@ -21,8 +21,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
-import no.grblcommander.core.connection.ControllerConnection
-import no.grblcommander.core.connection.ControllerSettings
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.core.connection.description
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
@@ -40,10 +40,11 @@ private enum class OperatorMode(val label: String) {
 }
 
 @Composable
-fun CommanderApp(connection: ControllerConnection, settings: ControllerSettings) {
-    LaunchedEffect(settings) { settings.onUiReady() }
+fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
+    LaunchedEffect(settings) { settings.presentationReady() }
     val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
-    val now = rememberCurrentTime()
+    rememberCurrentTime()
+    val endpoint by connection.selectedEndpoint.collectAsState()
     // Each application window owns one persistent ScreenStack for each UI mode.
     val stacks = remember(connection) {
         mapOf(
@@ -55,17 +56,17 @@ fun CommanderApp(connection: ControllerConnection, settings: ControllerSettings)
     }
     var activeMode by remember { mutableStateOf(OperatorMode.Program) }
 
-    CompositionLocalProvider(LocalControllerConnection provides connection) {
+    CompositionLocalProvider(LocalController provides connection) {
         MaterialTheme(colorScheme = darkColorScheme()) {
             AppShell(
                 state = ShellState.startup().copy(
                     title = if (activeMode == OperatorMode.Util) "Terminal / Connection" else activeMode.label,
-                    context = connectionState.endpoint?.description() ?: "No controller endpoint selected",
-                    connectionStatus = (if (connectionState.closing) "Closing" else connectionState.snapshot.connection.name) +
-                        (if (!connectionState.closing && connectionState.snapshot.connection == Connection.CONNECTED &&
-                            connectionState.reportIsStale(now)) " · stale" else "") +
-                        (connectionState.snapshot.alarmCode?.let { " · ALARM:$it" }
-                            ?: connectionState.snapshot.status?.executionState?.let { " · $it" }.orEmpty()),
+                    context = endpoint?.description() ?: "No controller endpoint selected",
+                    connectionStatus = connectionState.connection.name +
+                        (if (connectionState.connection == Connection.CONNECTED &&
+                            !connection.statusIsFresh()) " · stale" else "") +
+                        (connectionState.alarmCode?.let { " · ALARM:$it" }
+                            ?: connectionState.status?.executionState?.let { " · $it" }.orEmpty()),
                 ),
                 currentStack = { stacks.getValue(activeMode) },
                 headerControls = {

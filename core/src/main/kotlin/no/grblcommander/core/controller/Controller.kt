@@ -17,6 +17,7 @@ import no.grblcommander.machine.session.*
 /** Exclusive owner of one connection and at most one accepted execution. */
 class Controller(
     parent: CoroutineScope,
+    private val sessionFactory: (ControllerEndpoint, CoroutineScope) -> MachineSession = ::controllerSession,
     private val now: () -> Instant = Instant::now,
 ) {
     private val owner = SupervisorJob(requireNotNull(parent.coroutineContext[Job]))
@@ -64,7 +65,7 @@ class Controller(
         endpoint: ControllerEndpoint,
         intent: ConnectionIntent = ConnectionIntent.MANUAL,
         resetConfirmed: Boolean = false,
-    ) = connect(endpoint, endpoint.postConnect, intent, resetConfirmed) { controllerSession(endpoint, scope) }
+    ) = connect(endpoint, endpoint.postConnect, intent, resetConfirmed) { sessionFactory(endpoint, scope) }
 
     internal suspend fun connect(
         session: MachineSession,
