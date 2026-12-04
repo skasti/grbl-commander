@@ -44,7 +44,8 @@ post-connect choices and per-attempt reset consent. Startup reserves setup
 without reset. Connect returns after the handshake and after reserving the
 post-connect workflow. `activeOperation` exposes the workflow until it
 retires. Explicit connection and endpoint actions supersede a delayed
-startup attempt.
+startup attempt. `suppressStartupConnection()` prevents a pending startup from
+winning admission and leaves an admitted handshake running.
 
 `sendRealtime(STATUS_QUERY)` requests a report and `queryStatus()` awaits a
 subsequent one. For Feed Hold and Cycle Start, the Controller selects the

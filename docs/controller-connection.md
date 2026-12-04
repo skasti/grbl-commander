@@ -23,7 +23,8 @@ from the active session endpoint and a screen's unsaved draft. Its load/save
 workflows serialize configuration access, validate loaded/edited values and
 publish configuration after a successful read/write. Desktop starts one lazy startup job after presentation is ready. It loads
 the saved endpoint and requests a startup connection if the record is valid.
-Explicit settings actions supersede delayed startup. A preferences-read error
+Explicit settings actions supersede delayed startup. Save prevents startup
+admission through Controller and lets an admitted handshake continue. A preferences-read error
 is visible in connection settings and leaves machine health disconnected.
 Connection failures are available through Controller health. Startup never
 requests a reset, retries, navigates or resumes motion. On window exit, Main
@@ -64,7 +65,9 @@ The settings screen tracks its one active job as Save, Connect or Disconnect.
 The application reports handshake completion before persistence begins, so this
 phase does not depend on later connection-health changes. Disconnect can replace
 only Connect, awaiting cancellation/cleanup of an unfinished
-handshake, or awaiting its settings save if handshake has completed. Save and a
+handshake, or awaiting its settings save if handshake has completed. If the
+session has already failed and been disposed, the form shows the failure
+detail and failed health. Save and a
 running Disconnect cannot be cancelled by another Disconnect action. Workspace
 buttons and softkeys share the same enabled predicate, and callbacks also guard
 against repeated activation.

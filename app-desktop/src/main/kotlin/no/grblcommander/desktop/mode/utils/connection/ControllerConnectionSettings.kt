@@ -259,7 +259,7 @@ class ControllerConnectionSettings(private val settings: DesktopConnectionSettin
                     pending?.join()
                 else pending?.cancelAndJoin()
                 settings.disconnect(confirmed)
-                message = "Disconnected."
+                message = if (settings.connection.state.value.connection == Connection.DISCONNECTED) "Disconnected." else null
             }
         } else perform(Action.CONNECT) {
             settings.connect(entered, confirmed, resetConfirmed, onHandshakeComplete = { handshakeComplete = true })

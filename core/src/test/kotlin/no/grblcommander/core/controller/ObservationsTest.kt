@@ -24,6 +24,7 @@ import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -31,6 +32,29 @@ import kotlin.time.Duration.Companion.milliseconds
 class ObservationsTest {
     private val endpoint = ControllerEndpoint.Tcp("localhost", 1234)
     private val otherEndpoint = ControllerEndpoint.Tcp("localhost", 4321)
+
+    @Test fun startupWithAnAlreadyReadEndpointIsSkippedWhenSuppressedBeforeAdmission() = runTest {
+        val session = Session()
+        val controller = Controller(this)
+        val proceedToAdmission = CompletableDeferred<Unit>()
+        try {
+            val startup = launch {
+                val savedEndpoint = endpoint
+                proceedToAdmission.await()
+                controller.connect(session, intent = Controller.ConnectionIntent.STARTUP, endpoint = savedEndpoint)
+            }
+            runCurrent()
+            controller.suppressStartupConnection()
+            proceedToAdmission.complete(Unit)
+            startup.join()
+
+            assertEquals(0, session.connections)
+            assertNull(controller.sessionIdentity.value)
+            assertEquals(MachineSnapshot.Connection.DISCONNECTED, controller.state.value.connection)
+        } finally {
+            controller.close()
+        }
+    }
 
     @Test fun pollingIsPacedAfterHandshakeAndPausedDuringReset() = runTest {
         val session = Session()

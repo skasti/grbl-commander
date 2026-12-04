@@ -2,6 +2,7 @@ package no.grblcommander.core.controller
 
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -45,7 +46,7 @@ class Controller(
 
     private var connection: Connection? = null
     private var nextSessionId = 0L
-    private var startupEligible = true
+    private val startupEligible = AtomicBoolean(true)
     private val selected = MutableStateFlow<ControllerEndpoint?>(null)
     val selectedEndpoint = selected.asStateFlow()
     private val identity = MutableStateFlow<SessionIdentity?>(null)
@@ -102,8 +103,9 @@ class Controller(
     ) {
         val entry = lifecycle.withLock {
             check(owner.isActive)
-            if (intent == ConnectionIntent.STARTUP && !startupEligible) return
-            startupEligible = false
+            currentCoroutineContext().ensureActive()
+            if (intent == ConnectionIntent.STARTUP && !startupEligible.getAndSet(false)) return
+            if (intent == ConnectionIntent.MANUAL) suppressStartupConnection()
             disposeSession()
             currentCoroutineContext().ensureActive()
             synchronized(gate) {
@@ -284,14 +286,19 @@ class Controller(
         }
     }
 
+    /** Supersede automatic startup if it has yet to claim admission. */
+    fun suppressStartupConnection() {
+        startupEligible.set(false)
+    }
+
     suspend fun disconnect() = lifecycle.withLock {
-        startupEligible = false
+        suppressStartupConnection()
         disposeSession()
     }
 
     suspend fun reconfigure(endpoint: ControllerEndpoint) = lifecycle.withLock {
         check(owner.isActive)
-        startupEligible = false
+        suppressStartupConnection()
         disposeSession()
         synchronized(gate) {
             selected.value = endpoint

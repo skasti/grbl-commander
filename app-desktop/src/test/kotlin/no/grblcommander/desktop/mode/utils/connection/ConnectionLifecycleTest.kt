@@ -204,6 +204,16 @@ class ConnectionLifecycleTest {
                 val expectedHealth = if (loseConnection) Connection.FAILED else Connection.DISCONNECTED
                 assertEquals(expectedHealth, fixture.owner.state.value.connection)
             }
+            if (loseConnection) {
+                val failure = checkNotNull(fixture.owner.state.value.failure)
+                onNodeWithText("Controller: FAILED").assertExists()
+                onNodeWithText("Last connection error: $failure").assertExists()
+                onNodeWithText("Disconnected.").assertDoesNotExist()
+                onNodeWithText("Controller connected and settings saved.").assertDoesNotExist()
+            } else {
+                onNodeWithText("Controller: DISCONNECTED").assertExists()
+                onNodeWithText("Disconnected.").assertExists()
+            }
         }
     }
 
