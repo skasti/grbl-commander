@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,6 +18,7 @@ import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
+import no.grblcommander.desktop.ui.components.dialogs.showRealtimeFailure
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
@@ -32,6 +32,7 @@ import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
 
 class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
     private val editor = GCodeEditor()
@@ -53,11 +54,11 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         "▶️\nCycle Start", action = ::startOperation, enabled = ::canStartOperation, repeatable = false,
     )
     private val resume = SoftKeyDefinition(
-        "▶️\nResume (~)", action = { control { controller.resumeFeedHold() } }, enabled = ::canResume, repeatable = false,
+        "▶️\nResume (~)", action = { control("Resume Feed Hold") { controller.resumeFeedHold() } }, enabled = ::canResume, repeatable = false,
     )
     private val controlKeys = editor.bottomKeys + mapOf(
         BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "⏸️\nFeed Hold (!)", action = { control { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
+            "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
             enabled = { connected && !controlPending }, repeatable = false,
         ),
         BottomSoftKeySlot.F3 to SoftKeyDefinition(
@@ -106,23 +107,19 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
     private fun confirmReset() {
         if (!connected || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) control { controller.reset() }
+            if (confirmed) control("Soft Reset") { controller.reset() }
         }
     }
 
-    private fun control(action: suspend () -> Unit) {
+    private fun control(name: String, action: suspend () -> RealtimeOutcome) {
         val activeScope = scope ?: return
-        if (!connected || controlPending || screenStack.top !== this) return
+        if (controlPending || screenStack.top !== this) return
         controlPending = true
         controlError = null
         // The Skiko composition dispatcher can resume inline on a controller thread.
         activeScope.launch(Dispatchers.Main) {
             try {
-                action()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                controlError = failure.message ?: "Controller action failed"
+                showRealtimeFailure(name, action())
             } finally {
                 controlPending = false
             }

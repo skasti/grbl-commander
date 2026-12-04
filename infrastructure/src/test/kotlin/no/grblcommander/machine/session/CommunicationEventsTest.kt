@@ -1,6 +1,5 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.machine.session.CommunicationEvent.*
@@ -131,7 +130,7 @@ class CommunicationEventsTest {
                 assertEquals(Outcome.UNCERTAIN, session.recentCommunication.last().outcome)
                 assertFalse(session.state.value.normalCommandsSynchronized)
                 transport.writeFailure = true
-                assertFailsWith<IOException> { session.sendRealtime(RealtimeCommand.FEED_HOLD) }
+                assertIs<RealtimeOutcome.Unconfirmed>(session.sendRealtime(RealtimeCommand.FEED_HOLD))
                 assertEquals(Outcome.UNCERTAIN, session.recentCommunication.last().outcome)
                 assertEquals(MachineSnapshot.Connection.FAILED, session.state.value.connection)
             } finally { session.close(); session.awaitClosed() }

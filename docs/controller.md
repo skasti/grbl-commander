@@ -47,8 +47,10 @@ retires. Explicit connection and endpoint actions supersede a delayed
 startup attempt. `suppressStartupConnection()` prevents a pending startup from
 winning admission and leaves an admitted handshake running.
 
-`sendRealtime(STATUS_QUERY)` requests a report and `queryStatus()` awaits a
-subsequent one. For Feed Hold and Cycle Start, the Controller selects the
+Realtime methods return [`RealtimeOutcome`](grbl-session.md#realtime-control-and-connection-loss).
+Controller and operation admission failures return `Unavailable` with a reason.
+After admission, Controller returns the session's outcome. `sendRealtime(STATUS_QUERY)`
+completes at the write and `queryStatus()` awaits a subsequent report. For Feed Hold and Cycle Start, the Controller selects the
 current session and applies the active operation's policy before delegation.
 Feed Hold suspends dispatch for that operation. Cycle Start passes the report
 sequence from the session's successful outcome to the operation that approved

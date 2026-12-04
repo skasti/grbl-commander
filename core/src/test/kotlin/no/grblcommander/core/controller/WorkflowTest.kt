@@ -20,6 +20,7 @@ import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
+import kotlin.test.assertIs
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -139,7 +140,9 @@ class WorkflowTest {
         assertEquals("\$I\n", transport.nextNonStatusWrite())
         val setup = assertNotNull(controller.activeOperation.value)
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
-        assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
+        val rejection = assertIs<RealtimeOutcome.Unavailable>(controller.sendRealtime(RealtimeCommand.CYCLE_START))
+        assertEquals("Cycle Start is unavailable during this operation", rejection.reason)
+        assertTrue(transport.drainWrites().all { it == "?" })
         transport.emit("ok\n")
         assertEquals("\$#\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")

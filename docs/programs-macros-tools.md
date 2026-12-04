@@ -31,6 +31,9 @@ available when the controller reports Hold:0. F3 opens Soft Reset confirmation.
 A confirmed reset interrupts the operation. Starting another run requires an
 explicit Cycle Start.
 
+A rejected or unconfirmed operator realtime command opens an acknowledgment
+dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
+
 MDI displays the executing line only for its exact active operation with fresh machine observations. The elapsed estimate uses wall-clock time since the session first observed the accepted Ln. Rejected starts preserve the displayed run.
 The last-sent marker stays available after completion while the row matches the
 sent source. Status reports leave the edit selection and draft intact. The

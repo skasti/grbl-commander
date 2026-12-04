@@ -232,57 +232,80 @@ class Controller(
         }
     }
 
-    suspend fun sendRealtime(command: RealtimeCommand) {
-        if (command == RealtimeCommand.SOFT_RESET) return reset()
-        if (command == RealtimeCommand.CYCLE_START) return cycleStart(requireHold = false)
-        val current = synchronized(gate) {
-            readyConnection().session.also {
-                if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
+    suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
+        RealtimeCommand.SOFT_RESET -> reset()
+        RealtimeCommand.CYCLE_START -> cycleStart(requireHold = false)
+        else -> realtimeRequest {
+            val session = synchronized(gate) {
+                readyConnection().session.also {
+                    if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
+                }
             }
+            if (command == RealtimeCommand.FEED_HOLD) session.feedHold() else session.sendRealtime(command)
         }
-        if (command == RealtimeCommand.FEED_HOLD) current.feedHold().getOrThrow()
-        else current.sendRealtime(command)
     }
 
     suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
 
-    suspend fun resumeFeedHold() = cycleStart(requireHold = true)
+    suspend fun resumeFeedHold(): RealtimeOutcome = cycleStart(requireHold = true)
 
-    private suspend fun cycleStart(requireHold: Boolean) {
-        val (current, onWritten) = synchronized(gate) {
+    private suspend fun cycleStart(requireHold: Boolean): RealtimeOutcome = realtimeRequest {
+        val (session, onWritten) = synchronized(gate) {
             val session = readyConnection().session
-            session to active.value?.prepareCycleStart(session.state.value)
+            val onWritten = try {
+                active.value?.prepareCycleStart(session.state.value)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: IllegalStateException) {
+                return@realtimeRequest RealtimeOutcome.Unavailable(
+                    rejected.message ?: "The active operation rejected Cycle Start",
+                )
+            }
+            session to onWritten
         }
-        val outcome = current.cycleStart(requireHold).getOrThrow()
-        onWritten?.invoke(outcome.reportSequence)
+        val outcome = session.cycleStart(requireHold)
+        if (outcome is RealtimeOutcome.Success) onWritten?.invoke(outcome.reportSequence)
+        outcome
     }
 
     private fun readyConnection(): Connection {
-        val entry = checkNotNull(connection) { "No controller connected" }
-        check(owner.isActive && entry.phase == ConnectionPhase.READY &&
-            entry.session.state.value.connection == MachineSnapshot.Connection.CONNECTED) {
-            "Controller session is unavailable"
+        val entry = connection ?: throw RealtimeAdmissionRejected("No controller connected")
+        if (!owner.isActive || entry.phase != ConnectionPhase.READY ||
+            entry.session.state.value.connection != MachineSnapshot.Connection.CONNECTED
+        ) {
+            throw RealtimeAdmissionRejected("Controller session is unavailable")
         }
         return entry
     }
 
-    suspend fun reset() {
-        synchronized(gate) { readyConnection().session }.reset().getOrThrow()
+    suspend fun reset(): RealtimeOutcome = realtimeRequest {
+        synchronized(gate) { readyConnection().session }.reset()
     }
 
     /** Issue a coordinated firmware Stop for the exact active reservation. */
-    suspend fun stop(operation: Operation): RealtimeOutcome {
+    suspend fun stop(operation: Operation): RealtimeOutcome = realtimeRequest {
         val selected = synchronized(gate) {
-            check(active.value === operation) { "The operation is no longer active" }
+            if (active.value !== operation) throw RealtimeAdmissionRejected("The operation is no longer active")
             readyConnection()
         }
-        return selected.session.stop { installBarrier ->
+        selected.session.stop { installBarrier ->
             synchronized(gate) {
-                check(active.value === operation && readyConnection() === selected) {
-                    "The operation is no longer active"
+                if (active.value !== operation || readyConnection() !== selected) {
+                    throw RealtimeAdmissionRejected("The operation is no longer active")
                 }
                 installBarrier()
             }
+        }
+    }
+
+    private class RealtimeAdmissionRejected(override val message: String) : IllegalStateException(message)
+
+    private suspend inline fun realtimeRequest(action: () -> RealtimeOutcome): RealtimeOutcome {
+        currentCoroutineContext().ensureActive()
+        return try {
+            action()
+        } catch (rejected: RealtimeAdmissionRejected) {
+            RealtimeOutcome.Unavailable(rejected.message)
         }
     }
 

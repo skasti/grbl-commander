@@ -200,10 +200,10 @@ command synchronization. The report must be no more than three seconds old,
 with completed Hold:0 or, when allowed by the request, Idle. An alarm or
 unresolved Stop or Reset blocks Cycle Start.
 
-`feedHold()`, `cycleStart(requireHold)`, `reset()` and `stop()` return
+`sendRealtime()`, `feedHold()`, `cycleStart(requireHold)`, `reset()` and `stop()` return
 `RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
-session observation at the command's completion point. Feed Hold and Cycle
-Start complete after the transport write. Reset and Stop complete at their
+session observation at the command's completion point. Feed Hold, Cycle Start
+and realtime status requests complete after the transport write. Reset and Stop complete at their
 respective firmware boundaries. The status can be absent, such as when Stop
 is confirmed without a subsequent report. For Feed Hold and Cycle Start, the
 status can predate the write. `Unavailable` means the command is known to

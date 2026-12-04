@@ -34,6 +34,9 @@ and restore the unsent draft. See [command recall ingestion](#terminal-subscript
 
 ## Realtime controls and softkey pages
 
+A rejected or unconfirmed operator realtime command opens an acknowledgment
+dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
+
 ### Bottom softkeys
 
 The softkeys along the bottom of the Terminal provide command controls, history

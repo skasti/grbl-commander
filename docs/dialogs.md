@@ -54,3 +54,12 @@ disabled actions. F7 is present only for multiple pages and wraps after the
 last page. F8 returns the cancellation value. The selector replaces both
 softkey banks. Keep data acquisition and feature-specific choices in the
 calling mode, as in the [connection form](controller-connection.md#connection-form).
+
+
+## Realtime failure dialogs
+
+Terminal and MDI open a workspace modal after an operator action returns a
+realtime failure. The title names the action. The message includes the reason
+and says whether the command was unsent or its outcome could not be confirmed.
+F1 **OK** acknowledges and dismisses the modal. Background status polling
+does not open this dialog.

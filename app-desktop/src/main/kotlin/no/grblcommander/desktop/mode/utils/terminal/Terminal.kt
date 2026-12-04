@@ -53,6 +53,7 @@ import no.grblcommander.core.connection.description
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
 import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
+import no.grblcommander.desktop.ui.components.dialogs.showRealtimeFailure
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
@@ -60,6 +61,7 @@ import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Persistent Util root, observing the application connection rather than owning I/O. */
 class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(Unit) {
@@ -101,8 +103,8 @@ class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(U
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1) { connection.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = ::canCycleStart, repeatable = false),
-                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2) { connection.sendRealtime(RealtimeCommand.FEED_HOLD) } }, enabled = { connected && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1, "Cycle Start") { connection.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = ::canCycleStart, repeatable = false),
+                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2, "Feed Hold") { connection.sendRealtime(RealtimeCommand.FEED_HOLD) } }, enabled = { connected && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
@@ -135,21 +137,22 @@ class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(U
         if (screenStack.top === this) ControllerConnectionSettings(settings).open(this)
     }
 
-    private fun realtime(slot: BottomSoftKeySlot, action: suspend () -> Unit) {
-        if (!connected || realtimeBusy[slot] == true || screenStack.top !== this) return
+    private fun realtime(slot: BottomSoftKeySlot, name: String, action: suspend () -> RealtimeOutcome) {
+        if (realtimeBusy[slot] == true || screenStack.top !== this) return
         realtimeBusy[slot] = true
-        scope?.launch {
-            try { action() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { localError = "Local control failure; result may be uncertain: ${error.message}" }
-            finally { realtimeBusy[slot] = false }
+        scope?.launch(Dispatchers.Main) {
+            try {
+                showRealtimeFailure(name, action())
+            } finally {
+                realtimeBusy[slot] = false
+            }
         } ?: run { realtimeBusy[slot] = false }
     }
 
     private fun confirmReset() {
         if (!connected || connection.state.value.resetInProgress || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) realtime(BottomSoftKeySlot.F1) { connection.reset() }
+            if (confirmed) realtime(BottomSoftKeySlot.F1, "Soft Reset") { connection.reset() }
         }
     }
 

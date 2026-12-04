@@ -199,10 +199,12 @@ class ObservationsTest {
             state.value = state.value.copy(connection = MachineSnapshot.Connection.CONNECTED)
         }
 
-        override suspend fun sendRealtime(command: RealtimeCommand) {
+        override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome {
             assertEquals(RealtimeCommand.STATUS_QUERY, command)
             polls++
             onPoll()
+            val snapshot = state.value
+            return RealtimeOutcome.Success(snapshot.status, snapshot.reportSequence, snapshot.commandEpoch)
         }
 
         override suspend fun reset(): RealtimeOutcome {

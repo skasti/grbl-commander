@@ -181,14 +181,11 @@ class GrblMachineSession(
         }
     }
 
-    override suspend fun sendRealtime(command: RealtimeCommand) {
-        val outcome = when (command) {
-            RealtimeCommand.SOFT_RESET -> reset()
-            RealtimeCommand.FEED_HOLD -> feedHold()
-            RealtimeCommand.CYCLE_START -> cycleStart(requireHold = false)
-            RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
-        }
-        outcome.getOrThrow()
+    override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
+        RealtimeCommand.SOFT_RESET -> reset()
+        RealtimeCommand.FEED_HOLD -> feedHold()
+        RealtimeCommand.CYCLE_START -> cycleStart(requireHold = false)
+        RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
     }
 
     override suspend fun feedHold(): RealtimeOutcome = writeRealtime(RealtimeCommand.FEED_HOLD)
@@ -274,7 +271,7 @@ class GrblMachineSession(
                 }
                 var result: RealtimeOutcome.Success? = null
                 while (result == null) {
-                    sendRealtime(RealtimeCommand.STATUS_QUERY)
+                    sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
                     withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                         state.first { snapshot ->
                             isTerminal(snapshot.connection) || synchronized(gate) { resetReady(attempt) }
@@ -379,7 +376,7 @@ class GrblMachineSession(
             attempt.writeCompleted = true
         }
         while (true) {
-            sendRealtime(RealtimeCommand.STATUS_QUERY)
+            sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
             withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                 state.first { snapshot ->
                     synchronized(gate) {
@@ -445,7 +442,7 @@ class GrblMachineSession(
         val sequence = synchronized(gate) { checkUsable(); state.value.reportSequence }
         try {
             withTimeout(commandTimeout) {
-                sendRealtime(RealtimeCommand.STATUS_QUERY)
+                sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
                 val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
                 synchronized(gate) { checkUsable() }
                 checkNotNull(observed.status)

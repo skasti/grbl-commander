@@ -1,6 +1,7 @@
 package no.grblcommander.desktop.mode.utils.terminal
 
 import androidx.compose.material3.MaterialTheme
+import java.io.IOException
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,6 +12,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlin.test.*
 import kotlinx.coroutines.*
+import no.grblcommander.core.connection.ControllerEndpoint
+import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
@@ -266,6 +269,34 @@ class TerminalTest {
             assertEquals("\u0018", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.resetInProgress }
             runOnIdle { assertSame(f.terminal, f.util.top) }
+        }
+    }
+
+    @Test fun `realtime failures distinguish unsent commands from unconfirmed writes`() = runAtScreenshotSizes { screenshot ->
+        Fixture().use { f ->
+            runBlocking {
+                f.owner.connect(ControllerEndpoint.Tcp("localhost", 4321, PostConnectActions(parameters = false, parserState = false)))
+            }
+            assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            hostApplication(f)
+            val acknowledge = onNodeWithTag("softkey-F1")
+            acknowledge.assertIsEnabled().performClick()
+            waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
+            onNodeWithText("The command was not sent. Cycle Start is unavailable during this operation").assertIsDisplayed()
+            assertTrue(f.transport.drainWrites().all { it == "?" })
+            screenshot("terminal-realtime-unavailable")
+            acknowledge.assertTextContains("OK").performClick()
+            onNodeWithTag("terminal-prompt").assertIsDisplayed()
+            runBlocking { f.transport.emit("ok\n") }
+
+            f.transport.onWrite = { if (it == "!") throw IOException("Feed Hold handoff failed") }
+            onNodeWithTag("softkey-F2").performClick()
+            waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
+            onNodeWithText("The command outcome could not be confirmed. Feed Hold handoff failed").assertIsDisplayed()
+            assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            screenshot("terminal-realtime-unconfirmed")
+            acknowledge.assertTextContains("OK").performClick()
+            onNodeWithTag("terminal-prompt").assertIsDisplayed()
         }
     }
 
