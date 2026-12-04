@@ -184,21 +184,21 @@ class GrblMachineSession(
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> reset()
         RealtimeCommand.FEED_HOLD -> feedHold()
-        RealtimeCommand.CYCLE_START -> cycleStart(requireHold = false)
+        RealtimeCommand.CYCLE_START -> cycleStart()
         RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
     }
 
     override suspend fun feedHold(): RealtimeOutcome = writeRealtime(RealtimeCommand.FEED_HOLD)
 
-    override suspend fun cycleStart(requireHold: Boolean): RealtimeOutcome =
+    override suspend fun cycleStart(): RealtimeOutcome =
         writeRealtime(RealtimeCommand.CYCLE_START) { snapshot ->
             val controllerState = snapshot.status?.state
             val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
-            val idleAllowed = !requireHold && controllerState?.type == ControllerStateType.IDLE
+            val idle = controllerState?.type == ControllerStateType.IDLE
             val age = snapshot.reportedAt?.let { JavaDuration.between(it, Instant.now()) }
             val fresh = age != null && !age.isNegative && age <= CYCLE_START_STATUS_MAX_AGE
             check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
-                snapshot.alarmCode == null && fresh && (holdComplete || idleAllowed)) {
+                snapshot.alarmCode == null && fresh && (holdComplete || idle)) {
                 "Cycle Start requires eligible fresh Idle or Hold:0"
             }
         }

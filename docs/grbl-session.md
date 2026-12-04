@@ -195,12 +195,12 @@ Ordinary `?` remains available on controllers without that extension.
 
 Status and real-time writes bypass normal admission and acknowledgment waits.
 The session serializes each realtime byte and checks the connection at its
-writer. For `cycleStart(requireHold)`, it also checks the latest status and
+writer. For `cycleStart()`, it also checks the latest status and
 command synchronization. The report must be no more than three seconds old,
-with completed Hold:0 or, when allowed by the request, Idle. An alarm or
+with completed Hold:0 or Idle. An alarm or
 unresolved Stop or Reset blocks Cycle Start.
 
-`sendRealtime()`, `feedHold()`, `cycleStart(requireHold)`, `reset()` and `stop()` return
+`sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
 `RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
 session observation at the command's completion point. Feed Hold, Cycle Start
 and realtime status requests complete after the transport write. Reset and Stop complete at their

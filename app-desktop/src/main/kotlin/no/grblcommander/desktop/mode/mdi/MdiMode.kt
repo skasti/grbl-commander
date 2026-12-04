@@ -46,20 +46,17 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
     private var dispatchPaused by mutableStateOf(false)
     private var scope: CoroutineScope? = null
     private var controlPending by mutableStateOf(false)
-    private var resumePending by mutableStateOf(false)
-    private val controlsBusy get() = controlPending || resumePending
+    private var cycleStartPending by mutableStateOf(false)
+    private val controlsBusy get() = controlPending || cycleStartPending
     private var controlError by mutableStateOf<String?>(null)
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
     override val rightKeys = editor.rightKeys
 
-    private val start = SoftKeyDefinition(
-        "▶️\nCycle Start", action = ::startOperation, enabled = ::canStartOperation, repeatable = false,
-    )
-    private val resume = SoftKeyDefinition(
-        "▶️\nResume (~)", action = { control("Resume Feed Hold", resuming = true) { controller.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = ::canResume, repeatable = false,
-    )
-    private val controlKeys = editor.bottomKeys + mapOf(
+    override val bottomKeys = editor.bottomKeys + mapOf(
+        BottomSoftKeySlot.F1 to SoftKeyDefinition(
+            "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
+        ),
         BottomSoftKeySlot.F2 to SoftKeyDefinition(
             "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
             enabled = { connected && !controlsBusy }, repeatable = false,
@@ -70,12 +67,15 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
                 !connectionState.resetInProgress }, repeatable = false,
         ),
     )
-    private val startKeys = controlKeys + (BottomSoftKeySlot.F1 to start)
-    private val resumeKeys = controlKeys + (BottomSoftKeySlot.F1 to resume)
-    override val bottomKeys get() =
-        if (dispatchPaused) resumeKeys else startKeys
+    private val requestsRealtimeCycleStart get() =
+        dispatchPaused || connectionState.status?.state?.type == ControllerStateType.HOLD
 
-    private fun canStartOperation(): Boolean = !controlsBusy && startBlockReason(connectionState) == null
+    private fun canCycleStart(): Boolean =
+        if (requestsRealtimeCycleStart) {
+            connected && !cycleStartPending && connectionState.status?.state?.type != ControllerStateType.RUN
+        } else {
+            !controlsBusy && startBlockReason(connectionState) == null
+        }
 
     private fun startBlockReason(state: MachineSnapshot): String? = when {
         !connected -> "Controller is disconnected."
@@ -89,11 +89,12 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         else -> null
     }
 
-    private fun canResume(): Boolean =
-        dispatchPaused && connected && !resumePending && connectionState.status?.state?.type != ControllerStateType.RUN
-
-    private fun startOperation() {
-        if (screenStack.top !== this || !canStartOperation()) return
+    private fun cycleStart() {
+        if (screenStack.top !== this || !canCycleStart()) return
+        if (requestsRealtimeCycleStart) {
+            control("Cycle Start", cycleStarting = true) { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
+            return
+        }
         controlError = null
         try {
             val run = GCodeOperation(editor.source, CommandSource.MDI)
@@ -112,18 +113,18 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         }
     }
 
-    private fun control(name: String, resuming: Boolean = false, action: suspend () -> RealtimeOutcome) {
+    private fun control(name: String, cycleStarting: Boolean = false, action: suspend () -> RealtimeOutcome) {
         val activeScope = scope ?: return
-        val pending = if (resuming) resumePending else controlsBusy
+        val pending = if (cycleStarting) cycleStartPending else controlsBusy
         if (pending || screenStack.top !== this) return
-        if (resuming) resumePending = true else controlPending = true
+        if (cycleStarting) cycleStartPending = true else controlPending = true
         controlError = null
         // The Skiko composition dispatcher can resume inline on a controller thread.
         activeScope.launch(Dispatchers.Main) {
             try {
                 showRealtimeFailure(name, action())
             } finally {
-                if (resuming) resumePending = false else controlPending = false
+                if (cycleStarting) cycleStartPending = false else controlPending = false
             }
         }
     }
@@ -167,7 +168,7 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
                             Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!editingLocked) {
+                        if (!editingLocked && currentConnection.status?.state?.type != ControllerStateType.HOLD) {
                             startBlockReason(currentConnection)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }

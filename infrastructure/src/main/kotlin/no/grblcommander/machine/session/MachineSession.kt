@@ -50,7 +50,7 @@ interface MachineSession : Closeable {
      * Validate the latest status at the session writer before sending Cycle Start.
      * Success includes the report sequence observed after the write.
      */
-    suspend fun cycleStart(requireHold: Boolean): RealtimeOutcome =
+    suspend fun cycleStart(): RealtimeOutcome =
         RealtimeOutcome.Unavailable("Cycle Start is unavailable for this session")
     /**
      * Explicitly reset once and await an initialization banner plus a fresh status report

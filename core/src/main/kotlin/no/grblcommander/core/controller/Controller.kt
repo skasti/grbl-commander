@@ -234,7 +234,7 @@ class Controller(
 
     suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> reset()
-        RealtimeCommand.CYCLE_START -> cycleStart(requireHold = false)
+        RealtimeCommand.CYCLE_START -> cycleStart()
         else -> realtimeRequest {
             val session = synchronized(gate) {
                 readyConnection().session.also {
@@ -247,9 +247,7 @@ class Controller(
 
     suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
 
-    suspend fun resumeFeedHold(): RealtimeOutcome = cycleStart(requireHold = true)
-
-    private suspend fun cycleStart(requireHold: Boolean): RealtimeOutcome = realtimeRequest {
+    private suspend fun cycleStart(): RealtimeOutcome = realtimeRequest {
         val (session, onWritten) = synchronized(gate) {
             val session = readyConnection().session
             val onWritten = try {
@@ -263,7 +261,7 @@ class Controller(
             }
             session to onWritten
         }
-        val outcome = session.cycleStart(requireHold)
+        val outcome = session.cycleStart()
         if (outcome is RealtimeOutcome.Success) onWritten?.invoke(outcome.reportSequence)
         outcome
     }

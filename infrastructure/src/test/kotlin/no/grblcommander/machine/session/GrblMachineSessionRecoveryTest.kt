@@ -141,7 +141,7 @@ class GrblMachineSessionRecoveryTest {
                 assertEquals("!", transport.writes.receive())
                 transport.emit("<Hold:0>\n")
                 session.state.first { it.status?.executionState == "Hold:0" }
-                val start = async(start = CoroutineStart.UNDISPATCHED) { session.cycleStart(requireHold = true) }
+                val start = async(start = CoroutineStart.UNDISPATCHED) { session.cycleStart() }
                 transport.emit("<Hold:1>\n")
                 session.state.first { it.status?.executionState == "Hold:1" }
                 releaseWriter.complete(Unit)
@@ -154,7 +154,7 @@ class GrblMachineSessionRecoveryTest {
 
                 transport.emit("<Hold:0>\n")
                 val ready = session.state.first { it.status?.executionState == "Hold:0" }
-                val written = assertIs<RealtimeOutcome.Success>(session.cycleStart(requireHold = true))
+                val written = assertIs<RealtimeOutcome.Success>(session.cycleStart())
                 assertEquals("~", transport.writes.receive())
                 assertEquals(RealtimeOutcome.Success(ready.status, ready.reportSequence, ready.commandEpoch), written)
             } finally {

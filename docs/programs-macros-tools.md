@@ -19,19 +19,18 @@ editor, with one grid unit between them.
 
 ## MDI execution
 
-F1 starts the saved buffer when the shared connection admits a new operation.
-MDI shows the condition blocking Cycle Start when a new run is unavailable.
+F1 is labeled **Cycle Start**. When the controller is Idle and no operation is
+active, it starts a [G-code operation](machine-operations.md#g-code-operations)
+from the saved buffer. MDI shows why a new run is blocked when it cannot start.
 During an active run, MDI shows the saved rows in the editor's
-[read-only mode](gcode-editor.md#source-and-input). MDI starts one
-[core operation](machine-operations.md#g-code-operations) from the saved
-lines and displays the result of that run across mode changes.
+[read-only mode](gcode-editor.md#source-and-input) and retains the run across
+mode changes.
 
-F2 sends Feed Hold. While the active MDI operation has paused dispatch,
-F1 shows Resume. The button is disabled during Run and while a Resume request
-is in progress. When connected in another state, Resume requests Cycle Start
-for the same operation. The Controller and session validate the request,
-including when an external Cycle Start has let firmware drain its queue and
-return to Idle while unsent lines are still paused.
+F2 sends Feed Hold. F1 requests realtime Cycle Start when the machine reports
+Hold or the active MDI operation has paused dispatch. This includes an eligible
+Idle after an external Cycle Start lets the firmware drain its queued moves.
+F1 is disabled during Run and while a Cycle Start request is pending.
+Controller, the operation and the session validate realtime requests.
 
 F3 opens Soft Reset confirmation. A confirmed reset interrupts the operation.
 Starting another run requires an explicit Cycle Start.

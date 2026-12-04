@@ -68,7 +68,7 @@ class ControllerTest {
         assertTrue(transport.drainWrites().all { it == "?" })
 
         report(controller, transport, "Hold:0")
-        controller.resumeFeedHold()
+        controller.sendRealtime(RealtimeCommand.CYCLE_START)
         assertEquals("~", transport.nextNonStatusWrite())
         assertTrue(transport.drainWrites().all { it == "?" })
         report(controller, transport, "Run")
@@ -112,7 +112,7 @@ class ControllerTest {
         report(controller, transport, "Hold:0")
         assertTrue(transport.drainWrites().all { it == "?" })
 
-        controller.resumeFeedHold()
+        controller.sendRealtime(RealtimeCommand.CYCLE_START)
         assertEquals("~", transport.nextNonStatusWrite())
         report(controller, transport, "Run")
         assertEquals("N3 G0 X3\n", transport.nextNonStatusWrite())
