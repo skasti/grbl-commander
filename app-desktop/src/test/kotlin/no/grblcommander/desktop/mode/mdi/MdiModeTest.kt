@@ -141,7 +141,12 @@ class MdiModeTest {
             assertEquals("!", fixture.nextCommand())
             fixture.report("<Hold:1|Ln:50>")
             waitUntilExactlyOneExists(hasText("Held", substring = true), timeoutMillis = 5_000)
-            start.assertTextContains("Resume", substring = true).assertIsNotEnabled()
+            start.assertTextContains("Resume", substring = true).assertIsEnabled().performClick()
+            waitUntilExactlyOneExists(hasText("Resume Feed Hold"), timeoutMillis = 5_000)
+            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle or Hold:0").assertIsDisplayed()
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+            screenshot("mdi-resume-unavailable")
+            start.assertTextContains("OK").performClick()
             fixture.report("<Hold:0>")
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             start.assertTextContains("Resume", substring = true).assertIsEnabled()
@@ -177,6 +182,44 @@ class MdiModeTest {
             input.performKeyInput { pressKey(Key.Enter) }
             onNode(finalSent, useUnmergedTree = true).assertDoesNotExist()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+    }
+
+    @Test fun `paused dispatch shows Resume during Run and continues from Idle without replay`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            saveLine("N10 G1 X1")
+            saveLine("N20 G1 X2")
+            val start = onNodeWithTag("softkey-F1")
+            start.performClick()
+            assertEquals("N10 G1 X1\n", fixture.nextCommand())
+            val operation = fixture.owner.activeOperation.value as GCodeOperation
+
+            fixture.report("<Run>")
+            onNodeWithTag("softkey-F2").performClick()
+            assertEquals("!", fixture.nextCommand())
+            fixture.report("<Hold:0>")
+            // The firmware resumes externally and drains its own queue while host dispatch stays paused.
+            fixture.report("<Run>")
+            fixture.receive("ok")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and hasText("Resume", substring = true) and isNotEnabled(), timeoutMillis = 5_000)
+            screenshot("mdi-resume-disabled-running")
+            fixture.report("<Idle>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and hasText("Resume", substring = true) and isEnabled(), timeoutMillis = 5_000)
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+            screenshot("mdi-resume-idle")
+
+            start.performClick()
+            assertEquals("~", fixture.nextCommand())
+            fixture.transport.autoStatus = true
+            fixture.report("<Run>")
+            assertEquals("N20 G1 X2\n", fixture.nextCommand())
+            kotlin.test.assertSame(operation, fixture.owner.activeOperation.value)
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { operation.progress.value.acknowledged == 2 }
+            fixture.report("<Idle>")
+            waitUntilExactlyOneExists(hasText("Completed"), timeoutMillis = 5_000)
         }
     }
 

@@ -26,10 +26,15 @@ During an active run, MDI shows the saved rows in the editor's
 [core operation](machine-operations.md#g-code-operations) from the saved
 lines and displays the result of that run across mode changes.
 
-F2 sends Feed Hold. During a controller hold, F1 shows Resume and becomes
-available when the controller reports Hold:0. F3 opens Soft Reset confirmation.
-A confirmed reset interrupts the operation. Starting another run requires an
-explicit Cycle Start.
+F2 sends Feed Hold. While the active MDI operation has paused dispatch,
+F1 shows Resume. The button is disabled during Run and while a Resume request
+is in progress. When connected in another state, Resume requests Cycle Start
+for the same operation. The Controller and session validate the request,
+including when an external Cycle Start has let firmware drain its queue and
+return to Idle while unsent lines are still paused.
+
+F3 opens Soft Reset confirmation. A confirmed reset interrupts the operation.
+Starting another run requires an explicit Cycle Start.
 
 A rejected or unconfirmed operator realtime command opens an acknowledgment
 dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).

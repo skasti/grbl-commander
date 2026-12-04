@@ -41,6 +41,7 @@ when changing visible UI.
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
 | `mdi-running-display-off` | Running MDI program with all three display toggles off |
+| `mdi-resume-unavailable`, `mdi-resume-disabled-running`, `mdi-resume-idle` | Resume rejection during Hold:1 and paused dispatch during Run and Idle |
 | `mdi-held` | Controller Hold with Resume available and an unknown active line |
 | `mdi-reset-confirmation` | Soft Reset confirmation during an MDI run |
 | `mdi-rejected` | Controller rejection identifying the failed MDI line |

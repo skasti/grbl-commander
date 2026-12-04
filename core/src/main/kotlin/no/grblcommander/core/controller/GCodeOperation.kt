@@ -50,6 +50,7 @@ class GCodeOperation internal constructor(
         val executingLineChangedAt: Instant? = null,
         val failedLine: Int? = null,
         val error: String? = null,
+        val dispatchPaused: Boolean = false,
     )
 
     private val state = MutableStateFlow(Progress())
@@ -68,7 +69,7 @@ class GCodeOperation internal constructor(
         heldAfter = sequence
         resumeAfter = null
         currentBuffer?.hold()
-        Unit
+        state.update { it.copy(dispatchPaused = it.phase == Phase.RUNNING) }
     }
 
     internal override fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit = synchronized(gate) {
@@ -105,7 +106,7 @@ class GCodeOperation internal constructor(
                         buffer.invalidate()
                         state.update {
                             if (it.phase in terminal) it else it.copy(
-                                phase = Phase.INTERRUPTED,
+                                phase = Phase.INTERRUPTED, dispatchPaused = false,
                                 error = "Controller session or command correlation lost",
                             )
                         }
@@ -139,10 +140,11 @@ class GCodeOperation internal constructor(
         synchronized(gate) {
             currentBuffer = null
             state.update {
-                if (it.phase in terminal) it.copy(executing = null, executingLineChangedAt = null)
+                if (it.phase in terminal) it.copy(executing = null, executingLineChangedAt = null, dispatchPaused = false)
                 else it.copy(
                     phase = Phase.INTERRUPTED,
                     executing = null, executingLineChangedAt = null,
+                    dispatchPaused = false,
                     error = interruptionReason ?: cause?.message ?: "Execution ended",
                 )
             }
@@ -167,11 +169,11 @@ class GCodeOperation internal constructor(
                     CommandResult.Sent -> it.copy(sent = line)
                     CommandResult.UncertainWrite -> it.copy(uncertainWrite = line)
                     is CommandResult.Interrupted -> it.copy(
-                        phase = Phase.INTERRUPTED, failedLine = line, error = interruptionReason ?: outcome.cause.message,
+                        phase = Phase.INTERRUPTED, dispatchPaused = false, failedLine = line, error = interruptionReason ?: outcome.cause.message,
                     )
                     is CommandResult.Reply -> when {
                         !outcome.acknowledgment.accepted -> it.copy(
-                            phase = Phase.FAILED, failedLine = line, error = "error:${outcome.acknowledgment.errorCode}",
+                            phase = Phase.FAILED, dispatchPaused = false, failedLine = line, error = "error:${outcome.acknowledgment.errorCode}",
                         )
                         else -> it.copy(acknowledged = line)
                     }
@@ -216,6 +218,7 @@ class GCodeOperation internal constructor(
             ) Phase.COMPLETED else it.phase
             it.copy(
                 phase = phase,
+                dispatchPaused = phase == Phase.RUNNING && heldAfter != null,
                 executing = executing.takeUnless { phase == Phase.COMPLETED },
                 executingLineChangedAt = when {
                     phase == Phase.COMPLETED -> null

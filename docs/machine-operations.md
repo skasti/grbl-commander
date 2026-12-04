@@ -113,8 +113,8 @@ position and its session observation timestamp. Retirement clears live execution
 An application-requested Feed Hold pauses admission of new dispatch attempts
 through the [buffer's gate](controller.md). The operation releases the gate
 after an explicit eligible Cycle Start and a subsequent authoritative Run or
-Idle report. A controller-reported Hold describes a firmware-managed pause in
-motion.
+Idle report. The operation publishes this dispatch pause in `Progress.dispatchPaused`.
+A controller-reported Hold describes a firmware-managed pause in motion.
 Dispatch can continue during that pause when the operation's gate is open and
 the session admits commands.
 

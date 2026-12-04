@@ -43,8 +43,11 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
     private var connectionState by mutableStateOf(controller.state.value)
     private var fresh by mutableStateOf(false)
     private var busy by mutableStateOf(false)
+    private var dispatchPaused by mutableStateOf(false)
     private var scope: CoroutineScope? = null
     private var controlPending by mutableStateOf(false)
+    private var resumePending by mutableStateOf(false)
+    private val controlsBusy get() = controlPending || resumePending
     private var controlError by mutableStateOf<String?>(null)
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
@@ -54,25 +57,25 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         "▶️\nCycle Start", action = ::startOperation, enabled = ::canStartOperation, repeatable = false,
     )
     private val resume = SoftKeyDefinition(
-        "▶️\nResume (~)", action = { control("Resume Feed Hold") { controller.resumeFeedHold() } }, enabled = ::canResume, repeatable = false,
+        "▶️\nResume (~)", action = { control("Resume Feed Hold", resuming = true) { controller.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = ::canResume, repeatable = false,
     )
     private val controlKeys = editor.bottomKeys + mapOf(
         BottomSoftKeySlot.F2 to SoftKeyDefinition(
             "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
-            enabled = { connected && !controlPending }, repeatable = false,
+            enabled = { connected && !controlsBusy }, repeatable = false,
         ),
         BottomSoftKeySlot.F3 to SoftKeyDefinition(
             "🔄\nSoft Reset", action = ::confirmReset,
-            enabled = { connected && !controlPending &&
+            enabled = { connected && !controlsBusy &&
                 !connectionState.resetInProgress }, repeatable = false,
         ),
     )
     private val startKeys = controlKeys + (BottomSoftKeySlot.F1 to start)
     private val resumeKeys = controlKeys + (BottomSoftKeySlot.F1 to resume)
     override val bottomKeys get() =
-        if (connectionState.status?.state?.type == ControllerStateType.HOLD) resumeKeys else startKeys
+        if (dispatchPaused) resumeKeys else startKeys
 
-    private fun canStartOperation(): Boolean = !controlPending && startBlockReason(connectionState) == null
+    private fun canStartOperation(): Boolean = !controlsBusy && startBlockReason(connectionState) == null
 
     private fun startBlockReason(state: MachineSnapshot): String? = when {
         !connected -> "Controller is disconnected."
@@ -86,10 +89,8 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         else -> null
     }
 
-    private fun canResume(): Boolean {
-        val state = connectionState.status?.state ?: return false
-        return !controlPending && fresh && state.type == ControllerStateType.HOLD && state.code == 0
-    }
+    private fun canResume(): Boolean =
+        dispatchPaused && connected && !resumePending && connectionState.status?.state?.type != ControllerStateType.RUN
 
     private fun startOperation() {
         if (screenStack.top !== this || !canStartOperation()) return
@@ -111,17 +112,18 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         }
     }
 
-    private fun control(name: String, action: suspend () -> RealtimeOutcome) {
+    private fun control(name: String, resuming: Boolean = false, action: suspend () -> RealtimeOutcome) {
         val activeScope = scope ?: return
-        if (controlPending || screenStack.top !== this) return
-        controlPending = true
+        val pending = if (resuming) resumePending else controlsBusy
+        if (pending || screenStack.top !== this) return
+        if (resuming) resumePending = true else controlPending = true
         controlError = null
         // The Skiko composition dispatcher can resume inline on a controller thread.
         activeScope.launch(Dispatchers.Main) {
             try {
                 showRealtimeFailure(name, action())
             } finally {
-                controlPending = false
+                if (resuming) resumePending = false else controlPending = false
             }
         }
     }
@@ -132,20 +134,21 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         val active by controller.activeOperation.collectAsState(context = Dispatchers.Main)
         val time = rememberCurrentTime()
         val statusFresh = controller.statusIsFresh()
+        val run = operation
+        val progress = run?.progress?.collectAsState(context = Dispatchers.Main)?.value
+        val editingLocked = run != null && active === run
         SideEffect {
             connectionState = currentConnection
             fresh = statusFresh
             busy = active != null
-            editor.readOnly = operation != null && active === operation
+            dispatchPaused = editingLocked && progress?.dispatchPaused == true
+            editor.readOnly = editingLocked
         }
         val compositionScope = rememberCoroutineScope()
         DisposableEffect(compositionScope) {
             scope = compositionScope
             onDispose { scope = null }
         }
-        val run = operation
-        val progress = run?.progress?.collectAsState(context = Dispatchers.Main)?.value
-        val editingLocked = run != null && active === run
         val executingLine = progress?.executing?.takeIf { editingLocked && statusFresh && controller.activeOperation.value === run }
         val sentLine = progress?.sent?.takeIf { line ->
             val index = line - 1
@@ -164,7 +167,7 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
                             Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!editingLocked && currentConnection.status?.state?.type != ControllerStateType.HOLD) {
+                        if (!editingLocked) {
                             startBlockReason(currentConnection)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }
