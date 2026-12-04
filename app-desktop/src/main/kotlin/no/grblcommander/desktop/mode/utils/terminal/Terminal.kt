@@ -55,6 +55,7 @@ import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -100,7 +101,7 @@ class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(U
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1) { connection.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = { realtimeBusy[BottomSoftKeySlot.F1] != true && connected && fresh && observedState.status?.executionState in setOf("Idle", "Hold:0") }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1) { connection.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = ::canCycleStart, repeatable = false),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2) { connection.sendRealtime(RealtimeCommand.FEED_HOLD) } }, enabled = { connected && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
@@ -117,6 +118,12 @@ class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(U
         ),
     )
     override val bottomKeys get() = if (filtersOpen) filterKeys else bottomPages.keys
+
+    private fun canCycleStart(): Boolean {
+        val state = observedState.status?.state ?: return false
+        return realtimeBusy[BottomSoftKeySlot.F1] != true && connected && fresh &&
+            (state.type == ControllerStateType.IDLE || (state.type == ControllerStateType.HOLD && state.code == 0))
+    }
 
     private fun clearView() {
         clearedThrough = connection.trafficCursor

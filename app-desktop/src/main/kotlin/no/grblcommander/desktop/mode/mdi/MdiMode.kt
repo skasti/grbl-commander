@@ -29,6 +29,7 @@ import no.grblcommander.desktop.ui.components.controls.editor.Render
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.navigation.*
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 
@@ -68,7 +69,7 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
     private val startKeys = controlKeys + (BottomSoftKeySlot.F1 to start)
     private val resumeKeys = controlKeys + (BottomSoftKeySlot.F1 to resume)
     override val bottomKeys get() =
-        if (connectionState.status?.executionState?.startsWith("Hold:") == true) resumeKeys else startKeys
+        if (connectionState.status?.state?.type == ControllerStateType.HOLD) resumeKeys else startKeys
 
     private fun canStartOperation(): Boolean = !controlPending && startBlockReason(connectionState) == null
 
@@ -79,12 +80,15 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         state.resetRequired -> "Controller reset is required before sending commands."
         !state.normalCommandsSynchronized -> "Waiting for command responses to synchronize."
         state.alarmCode != null -> "Controller alarm blocks Cycle Start."
-        state.status?.executionState != "Idle" -> "Cycle Start requires the controller to be Idle."
+        state.status?.state?.type != ControllerStateType.IDLE -> "Cycle Start requires the controller to be Idle."
         editor.source.isEmpty() -> "Press Enter to add a line before starting."
         else -> null
     }
 
-    private fun canResume(): Boolean = !controlPending && fresh && connectionState.status?.executionState == "Hold:0"
+    private fun canResume(): Boolean {
+        val state = connectionState.status?.state ?: return false
+        return !controlPending && fresh && state.type == ControllerStateType.HOLD && state.code == 0
+    }
 
     private fun startOperation() {
         if (screenStack.top !== this || !canStartOperation()) return
@@ -163,7 +167,7 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
                             Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!editingLocked && currentConnection.status?.executionState?.startsWith("Hold:") != true) {
+                        if (!editingLocked && currentConnection.status?.state?.type != ControllerStateType.HOLD) {
                             startBlockReason(currentConnection)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }
@@ -210,7 +214,7 @@ class MdiMode(private val controller: Controller) : Screen<Unit>(Unit) {
         return when (progress.phase) {
             GCodeOperation.Phase.READY -> "Starting MDI"
             GCodeOperation.Phase.RUNNING -> {
-                val label = if (connectionState.status?.executionState?.startsWith("Hold:") == true) "Held" else "Running"
+                val label = if (connectionState.status?.state?.type == ControllerStateType.HOLD) "Held" else "Running"
                 "$label · $position$dispatch"
             }
             GCodeOperation.Phase.COMPLETED -> "Completed"
