@@ -1,40 +1,23 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
-import java.time.Duration as JavaDuration
-import java.time.Instant
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
-import no.grblcommander.machine.protocol.ControllerStateType
-import no.grblcommander.machine.protocol.ControllerStatus
-import no.grblcommander.machine.protocol.ControllerAlarm
-import no.grblcommander.machine.protocol.GrblLineDecoder
-import no.grblcommander.machine.protocol.GrblMessage
-import no.grblcommander.machine.protocol.GrblProtocol
+import no.grblcommander.machine.protocol.*
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.MachineTransport
-import kotlin.time.Clock
+import java.io.IOException
+import java.time.Instant
+import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
+import java.time.Duration as JavaDuration
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 private val CYCLE_START_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
