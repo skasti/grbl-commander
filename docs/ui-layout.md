@@ -27,7 +27,7 @@ The outer minimum also includes the platform's title bar and borders.
 Verify legibility and clipping at both configured [screenshot sizes](ui-screenshots.md).
 
 `AppShell` accepts workspace content and optional header controls. `ShellState`
-carries display-only header information, including [connection health and freshness](controller-connection.md#freshness-and-background-polling).
+carries display-only header information, including [connection health and freshness](controller.md#session-and-execution-ownership).
 The header context includes the selected endpoint. The shell renders the active stack's softkeys outside the workspace
 input boundary.
 

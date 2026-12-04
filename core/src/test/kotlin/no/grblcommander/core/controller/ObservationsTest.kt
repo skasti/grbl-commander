@@ -210,6 +210,5 @@ class ObservationsTest {
             command: String, expectedEpoch: Long, onUncertainWrite: () -> Unit, onSent: () -> Unit,
         ): CommandAcknowledgment = error("Unexpected line")
         override suspend fun queryStatus(): ControllerStatus = error("Unexpected status wait")
-        override fun prepareSessionTask(block: suspend () -> Unit): Job = error("Unexpected session task")
     }
 }

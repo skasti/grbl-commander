@@ -745,9 +745,6 @@ class GrblMachineSession(
         }
     }
 
-    override fun prepareSessionTask(block: suspend () -> Unit): Job =
-        scope.launch(start = CoroutineStart.LAZY) { block() }
-
     override fun close() { terminate(IOException("Session closed"), Connection.CLOSED) }
     override suspend fun awaitClosed() { owner.join() }
 }

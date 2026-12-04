@@ -2,7 +2,7 @@
 
 Terminal is the [Util root](controller-connection.md#util-navigation).
 The console observes traffic and submits explicit operator actions through
-the shared connection.
+the application-owned Controller.
 
 ![Terminal with controller traffic, the command prompt, and the G-code keypad](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/terminal-idle-first-letter/1024x720.png)
 
@@ -23,7 +23,7 @@ text editing, selection and paste use Compose text input. Enter or the onscreen
 keyboard Done/Enter action is the only submission action. Held Enter and concurrent
 IME/key submission cannot duplicate a pending request. The prompt applies the
 [normal-line validation rules](grbl-session.md#protocol-framing) and the
-[core admission checks](controller-connection.md#manual-command-admission).
+[core admission checks](machine-operations.md#manual-commands-and-post-connect-work).
 Local admission or failure feedback appears beneath the prompt. A failed
 submission preserves the draft. Success clears the
 unchanged line after acknowledgment, without claiming motion completion. Up/Down
@@ -39,7 +39,7 @@ navigation, and log actions.
 
 | Bottom softkey | Page 1 | Page 2 |
 | --- | --- | --- |
-| F1 | ▶️ Cycle Start. Sends `~` when [core admission](controller-connection.md#manual-command-admission) permits it. | 🔄 Soft Reset. Asks for confirmation before resetting the controller. |
+| F1 | ▶️ Cycle Start. Sends `~` when [core admission](machine-operations.md#manual-commands-and-post-connect-work) permits it. | 🔄 Soft Reset. Asks for confirmation before resetting the controller. |
 | F2 | ⏸️ Feed Hold. Sends `!` to pause motion. | Copy selected text from the log. |
 | F3 | ⬆️ Prev Cmd. Recall the previous command. | 🧹 Clear view. Clear the displayed log. |
 | F4 | ⬇️ Next Cmd. Move forward through command history. | |
@@ -90,7 +90,7 @@ alarm and connection indicators untouched.
 
 ## Terminal subscription and recall
 
-Terminal consumes the [shared traffic stream and diagnostic snapshot](controller-connection.md#traffic-aggregation-and-retention).
+Terminal consumes the [shared traffic stream and diagnostic snapshot](controller.md#polling-and-traffic).
 It uses the [session event categories and TX outcomes](grbl-session.md#communication-events)
 to render rows and update command recall.
 

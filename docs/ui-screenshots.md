@@ -38,7 +38,6 @@ when changing visible UI.
 | `mdi` | New-line draft and saved MDI line with the DRO placeholder and first keypad pages |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
-| `mdi-running-markers-overlap` | Executing and last sent refer to the same row, with only the executing marker visible |
 | `mdi-running-display-off` | Running MDI program with all three display toggles off |
 | `mdi-held` | Controller Hold with Resume available and an unknown active line |
 | `mdi-reset-confirmation` | Soft Reset confirmation during an MDI run |
@@ -56,7 +55,7 @@ when changing visible UI.
 | `connection-active`, `connection-connecting`, `connection-disconnecting`, `connection-interruption-confirmation` | Live/pending lifecycle and interruption confirmation |
 | `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning |
 | `connection-saving`, `connection-saved` | Save admission/progress and successful persistence feedback |
-| `connection-post-connect-progress`, `connection-post-connect-results`, `connection-post-connect-unsynchronized` | Session-owned query progress, correlated rejection/results and unsafe-correlation skip diagnostics |
+| `connection-post-connect-unsynchronized` | Connection form after a post-connect alarm |
 
 ## Screenshot coverage for UI changes
 

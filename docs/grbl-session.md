@@ -5,7 +5,7 @@ boundary. `machine.transport` defines the shared byte-transport contract;
 `machine.transport.tcp` owns TCP I/O, and `machine.transport.serial` owns serial
 I/O, configuration and discovery. The
 [application connection](controller-connection.md) owns session lifetime and
-[aggregates traffic](controller-connection.md#traffic-aggregation-and-retention)
+[aggregates traffic](controller.md#polling-and-traffic)
 from the session events documented here.
 
 ## Transport lifecycle

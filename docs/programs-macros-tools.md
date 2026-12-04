@@ -23,7 +23,7 @@ F1 starts the saved buffer when the shared connection admits a new operation.
 MDI shows the condition blocking Cycle Start when a new run is unavailable.
 During an active run, MDI shows the saved rows in the editor's
 [read-only mode](gcode-editor.md#source-and-input). MDI starts one
-[core operation](machine-operations.md#line-based-operations) from the saved
+[core operation](machine-operations.md#g-code-operations) from the saved
 lines and displays the result of that run across mode changes.
 
 F2 sends Feed Hold. During a controller hold, F1 shows Resume and becomes
@@ -31,7 +31,7 @@ available when the controller reports Hold:0. F3 opens Soft Reset confirmation.
 A confirmed reset interrupts the operation. Starting another run requires an
 explicit Cycle Start.
 
-MDI supplies the editor's executing line from fresh controller observations.
+MDI displays the executing line only for its exact active operation with fresh machine observations. The elapsed estimate uses wall-clock time since the session first observed the accepted Ln. Rejected starts preserve the displayed run.
 The last-sent marker stays available after completion while the row matches the
 sent source. Status reports leave the edit selection and draft intact. The
 status line shows sampled execution progress when available, reports when the
