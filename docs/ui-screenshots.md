@@ -33,6 +33,7 @@ when changing visible UI.
 | `welcome` | Program welcome screen at startup |
 | `terminal` | Util Terminal with the first letter and number pages |
 | `terminal-page-2` | Both second pages with a focused command draft |
+| `terminal-command-interrupted` | Unknown command outcome after disconnection, with the edited prompt retained |
 | `terminal-acknowledged` | Command acknowledged while simulated execution is Run |
 | `terminal-idle-first-letter` | Idle following Run and the first post-command keypress |
 | `mdi` | New-line draft and saved MDI line with the DRO placeholder and first keypad pages |

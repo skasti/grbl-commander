@@ -25,8 +25,10 @@ IME/key submission cannot duplicate a pending request. The prompt applies the
 [normal-line validation rules](grbl-session.md#protocol-framing) and the
 [core admission checks](machine-operations.md#manual-commands-and-post-connect-work).
 Local admission or failure feedback appears beneath the prompt. A failed
-submission preserves the draft. Success clears the
-unchanged line after acknowledgment, without claiming motion completion. Up/Down
+submission preserves the draft and any edits made while waiting. If the session
+closes while Terminal is waiting for an acknowledgment, Terminal reports the
+interruption and unknown command outcome. Success clears an unchanged line after
+acknowledgment, without claiming motion completion. Up/Down
 and F3/F4 on the first bottom-softkey page browse up to 100 recent transport handoffs
 and restore the unsent draft. See [command recall ingestion](#terminal-subscription-and-recall).
 

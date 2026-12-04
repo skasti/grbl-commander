@@ -123,6 +123,31 @@ class TerminalTest {
         }
     }
 
+    @Test fun `disconnect while awaiting acknowledgment reports the interruption and preserves edits`() = runAtScreenshotSizes { screenshot ->
+        Fixture().use { f ->
+            f.connect()
+            host(f)
+            val prompt = onNodeWithTag("terminal-prompt")
+            prompt.performClick().performTextInput("\$I")
+            enter()
+            assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            onNodeWithText("Awaiting command acknowledgment…").assertExists()
+
+            val edited = TextFieldValue("G0 X12", TextRange(3))
+            runOnIdle { f.terminal.prompt = edited }
+            runBlocking { withTimeout(5_000) { f.owner.disconnect() } }
+
+            waitUntilExactlyOneExists(
+                hasText("Command interrupted and its outcome is unknown.", substring = true),
+                timeoutMillis = 5_000,
+            )
+            onNodeWithText("Awaiting command acknowledgment…").assertDoesNotExist()
+            prompt.assertPromptText(edited.text)
+            runOnIdle { assertEquals(edited, f.terminal.prompt) }
+            screenshot("terminal-command-interrupted")
+        }
+    }
+
     @Test fun `keypad-only mouse input works without first focusing the prompt`() = runComposeUiTest {
         Fixture().use { f ->
             f.connect(); host(f)

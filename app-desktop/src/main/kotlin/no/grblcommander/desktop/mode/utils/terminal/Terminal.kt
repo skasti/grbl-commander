@@ -39,6 +39,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.Dispatchers
@@ -160,8 +162,10 @@ class Terminal(private val settings: DesktopConnectionSettings) : Screen<Unit>(U
                     prompt = TextFieldValue()
                     historyIndex = commands.size
                 }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                localError = "Command interrupted and its outcome is unknown. Inspect traffic before submitting again."
+            } catch (error: Exception) {
                 localError = "Command rejected or result uncertain; inspect traffic before submitting again: ${error.message}"
             } finally { submitting = false }
         } ?: run { submitting = false }
