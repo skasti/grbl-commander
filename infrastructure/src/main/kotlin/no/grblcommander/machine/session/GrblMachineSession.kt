@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +30,7 @@ import no.grblcommander.machine.protocol.GrblMessage
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.MachineTransport
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -521,6 +521,7 @@ class GrblMachineSession(
 
     private fun receive(line: String) = synchronized(gate) {
         val message = GrblProtocol.parse(line)
+        val receivedAt = Instant.now()
         val category = when (message) {
             is GrblMessage.Status -> CommunicationEvent.Category.STATUS
             GrblMessage.Ok -> CommunicationEvent.Category.ACKNOWLEDGMENT
@@ -532,85 +533,103 @@ class GrblMachineSession(
         traffic.publish(CommunicationEvent.Direction.RX, category, line, CommunicationEvent.Outcome.RECEIVED)
         if (terminal()) return@synchronized
         when (message) {
-            is GrblMessage.Status -> {
-                if (message.report.fields["FW"] == "grblHAL") grblHalIdentified = true
-                val previous = state.value
-                val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
-                val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
-                val reportedAt = Instant.now()
-                val lineNumber = message.report.executingLineNumber
-                val observed = previous.copy(
-                    status = message.report, reportedAt = reportedAt,
-                    executingLineChangedAt = when (lineNumber) {
-                        null -> null
-                        previous.status?.executingLineNumber -> previous.executingLineChangedAt ?: reportedAt
-                        else -> reportedAt
-                    },
-                    reportSequence = previous.reportSequence + 1, alarmCode = code,
-                    alarmDescription = code?.let { alarmDescriptions[it] },
-                )
-                if (message.report.blockingCriticalEvent == true && !blockingAlarmLatched) {
-                    blockingAlarmLatched = true
-                    resetBoundaryEstablished = false
-                    resetClearedAlarmCode = null
-                    commandEpoch++
-                    discardPending(CommandCorrelationException("Controller reports a blocking critical event; reset required"))
-                } else if (message.report.isAlarm && (!wasAlarm || code != previous.alarmCode)) {
-                    observeAlarm(code, fromStatus = true)
-                }
-                if (!message.report.isAlarm) resetClearedAlarmCode = null
-                refreshSynchronization(observed)
-            }
+            is GrblMessage.Status -> handleStatusMessage(message, receivedAt)
             GrblMessage.Ok -> acknowledge(null)
             is GrblMessage.Error -> acknowledge(message.code)
-            is GrblMessage.Alarm -> {
-                val observed = state.value.copy(
-                    lastMessage = line, status = null, reportedAt = null, executingLineChangedAt = null, alarmCode = message.code,
-                    alarmDescription = alarmDescriptions[message.code],
-                )
-                observeAlarm(message.code)
-                refreshSynchronization(observed)
-            }
-            is GrblMessage.Startup -> {
-                if (message.text.startsWith("GrblHAL ", ignoreCase = true)) grblHalIdentified = true
-                stopAttempt?.interrupted = true
-                val attempt = resetAttempt ?: if (state.value.connection == Connection.CONNECTING) null else {
-                    // An external reset is a new boundary, but never resumes application work.
-                    ResetAttempt().also { it.abandoned = true; resetAttempt = it }
-                }
-                if (attempt != null) {
-                    resetClearedAlarmCode = state.value.alarmCode ?: attempt.alarmCodeBeforeReset
-                    resetBoundaryEstablished = !attempt.abandoned
-                    invalidateForReset(attempt)
-                    if (attempt.writeStarted || attempt.abandoned) attempt.bannerReportSequence = state.value.reportSequence
-                }
-                discardPending(CommandCorrelationException("Startup banner invalidated the outstanding line"))
-                blockingAlarmLatched = false
-                unownedAcknowledgment = false
-                mutableState.value = state.value.copy(
-                    lastMessage = line, status = null, reportedAt = null, executingLineChangedAt = null, alarmCode = null, alarmDescription = null,
-                )
-                refreshSynchronization()
-            }
-            is GrblMessage.AlarmDescription -> {
-                if (message.code in alarmDescriptions || alarmDescriptions.size < 512) {
-                    alarmDescriptions[message.code] = message.description
-                }
-                if (state.value.alarmCode == message.code) {
-                    mutableState.value = state.value.copy(alarmDescription = message.description)
-                }
-                collectInformation(line)
-            }
-            is GrblMessage.Information -> {
-                if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
-                if (line == "[MSG:Stop]") {
-                    stopAttempt?.takeIf { it.writeStarted && it.feedbackSequence == null }?.let {
-                        it.feedbackSequence = state.value.reportSequence
-                    }
-                }
-                collectInformation(line)
+            is GrblMessage.Alarm -> handleAlarmMessage(line, message)
+            is GrblMessage.Startup -> handleStartupMessage(message, line)
+            is GrblMessage.AlarmDescription -> handleAlarmDescriptionMessage(message, line)
+            is GrblMessage.Information -> handleInformationMessage(line)
+        }
+    }
+
+    private fun handleInformationMessage(line: String) {
+        if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
+        if (line == "[MSG:Stop]") {
+            stopAttempt?.takeIf { it.writeStarted && it.feedbackSequence == null }?.let {
+                it.feedbackSequence = state.value.reportSequence
             }
         }
+        collectInformation(line)
+    }
+
+    private fun handleAlarmDescriptionMessage(message: GrblMessage.AlarmDescription, line: String) {
+        if (message.code in alarmDescriptions || alarmDescriptions.size < 512) {
+            alarmDescriptions[message.code] = message.description
+        }
+        if (state.value.alarmCode == message.code) {
+            mutableState.value = state.value.copy(alarmDescription = message.description)
+        }
+        collectInformation(line)
+    }
+
+    private fun handleStartupMessage(message: GrblMessage.Startup, line: String) {
+        if (message.text.startsWith("GrblHAL ", ignoreCase = true)) grblHalIdentified = true
+        stopAttempt?.interrupted = true
+        val attempt = resetAttempt ?: if (state.value.connection == Connection.CONNECTING) null else {
+            // An external reset is a new boundary, but never resumes application work.
+            ResetAttempt().also { it.abandoned = true; resetAttempt = it }
+        }
+        if (attempt != null) {
+            resetClearedAlarmCode = state.value.alarmCode ?: attempt.alarmCodeBeforeReset
+            resetBoundaryEstablished = !attempt.abandoned
+            invalidateForReset(attempt)
+            if (attempt.writeStarted || attempt.abandoned) attempt.bannerReportSequence = state.value.reportSequence
+        }
+        discardPending(CommandCorrelationException("Startup banner invalidated the outstanding line"))
+        blockingAlarmLatched = false
+        unownedAcknowledgment = false
+        mutableState.value = state.value.copy(
+            lastMessage = line,
+            status = null,
+            reportedAt = null,
+            executingLineChangedAt = null,
+            alarmCode = null,
+            alarmDescription = null,
+        )
+        refreshSynchronization()
+    }
+
+    private fun handleAlarmMessage(line: String, message: GrblMessage.Alarm) {
+        val observed = state.value.copy(
+            lastMessage = line,
+            status = null,
+            reportedAt = null,
+            executingLineChangedAt = null,
+            alarmCode = message.code,
+            alarmDescription = alarmDescriptions[message.code],
+        )
+        observeAlarm(message.code)
+        refreshSynchronization(observed)
+    }
+
+    private fun handleStatusMessage(message: GrblMessage.Status, receivedAt: Instant) {
+        if (message.report.fields["FW"] == "grblHAL") grblHalIdentified = true
+        val previous = state.value
+        val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
+        val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
+        val lineNumber = message.report.executingLineNumber
+        val observed = previous.copy(
+            status = message.report, reportedAt = receivedAt,
+            executingLineChangedAt = when (lineNumber) {
+                null -> null
+                previous.status?.executingLineNumber -> previous.executingLineChangedAt ?: receivedAt
+                else -> receivedAt
+            },
+            reportSequence = previous.reportSequence + 1, alarmCode = code,
+            alarmDescription = code?.let { alarmDescriptions[it] },
+        )
+        if (message.report.blockingCriticalEvent == true && !blockingAlarmLatched) {
+            blockingAlarmLatched = true
+            resetBoundaryEstablished = false
+            resetClearedAlarmCode = null
+            commandEpoch++
+            discardPending(CommandCorrelationException("Controller reports a blocking critical event; reset required"))
+        } else if (message.report.isAlarm && (!wasAlarm || code != previous.alarmCode)) {
+            observeAlarm(code, fromStatus = true)
+        }
+        if (!message.report.isAlarm) resetClearedAlarmCode = null
+        refreshSynchronization(observed)
     }
 
     private fun observeAlarm(code: Int?, fromStatus: Boolean = false) {
