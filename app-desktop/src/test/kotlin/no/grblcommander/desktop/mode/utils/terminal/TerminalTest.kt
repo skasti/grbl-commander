@@ -133,8 +133,11 @@ class TerminalTest {
             assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             onNodeWithText("Awaiting command acknowledgment…").assertExists()
 
-            val edited = TextFieldValue("G0 X12", TextRange(3))
-            runOnIdle { f.terminal.prompt = edited }
+            prompt.performTextReplacement("G0 X12")
+            prompt.performKeyInput {
+                pressKey(Key.Home)
+                repeat(3) { pressKey(Key.DirectionRight) }
+            }
             runBlocking { withTimeout(5_000) { f.owner.disconnect() } }
 
             waitUntilExactlyOneExists(
@@ -142,8 +145,8 @@ class TerminalTest {
                 timeoutMillis = 5_000,
             )
             onNodeWithText("Awaiting command acknowledgment…").assertDoesNotExist()
-            prompt.assertPromptText(edited.text)
-            runOnIdle { assertEquals(edited, f.terminal.prompt) }
+            prompt.assertPromptText("G0 X12")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(3)))
             screenshot("terminal-command-interrupted")
         }
     }
