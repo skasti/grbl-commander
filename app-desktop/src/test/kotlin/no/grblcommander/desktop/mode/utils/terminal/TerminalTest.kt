@@ -126,7 +126,7 @@ class TerminalTest {
     @Test fun `disconnect while awaiting acknowledgment reports the interruption and preserves edits`() = runAtScreenshotSizes { screenshot ->
         Fixture().use { f ->
             f.connect()
-            host(f)
+            hostApplication(f)
             val prompt = onNodeWithTag("terminal-prompt")
             prompt.performClick().performTextInput("\$I")
             enter()
