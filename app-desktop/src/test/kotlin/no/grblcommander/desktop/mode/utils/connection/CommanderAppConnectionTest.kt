@@ -11,7 +11,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.connection.ControllerSettings
+import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import kotlin.math.roundToInt
@@ -26,27 +28,33 @@ import no.grblcommander.configuration.ControllerEndpointPreferences
 
 @OptIn(ExperimentalTestApi::class)
 class CommanderAppConnectionTest {
-    @Test fun `Save supersedes delayed startup without interrupting an admitted handshake`() = runBlocking {
+    @Test fun `Save supersedes delayed startup`() = runBlocking {
         ConnectionSettingsFixture().use { fixture ->
             val saved = fixture.draft.copy(tcpPort = "1234")
             fixture.settings.save(saved)
             fixture.settings.presentationReady().join()
             assertTrue(fixture.transports.isEmpty())
             assertEquals(saved, fixture.settings.load())
+        }
+    }
 
+    @Test fun `Save lets an admitted startup handshake finish`() = runBlocking {
+        ConnectionSettingsFixture().use { fixture ->
+            val saved = fixture.draft.copy(tcpPort = "1234")
+            ControllerSettings(ControllerEndpointPreferences(fixture.preferences)).save(saved)
             fixture.autoStatus = false
-            val settings = DesktopConnectionSettings(fixture.owner,
-                ControllerSettings(ControllerEndpointPreferences(fixture.preferences)), fixture.scope)
-            settings.presentationReady()
-            kotlinx.coroutines.withTimeout(5_000) {
-                fixture.owner.state.first { it.connection == no.grblcommander.machine.session.MachineSnapshot.Connection.CONNECTING }
+            val startup = fixture.settings.presentationReady()
+            withTimeout(5_000) {
+                fixture.owner.state.first { it.connection == Connection.CONNECTING }
             }
-            settings.save(fixture.draft)
+            fixture.settings.save(fixture.draft)
+            val transport = fixture.transports.single()
             assertEquals(saved.endpoint(), fixture.owner.selectedEndpoint.value)
-            assertEquals(1, fixture.transports.size)
-            assertTrue(!fixture.transports.single().closed)
-            settings.stopStartup()
-            assertTrue(fixture.transports.single().closed)
+            assertTrue(!transport.closed)
+            transport.emit("<Idle>\n")
+            withTimeout(5_000) { startup.join() }
+            assertEquals(Connection.CONNECTED, fixture.owner.state.value.connection)
+            assertEquals(fixture.draft, fixture.settings.load())
         }
     }
 

@@ -182,6 +182,8 @@ class MdiModeTest {
     @Test fun `navigation preserves the accepted MDI run and another operation cannot supply its live marker`() = runComposeUiTest {
         ControllerFixture().use { fixture ->
             openMdi(fixture)
+            // This scenario supplies its own Run and Idle reports in order.
+            fixture.transport.autoStatus = false
             saveLine("N10 G1 X1")
             onNodeWithTag("softkey-F1").performClick()
             assertEquals("N10 G1 X1\n", fixture.nextCommand())
