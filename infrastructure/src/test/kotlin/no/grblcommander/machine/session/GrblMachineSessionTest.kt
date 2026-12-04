@@ -42,6 +42,30 @@ class GrblMachineSessionTest {
         return session
     }
 
+    @Test fun `line observation time follows the reported line`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            suspend fun report(fields: String): MachineSnapshot {
+                val previous = session.state.value.reportSequence
+                transport.emit("<Run$fields>\n")
+                return session.state.first { it.reportSequence > previous }
+            }
+            try {
+                val first = report("|Ln:7")
+                assertEquals(assertNotNull(first.reportedAt), first.executingLineChangedAt)
+                assertEquals(first.executingLineChangedAt, report("|Ln:7").executingLineChangedAt)
+                val changed = report("|Ln:9")
+                assertEquals(changed.reportedAt, changed.executingLineChangedAt)
+                assertEquals(null, report("|Ln:x").executingLineChangedAt)
+                assertEquals(null, report("").executingLineChangedAt)
+                val restored = report("|Ln:9")
+                assertEquals(restored.reportedAt, restored.executingLineChangedAt)
+            } finally { session.close(); session.awaitClosed() }
+            assertEquals(null, session.state.value.executingLineChangedAt)
+        }
+    }
+
     @Test fun `handshake status identification and rejection preserve acknowledgment semantics`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()

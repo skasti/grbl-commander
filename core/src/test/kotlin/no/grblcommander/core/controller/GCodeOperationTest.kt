@@ -124,13 +124,15 @@ class GCodeOperationTest {
         report(controller, transport, "Run|Ln:2")
         operation.progress.first { it.executing == 2 }
         report(controller, transport, "Run|Ln:3")
-        operation.progress.first { it.executing == 3 }
+        val timestamp = operation.progress.first { it.executing == 3 }.executingLineChangedAt
+        assertEquals(controller.state.value.executingLineChangedAt, timestamp)
 
         report(controller, transport, "Run|Ln:2")
         operation.progress.first { it.executing == 3 }
         report(controller, transport, "Run|Ln:2")
         yield()
         assertEquals(3, operation.progress.value.executing)
+        assertEquals(timestamp, operation.progress.value.executingLineChangedAt)
 
         report(controller, transport, "Run|Ln:4")
         operation.progress.first { it.executing == 4 }

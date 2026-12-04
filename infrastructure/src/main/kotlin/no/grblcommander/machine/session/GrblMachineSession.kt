@@ -199,7 +199,12 @@ class GrblMachineSession(
     }
 
     override suspend fun sendRealtime(command: RealtimeCommand) {
-        val outcome = if (command == RealtimeCommand.SOFT_RESET) reset() else writeRealtime(command)
+        val outcome = when (command) {
+            RealtimeCommand.SOFT_RESET -> reset()
+            RealtimeCommand.FEED_HOLD -> feedHold()
+            RealtimeCommand.CYCLE_START -> cycleStart(requireHold = false)
+            RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
+        }
         outcome.getOrThrow()
     }
 
