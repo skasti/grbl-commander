@@ -180,7 +180,8 @@ class FileExplorer(
         val path = currentFolder?.let { node ->
             generateSequence(node) { it.parent }.toList().asReversed().drop(1).map { it.folder.name }
         }.orEmpty()
-        val entries = currentFolder?.entries.orEmpty()
+        val count = currentFolder?.entries.orEmpty().size
+        val itemCount = if (count == 1) "1 item" else "$count items"
         val selected = currentFolder?.selectedFile
         val status = when {
             loadingSettings && slot == null -> "Loading root settings…"
@@ -188,9 +189,9 @@ class FileExplorer(
             error != null -> error
             slot == null -> settingsError ?: sourceNotice ?: "No file sources available."
             selected != null && !selected.permissions.read -> "Cannot open ${selected.name}. Permission denied."
-            selected != null -> "${entries.size} items · Selected ${selected.name}"
-            entries.isEmpty() -> "Folder is empty."
-            else -> "${entries.size} items"
+            selected != null -> "$itemCount · Selected ${selected.name}"
+            count == 0 -> "Folder is empty."
+            else -> itemCount
         }
         FileExplorerContent(
             source = slot?.let { sources[it]?.label },

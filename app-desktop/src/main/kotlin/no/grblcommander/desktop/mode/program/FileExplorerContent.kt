@@ -218,7 +218,7 @@ private fun DetailColumns(
         }
         Cell(type, Modifier.width(64.dp), heading)
         Cell(size, Modifier.width(76.dp), heading, TextAlign.End)
-        Cell(modified, Modifier.width(126.dp), heading)
+        Cell(modified, Modifier.width(160.dp), heading)
     }
 }
 
