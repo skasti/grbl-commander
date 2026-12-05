@@ -1,89 +1,228 @@
 package no.grblcommander.desktop.mode.program
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
-import no.grblcommander.desktop.ui.navigation.SoftKeyModifier
+import no.grblcommander.filesystem.File
+import no.grblcommander.filesystem.FileSystemEntry
+import no.grblcommander.filesystem.Folder
 
-/** A typed result from the in-memory file chooser. */
-sealed interface FileExplorerResult {
-    data class Selected(val filename: String) : FileExplorerResult
-    data object Cancelled : FileExplorerResult
-}
+class FileExplorer(
+    private val loadNativeRoots: suspend () -> List<NativeRootConfiguration>,
+    private val controllerRoot: StateFlow<Folder?> = MutableStateFlow(null),
+) : Screen<File?>(null) {
+    private data class Source(val label: String, val resolve: suspend () -> Folder)
 
-/** The file explorer is the screen; no facade, global navigator or filesystem. */
-class FileExplorer(val initialDirectory: String = "/programs") :
-    Screen<FileExplorerResult>(FileExplorerResult.Cancelled) {
+    private val sources = arrayOfNulls<Source>(4)
+    private val browsers = arrayOfNulls<Browser>(4)
+    private val unavailableNativeSlots = mutableStateSetOf<Int>()
+    private var rightDefinitions by mutableStateOf(sourceKeys())
+    override val rightKeys get() = rightDefinitions
 
-    val files: List<ExampleFile> =
-        exampleFiles
-
-    var selectedFile by mutableStateOf<String?>(null)
-        private set
-    private var showInfo by mutableStateOf(false)
+    private var slot by mutableStateOf<Int?>(null)
+    private var browser by mutableStateOf<Browser?>(null)
+    private var loadingSettings by mutableStateOf(true)
+    private var settingsError by mutableStateOf<String?>(null)
+    private var settingsAttempt by mutableStateOf(0)
+    private var request by mutableStateOf(0)
+    private var loading by mutableStateOf(false)
+    private var error by mutableStateOf<String?>(null)
+    private var sourceNotice by mutableStateOf<String?>(null)
 
     override val bottomKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
-            "Select", action = ::selectCurrent, enabled = { selectedFile != null },
+            "Open", enabled = { selectedFile() != null }, action = { selectedFile()?.let { finish(it) } },
+            repeatable = false,
         ),
-        BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "Clear selection", action = { selectedFile = null }, enabled = { selectedFile != null },
+        BottomSoftKeySlot.F5 to SoftKeyDefinition(
+            "Refresh",
+            enabled = { !loadingSettings && (slot != null || settingsError != null || unavailableNativeSlots.isNotEmpty()) },
+            action = ::refresh,
+            repeatable = false,
         ),
-        BottomSoftKeySlot.F8 to SoftKeyDefinition(
-            "Cancel",
-            action = { cancel() }),
-    )
-    override val inheritRightKeys = true
-
-    // Do not expose editor navigation actions while the explorer covers it.
-    private val editorActionUnavailable: () -> Boolean = { false }
-
-    override val rightKeys = mapOf(
-        RightSoftKeySlot.R1 to SoftKeyModifier {
-            it.copy(label = "Editor unavailable", enabled = editorActionUnavailable)
-        },
-        RightSoftKeySlot.R2 to SoftKeyDefinition.Blank,
-        RightSoftKeySlot.R7 to SoftKeyDefinition(
-            "Info", action = { showInfo = !showInfo }, active = { showInfo },
-        ),
+        BottomSoftKeySlot.F8 to SoftKeyDefinition("Cancel", action = { finish(null) }, repeatable = false),
     )
 
-    private fun selectCurrent() { selectedFile?.let { selectFile(it) } }
+    private fun sourceKeys() = RightSoftKeySlot.entries.take(4).mapIndexed { index, key ->
+        key to SoftKeyDefinition(
+            sources[index]?.label ?: if (index == 0) "Controller SD" else "Native $index",
+            enabled = { sourceAvailable(index) },
+            active = { slot == index },
+            action = { if (slot != index) activate(index) },
+        )
+    }.toMap()
 
-    fun selectFile(filename: String): Boolean {
-        require(files.any { it.name == filename }) { "Select a file from this explorer" }
-        return finish(FileExplorerResult.Selected(filename))
+    private fun activate(index: Int?) {
+        slot = index
+        browser = index?.let { browsers[it] }
+        startListing()
     }
 
-    fun cancel(): Boolean = finish(FileExplorerResult.Cancelled)
+    private fun startListing() {
+        request++
+        loading = slot != null
+        error = null
+    }
+
+    private fun selectFolder(node: ExplorerFolder) {
+        val current = browser ?: return
+        if (current.current === node && error == null) return
+        generateSequence(node) { it.parent }.forEach { it.expanded = true }
+        current.current = node
+        startListing()
+    }
+
+    private fun refresh() {
+        if (settingsError != null) settingsAttempt++
+        unavailableNativeSlots.clear()
+        val index = slot
+        if (index == null) {
+            activate(firstSource())
+            return
+        }
+        val current = browser
+        if (error != null && current != null && current.current === current.root) {
+            browsers[index] = null
+            browser = null
+        }
+        startListing()
+    }
+
+    private fun selectedFile(): File? {
+        if (loading || error != null || (slot == 0 && controllerRoot.value !== browser?.root?.folder)) return null
+        return browser?.current?.selectedFile?.takeIf { it.permissions.read }
+    }
+
+    private fun updateController(folder: Folder?) {
+        sources[0] = folder?.let { Source("Controller SD") { it } }
+        if (folder != null) sourceNotice = null
+        browsers[0] = null
+        rightDefinitions = sourceKeys()
+        if (slot == 0) {
+            sourceNotice = if (folder == null) "Controller storage is unavailable." else null
+            activate(if (folder == null) firstSource() else 0)
+        } else if (slot == null && !loadingSettings && folder != null) {
+            activate(0)
+        }
+    }
+
+    private fun sourceAvailable(index: Int): Boolean =
+        sources[index] != null && if (index == 0) controllerRoot.value != null else index !in unavailableNativeSlots
+
+    private fun firstSource(): Int? = sources.indices.firstOrNull(::sourceAvailable)
 
     @Composable
     override fun Content() {
-        Surface(Modifier.padding(32.dp)) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Choose an example file")
-                Text(initialDirectory)
-                Text(selectedFile?.let { "Selected: $it" } ?: "No file selected · F1 disabled")
-                if (showInfo) Text("In-memory fixtures only · Shift+F7 toggles Info")
-                files.forEach { file ->
-                    Button(onClick = { selectedFile = file.name }) { Text(file.name) }
+        val controller by controllerRoot.collectAsState()
+        LaunchedEffect(controller) { updateController(controller) }
+        LaunchedEffect(settingsAttempt) {
+            loadingSettings = true
+            settingsError = null
+            try {
+                loadNativeRoots().forEach { configuration ->
+                    sources[configuration.slot] = Source(configuration.label, configuration::folder)
                 }
-                Button(onClick = ::selectCurrent, enabled = selectedFile != null) { Text("Select file") }
-                Button(onClick = { cancel() }) { Text("Cancel") }
+                rightDefinitions = sourceKeys()
+            } catch (failure: Exception) {
+                ensureActive()
+                settingsError = "Could not load native roots. ${failure.detail()}"
+            } finally {
+                loadingSettings = false
+            }
+            if (slot == null) activate(firstSource())
+        }
+        val listingRequest = request
+        LaunchedEffect(listingRequest) {
+            val index = slot ?: return@LaunchedEffect
+            val source = sources[index] ?: return@LaunchedEffect
+            try {
+                val currentBrowser = browser ?: Browser(ExplorerFolder(source.resolve()))
+                ensureActive()
+                if (listingRequest != request || !isCurrentSource(index, currentBrowser)) return@LaunchedEffect
+                browser = currentBrowser
+                browsers[index] = currentBrowser
+                val current = currentBrowser.current
+                val folder = current.folder
+                val entries = withContext(Dispatchers.Default) {
+                    check(folder.permissions.read) { "Permission denied." }
+                    folder.list().sortedWith(entryOrder)
+                }
+                if (listingRequest != request || !isCurrentSource(index, currentBrowser)) return@LaunchedEffect
+                current.update(entries)
+                loading = false
+            } catch (failure: Exception) {
+                ensureActive()
+                if (listingRequest != request || source !== sources[index]) return@LaunchedEffect
+                val failedChild = browser?.current?.takeIf { it.parent != null }
+                if (index != 0 && failedChild == null) unavailableNativeSlots.add(index)
+                error = "Could not open ${failedChild?.folder?.name ?: source.label}. ${failure.detail()}"
+                loading = false
             }
         }
+
+        val current = browser
+        val currentFolder = current?.current
+        val path = currentFolder?.let { node ->
+            generateSequence(node) { it.parent }.toList().asReversed().drop(1).map { it.folder.name }
+        }.orEmpty()
+        val entries = currentFolder?.entries.orEmpty()
+        val selected = currentFolder?.selectedFile
+        val status = when {
+            loadingSettings && slot == null -> "Loading root settings…"
+            loading -> "Loading folder…"
+            error != null -> error
+            slot == null -> settingsError ?: sourceNotice ?: "No file sources available."
+            selected != null && !selected.permissions.read -> "Cannot open ${selected.name}. Permission denied."
+            selected != null -> "${entries.size} items · Selected ${selected.name}"
+            entries.isEmpty() -> "Folder is empty."
+            else -> "${entries.size} items"
+        }
+        FileExplorerContent(
+            source = slot?.let { sources[it]?.label },
+            path = path,
+            root = current?.root,
+            current = currentFolder,
+            treeScroll = current?.treeScroll,
+            showEntries = error == null,
+            status = status.orEmpty(),
+            notice = if (slot == null) null else listOfNotNull(sourceNotice, settingsError).joinToString(" "),
+            onVisit = ::selectFolder,
+            onToggle = { node ->
+                node.expanded = !node.expanded
+                if (node.expanded && node.entries == null) selectFolder(node)
+            },
+            onSelect = {
+                if (!loading && browser?.current === currentFolder) currentFolder?.selectedFile = it
+            },
+        )
+    }
+
+    private fun isCurrentSource(index: Int, current: Browser): Boolean =
+        index != 0 || controllerRoot.value === current.root.folder
+
+    private class Browser(val root: ExplorerFolder) {
+        var current by mutableStateOf(root)
+        val treeScroll = LazyListState()
     }
 }
+
+private val entryOrder = compareBy<FileSystemEntry> { it is File }
+    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+    .thenBy { it.name }
+
+internal fun Exception.detail(): String = localizedMessage?.takeIf(String::isNotBlank) ?: javaClass.simpleName

@@ -31,6 +31,8 @@ when changing visible UI.
 | Directory | Captured state |
 | --- | --- |
 | `welcome` | Program welcome screen at startup |
+| `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
+| `program-editor`, `program-editor-read-error` | Opened program draft and a failed file read with the previous draft retained |
 | `terminal` | Util Terminal with the first letter and number pages |
 | `terminal-page-2` | Both second pages with a focused command draft |
 | `terminal-command-interrupted` | Unknown command outcome after disconnection, with the edited prompt retained |

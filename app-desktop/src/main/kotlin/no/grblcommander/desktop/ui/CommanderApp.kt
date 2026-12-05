@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.filesystem.NativeRootSettings
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.core.connection.description
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -57,7 +58,7 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
             realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
         }
         mapOf(
-            OperatorMode.Program to ScreenStack(Welcome()),
+            OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings())),
             OperatorMode.Manual to ScreenStack(ManualMode()),
             OperatorMode.Mdi to ScreenStack(MdiMode(connection, reportRealtimeOutcome)),
             OperatorMode.Util to ScreenStack(Terminal(settings, reportRealtimeOutcome)),
