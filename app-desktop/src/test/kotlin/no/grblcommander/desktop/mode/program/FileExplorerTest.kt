@@ -140,7 +140,7 @@ class FileExplorerTest {
             .open(stack, results::add)
         try {
             setContent { ExplorerShell(stack) }
-            waitUntil(5_000) { started.isCompleted }
+            waitUntil(timeoutMillis = 5_000) { started.isCompleted }
             awaitText("Loading folder…")
             onNodeWithTag("softkey-R2").assertIsNotEnabled()
             onNodeWithTag("softkey-R4").assertIsNotEnabled()
@@ -152,7 +152,7 @@ class FileExplorerTest {
             onNodeWithTag("softkey-R3").assertIsSelected()
             onNodeWithText("Controller storage is unavailable.").assertExists()
             release.complete(Unit)
-            waitUntil(5_000) { finished.isCompleted }
+            waitUntil(timeoutMillis = 5_000) { finished.isCompleted }
             onNodeWithTag("entry-obsolete.nc").assertDoesNotExist()
             onNodeWithTag("entry-current.nc").assertExists()
             onNodeWithTag("workspace").performKeyInput { pressKey(Key.F8) }
@@ -253,11 +253,11 @@ class FileExplorerTest {
     }
 
     private fun ComposeUiTest.awaitTag(tag: String) {
-        waitUntil(5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun ComposeUiTest.awaitText(text: String, substring: Boolean = false) {
-        waitUntil(5_000) { onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Composable

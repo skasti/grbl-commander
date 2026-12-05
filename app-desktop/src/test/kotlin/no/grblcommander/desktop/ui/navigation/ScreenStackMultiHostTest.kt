@@ -119,7 +119,7 @@ class ScreenStackMultiHostTest {
         onNodeWithText("Unfinished work").assertExists()
         runOnIdle {
             assertEquals(listOf<String?>(null), innerResults)
-            assertEquals(listOf("accepted"), outerResults)
+            assertEquals(listOf<String?>("accepted"), outerResults)
             assertFalse(inner.cancel())
             assertFalse(outer.cancel())
             assertSame(editor, programStack.top)
