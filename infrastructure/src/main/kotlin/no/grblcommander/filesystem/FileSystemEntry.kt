@@ -14,7 +14,10 @@ interface Folder : FileSystemEntry {
     suspend fun list(): List<FileSystemEntry>
 
     /** Create a new file. An existing file must never be silently overwritten. */
-    suspend fun create(name: String, content: ByteArray = byteArrayOf()): File
+    suspend fun createFile(name: String, content: ByteArray = byteArrayOf()): File
+
+    /** Create an immediate subfolder. Fails if an entry already exists with that name. */
+    suspend fun createFolder(name: String): Folder
 }
 
 interface File : FileSystemEntry {

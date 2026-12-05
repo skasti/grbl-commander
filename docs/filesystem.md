@@ -6,9 +6,10 @@ their immediate parent folder, and the selected `File` is the handle used for
 file operations. Consumers navigate by listing and following parents. Each
 backend interprets names and locations.
 
-`Folder.list()` returns immediate files and folders. `Folder.create()` creates
-a file with the supplied bytes, which default to empty. Creating a new file
-must preserve any known existing file of that name. `File.load()` reads all
+`Folder.list()` returns immediate files and folders. `Folder.createFile()`
+creates a file with the supplied bytes, which default to empty.
+`Folder.createFolder()` creates an empty subfolder. Both create a direct child
+and fail if an entry already exists with that name. `File.load()` reads all
 bytes, `save()` replaces an existing file's contents, and `delete()` removes
 the file. Operations suspend and report failures as exceptions. A successful
 empty listing describes an accessible folder with no visible entries.
@@ -16,9 +17,10 @@ Implementations can reject operations they do not support.
 
 File metadata includes the complete name, a lowercase extension without the
 dot, and observed byte size as a `Long`. Modification time is optional.
-Permissions describe list/load, create/save, and file deletion. Folder delete
-permission is always false. Permissions and metadata describe observations
-when a handle was obtained. The operation itself establishes the result.
+Permissions describe list/load, child creation or file replacement, and file
+deletion. Folder delete permission is always false. Permissions and metadata
+describe observations when a handle was obtained. The operation itself
+establishes the result.
 
 ## Native directories
 
@@ -36,8 +38,9 @@ The native adapter runs JVM file I/O off the UI thread. It exposes regular
 files and directories and omits descendant symbolic links, junctions and
 special files. Names are interpreted by the host filesystem. A native
 extension comes after the last dot, with a leading dot alone treated as part of
-an extensionless name. Creation accepts a single filename and uses exclusive
-creation. Save opens an existing regular file for replacement.
+an extensionless name. File and folder creation accept a single entry name
+and use exclusive creation. Save opens an existing regular file for
+replacement.
 
 The configured path must be absolute. Its first successful resolution binds a
 handle to the canonical root. Operations revalidate the root, check its

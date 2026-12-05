@@ -59,6 +59,7 @@ class FakeFileSystemContractTest : FileSystemContractTest() {
         override val modifiedAt = null
 
         override suspend fun list() = entries
-        override suspend fun create(name: String, content: ByteArray) = throw UnsupportedOperationException()
+        override suspend fun createFile(name: String, content: ByteArray) = throw UnsupportedOperationException()
+        override suspend fun createFolder(name: String) = throw UnsupportedOperationException()
     }
 }

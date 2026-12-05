@@ -112,6 +112,9 @@ private class NativeFileSystem(private val configured: Path) {
     private fun regularFile(path: Path, folder: NativeFolder, attributes: BasicFileAttributes) =
         NativeFile(path.fileName.toString(), folder, metadata(path, attributes, directory = false), attributes.size())
 
+    private fun directory(path: Path, folder: NativeFolder, attributes: BasicFileAttributes) =
+        NativeFolder(path.fileName.toString(), folder, metadata(path, attributes, directory = true))
+
     private inner class NativeFolder(
         override val name: String,
         override val folder: NativeFolder?,
@@ -134,8 +137,7 @@ private class NativeFileSystem(private val configured: Path) {
                         }
                         when {
                             attributes == null -> null
-                            attributes.isDirectory ->
-                                NativeFolder(child.fileName.toString(), this@NativeFolder, metadata(child, attributes, directory = true))
+                            attributes.isDirectory -> directory(child, this@NativeFolder, attributes)
                             attributes.isRegularFile -> regularFile(child, this@NativeFolder, attributes)
                             else -> null
                         }
@@ -146,14 +148,23 @@ private class NativeFileSystem(private val configured: Path) {
             }
         }
 
-        override suspend fun create(name: String, content: ByteArray): File = withContext(Dispatchers.IO) {
-            val child = configured.fileSystem.getPath(name)
-            require(child.root == null && child.fileName?.toString() == name && name.isNotEmpty() && name != "." && name != "..") {
-                "A new file requires a single filename"
-            }
-            val path = checkedFolder(this@NativeFolder).resolve(child)
+        override suspend fun createFile(name: String, content: ByteArray): File = withContext(Dispatchers.IO) {
+            val path = childPath(name)
             Files.write(path, content, WRITE, CREATE_NEW, NOFOLLOW_LINKS)
             regularFile(path, this@NativeFolder, attributes(path))
+        }
+
+        override suspend fun createFolder(name: String): Folder = withContext(Dispatchers.IO) {
+            val path = Files.createDirectory(childPath(name))
+            directory(path, this@NativeFolder, attributes(path))
+        }
+
+        private fun childPath(name: String): Path {
+            val child = configured.fileSystem.getPath(name)
+            require(child.root == null && child.fileName?.toString() == name && name.isNotEmpty() && name != "." && name != "..") {
+                "Creating a child requires a single entry name"
+            }
+            return checkedFolder(this).resolve(child)
         }
     }
 

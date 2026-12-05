@@ -42,7 +42,7 @@ class NativeFileSystemTest : FileSystemContractTest() {
         assertEquals(Permissions(read = true, write = true, delete = false), root.permissions)
         assertTrue(root.list().isEmpty())
 
-        val file = root.create("README")
+        val file = root.createFile("README")
         assertSame(root, file.folder)
         assertEquals(FileExtension.NONE, file.extension)
         assertEquals(0L, file.size)
@@ -50,7 +50,7 @@ class NativeFileSystemTest : FileSystemContractTest() {
         assertContentEquals(byteArrayOf(), file.load())
 
         file.save(byteArrayOf(-1, 12))
-        assertFailsWith<FileAlreadyExistsException> { root.create("README", byteArrayOf(5)) }
+        assertFailsWith<FileAlreadyExistsException> { root.createFile("README", byteArrayOf(5)) }
         assertContentEquals(byteArrayOf(-1, 12), file.load())
         file.save(byteArrayOf(7))
         assertContentEquals(byteArrayOf(7), file.load())
@@ -63,9 +63,27 @@ class NativeFileSystemTest : FileSystemContractTest() {
     }
 
     @Test
+    fun `create a subfolder and use its returned handle`(): Unit = runBlocking {
+        val root = nativeRoot(workspace.toString())
+        val jobs = root.createFolder("jobs")
+
+        assertSame(root, jobs.folder)
+        assertEquals("jobs", jobs.name)
+        assertTrue(jobs.list().isEmpty())
+        val file = jobs.createFolder("nested").createFile("part.nc", byteArrayOf(3))
+
+        val listed = assertIs<Folder>(root.list().single())
+        assertEquals(jobs.name, listed.name)
+        assertEquals("nested", listed.list().single().name)
+        assertFailsWith<FileAlreadyExistsException> { root.createFolder("jobs") }
+        assertFailsWith<FileAlreadyExistsException> { file.folder.createFolder(file.name) }
+        assertContentEquals(byteArrayOf(3), file.load())
+    }
+
+    @Test
     fun `create and list preserve names byte size and modification time`(): Unit = runBlocking {
         val root = nativeRoot(workspace.toString())
-        val file = root.create("Æ Ø.PaRt", byteArrayOf(0, -1))
+        val file = root.createFile("Æ Ø.PaRt", byteArrayOf(0, -1))
         val path = workspace.resolve(file.name)
         val modified = Instant.parse("2026-01-02T03:04:06Z")
         Files.setLastModifiedTime(path, FileTime.fromMillis(modified.toEpochMilliseconds()))
@@ -108,7 +126,8 @@ class NativeFileSystemTest : FileSystemContractTest() {
         val path = Files.createDirectory(workspace.resolve("root"))
         val root = nativeRoot(path.toString())
         for (name in listOf("", ".", "..", "../escape", "child/file", workspace.resolve("escape").toString())) {
-            assertFailsWith<IllegalArgumentException>(name) { root.create(name) }
+            assertFailsWith<IllegalArgumentException>(name) { root.createFile(name) }
+            assertFailsWith<IllegalArgumentException>(name) { root.createFolder(name) }
         }
         assertTrue(root.list().isEmpty())
         assertFalse(Files.exists(workspace.resolve("escape")))
@@ -132,7 +151,7 @@ class NativeFileSystemTest : FileSystemContractTest() {
         assertFailsWith<AccessDeniedException> { original.load() }
         assertFailsWith<AccessDeniedException> { original.save(byteArrayOf(2)) }
         assertFailsWith<AccessDeniedException> { original.delete() }
-        assertFailsWith<FileAlreadyExistsException> { folder.create(original.name) }
+        assertFailsWith<FileAlreadyExistsException> { folder.createFile(original.name) }
         assertContentEquals(byteArrayOf(9), Files.readAllBytes(externalFile))
 
         Files.delete(originalPath)
@@ -140,7 +159,8 @@ class NativeFileSystemTest : FileSystemContractTest() {
         Files.createSymbolicLink(originalPath.parent, external)
         assertTrue(root.list().isEmpty())
         assertFailsWith<AccessDeniedException> { folder.list() }
-        assertFailsWith<AccessDeniedException> { folder.create("escape") }
+        assertFailsWith<AccessDeniedException> { folder.createFile("escape") }
+        assertFailsWith<AccessDeniedException> { folder.createFolder("escape") }
         assertFalse(Files.exists(external.resolve("escape")))
     }
 
@@ -158,7 +178,8 @@ class NativeFileSystemTest : FileSystemContractTest() {
             assertTrue(process.waitFor(10, TimeUnit.SECONDS))
             assertEquals(0, process.exitValue(), process.inputStream.bufferedReader().use { it.readText() })
             assertTrue(root.list().isEmpty())
-            assertFailsWith<AccessDeniedException> { folder.create("escape") }
+            assertFailsWith<AccessDeniedException> { folder.createFile("escape") }
+            assertFailsWith<AccessDeniedException> { folder.createFolder("escape") }
             assertFalse(Files.exists(external.resolve("escape")))
         } finally {
             process.destroyForcibly()
