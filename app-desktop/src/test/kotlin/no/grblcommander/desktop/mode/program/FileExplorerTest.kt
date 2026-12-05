@@ -22,6 +22,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import no.grblcommander.core.filesystem.NativeRootConfiguration
+import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.Screen
@@ -62,10 +63,13 @@ class FileExplorerTest {
             NativeRootConfiguration(2, "Removable", missing.toString()),
             NativeRootConfiguration(3, "Archive", empty.toString()),
         )
-        val stack = ScreenStack(LabelScreen("Caller"))
+        val caller = LabelScreen("Caller")
+        val stack = ScreenStack(caller)
         val results = mutableListOf<File?>()
-        val explorer = FileExplorer({ roots }, MutableStateFlow<Folder?>(mount))
-        explorer.open(stack, results::add)
+        FileExplorer({ roots }, MutableStateFlow<Folder?>(mount)).open(caller) { selected ->
+            assertSame(caller, stack.top)
+            results.add(selected)
+        }
         setContent { ExplorerShell(stack) }
 
         awaitTag("entry-Jobs")

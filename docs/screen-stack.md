@@ -224,7 +224,8 @@ own page state.
 ## Screen-owned typed results
 
 The [Program editor](programs-macros-tools.md#program-file-explorer) opens
-the explorer with a callback on its own stack.
+the shared [File Explorer dialog](dialogs.md#file-explorer) with a callback on
+its own stack.
 
 ```kotlin
 FileExplorer(loadNativeRoots, controllerRoot).open(this@Editor) { selected ->

@@ -8,39 +8,12 @@ analysis, toolpaths, macro workflows and tool management remain planned.
 
 ## Program File Explorer
 
-In **Program**, choose **Open editor**, then **F1 Open file**. The explorer
-shows the folder tree on the left and the selected folder's details on the
-right. Entries sort by name within folders and files, with folders first.
-Size is shown in bytes and modification time in local time when available.
-
-| Softkey | Action |
-| --- | --- |
-| R1 | Controller SD, enabled when a controller root is supplied |
-| R2–R4 | Native slots 1–3, labeled from the saved configuration |
-| F1 | Open the selected readable file |
-| F5 | Refresh the current listing, or retry loading root settings after a settings failure |
-| F8 | Cancel and return to the editor with its draft and caret intact |
-
-The desktop loads native root settings through core and resolves each root
-when visited. Unconfigured slots stay disabled. If a configured root fails to
-open, the explorer displays the error and disables that slot. **Refresh**
-allows another attempt.
-Controller availability comes from the supplied root. If it disappears,
-the explorer reports the loss and shows the first remaining available root.
-
-Select a folder in either pane to browse its immediate entries. Use the
-tree's disclosure buttons to collapse or expand its branches. The explorer
-keeps each visited root's tree and folder state while it is open, including
-when switching modes. The file list comes from the shared
-[`Folder` contract](filesystem.md).
-
-**Open** returns the selected `File` to the editor. The editor reads the file
-as UTF-8 text and replaces the local draft only after a successful read.
-Browsing and opening files have no machine actions. The editor exposes
-local draft edits. File writes, other mutations and running programs are
-planned separately.
-
-![Program File Explorer at 1024 × 720](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-explorer/1024x720.png)
+In **Program**, choose **Open editor**, then **F1 Open file** to open the
+shared [File Explorer dialog](dialogs.md#file-explorer). The editor reads the
+selected file as UTF-8 text and replaces the local draft after a successful
+read. Cancelling the dialog or a failed read preserves the draft and caret.
+Browsing and opening files have no machine actions. File writes, other
+mutations and running programs are planned separately.
 
 ## Local MDI editor
 

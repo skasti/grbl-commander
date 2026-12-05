@@ -57,6 +57,37 @@ softkey banks. Keep data acquisition and feature-specific choices in the
 calling mode, as in the [connection form](controller-connection.md#connection-form).
 
 
+## File Explorer
+
+`ui.components.dialogs.FileExplorer` is a file picker that fills the workspace
+on the calling screen's mode stack. The caller supplies a suspending native-root
+settings loader and can supply an observable controller root. **Open** returns
+the selected `File` handle. **Cancel** returns `null`. Each caller decides how
+to use the result after its screen is restored.
+
+Select a folder in either pane to browse its immediate entries. Use the
+tree's disclosure buttons to collapse or expand branches. The detail list
+sorts folders first, then files, by name. Size is shown in bytes and
+modification time in local time when available. The dialog retains visited
+roots' tree and folder state while open, including across mode switches.
+
+| Softkey | Action |
+| --- | --- |
+| R1 | Controller SD, enabled when a controller root is supplied |
+| R2–R4 | Native slots 1–3, labeled from the supplied configuration |
+| F1 | Open the selected readable file |
+| F5 | Refresh the current listing or retry loading root settings |
+| F8 | Cancel and return to the caller |
+
+The dialog resolves configured native roots through the
+[filesystem contract](filesystem.md) when visited. Unconfigured slots stay
+disabled. If a configured root fails to open, the dialog displays the error
+and disables the slot. **Refresh** allows another attempt. If the active
+controller root disappears, the dialog reports the loss and shows the first
+remaining available root.
+
+![File Explorer at 1024 × 720](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-explorer/1024x720.png)
+
 ## Realtime failure dialogs
 
 The application window presents failures from operator-triggered Terminal and

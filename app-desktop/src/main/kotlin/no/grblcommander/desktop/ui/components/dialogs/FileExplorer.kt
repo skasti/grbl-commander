@@ -1,4 +1,4 @@
-package no.grblcommander.desktop.mode.program
+package no.grblcommander.desktop.ui.components.dialogs
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -22,6 +22,7 @@ import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.FileSystemEntry
 import no.grblcommander.filesystem.Folder
 
+/** A workspace dialog that lets its caller choose a readable file. */
 class FileExplorer(
     private val loadNativeRoots: suspend () -> List<NativeRootConfiguration>,
     private val controllerRoot: StateFlow<Folder?> = MutableStateFlow(null),
@@ -226,4 +227,4 @@ private val entryOrder = compareBy<FileSystemEntry> { it is File }
     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     .thenBy { it.name }
 
-internal fun Exception.detail(): String = localizedMessage?.takeIf(String::isNotBlank) ?: javaClass.simpleName
+private fun Exception.detail(): String = localizedMessage?.takeIf(String::isNotBlank) ?: javaClass.simpleName

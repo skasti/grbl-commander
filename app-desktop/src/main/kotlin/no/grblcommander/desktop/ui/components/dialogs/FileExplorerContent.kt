@@ -1,4 +1,4 @@
-package no.grblcommander.desktop.mode.program
+package no.grblcommander.desktop.ui.components.dialogs
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.VerticalScrollbar

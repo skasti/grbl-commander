@@ -23,6 +23,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import no.grblcommander.core.filesystem.NativeRootConfiguration
+import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
@@ -61,7 +62,8 @@ class Editor(
                 file = selected
             } catch (failure: Exception) {
                 ensureActive()
-                readError = "Could not read ${selected.name}. ${failure.detail()}"
+                val detail = failure.localizedMessage?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName
+                readError = "Could not read ${selected.name}. $detail"
             } finally {
                 pendingFile = null
             }
