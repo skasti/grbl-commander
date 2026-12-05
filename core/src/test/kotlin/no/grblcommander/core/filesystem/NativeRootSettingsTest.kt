@@ -14,6 +14,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NativeRootSettingsTest {
@@ -34,16 +35,33 @@ class NativeRootSettingsTest {
         assertTrue(NativeRootSettings(NativeRootPreferences(node)).load().isEmpty())
         NativeRootSettings(NativeRootPreferences(node)).save(configurations)
         val reopened = Preferences.userRoot().node(node.absolutePath())
-        val roots = NativeRootSettings(NativeRootPreferences(reopened)).load()
+        val restored = NativeRootSettings(NativeRootPreferences(reopened)).load()
 
-        assertEquals(listOf(1, 2, 3), roots.map { it.slot })
-        assertEquals(listOf("G-code : æ", "Macros", "USB"), roots.map { it.label })
-        val file = assertIs<File>(roots.first().folder.list().single())
+        assertEquals(configurations.sortedBy { it.slot }, restored)
+        val file = assertIs<File>(restored.first().folder().list().single())
         assertContentEquals(byteArrayOf(1, -1), file.load())
-        assertTrue(roots[1].folder.list().isEmpty())
-        assertFailsWith<NoSuchFileException> { roots[2].folder.list() }
+        assertTrue(restored[1].folder().list().isEmpty())
+        val unavailable = restored[2].folder()
+        assertFailsWith<NoSuchFileException> { unavailable.list() }
         Files.createDirectory(missing)
-        assertTrue(roots[2].folder.list().isEmpty())
+        assertTrue(unavailable.list().isEmpty())
+    }
+
+    @Test
+    fun `folder resolves the directory after the configuration was saved and loaded`() = withPreferences { node ->
+        val settings = NativeRootSettings(NativeRootPreferences(node))
+        val directory = Files.createDirectory(workspace.resolve("programs"))
+        val configuration = NativeRootConfiguration(1, "Programs", directory.toString())
+        settings.save(listOf(configuration))
+        val restored = settings.load().single()
+
+        Files.move(directory, workspace.resolve("previous"))
+        Files.createDirectory(directory)
+        Files.write(directory.resolve("new.nc"), byteArrayOf(1))
+
+        val folder = restored.folder()
+        assertNull(folder.folder)
+        assertEquals("new.nc", folder.list().single().name)
     }
 
     @Test
@@ -55,7 +73,10 @@ class NativeRootSettingsTest {
         assertFailsWith<IllegalArgumentException> { settings.save(listOf(valid.copy(slot = 4))) }
         assertFailsWith<IllegalArgumentException> { settings.save(listOf(valid.copy(label = " "))) }
         assertFailsWith<IllegalArgumentException> { settings.save(listOf(valid.copy(directory = "relative"))) }
-        assertEquals(3, settings.load().single().slot)
+        assertFailsWith<IllegalArgumentException> {
+            settings.save(listOf(valid.copy(directory = workspace.resolve("..").toString())))
+        }
+        assertEquals(listOf(valid), settings.load())
         settings.save(emptyList())
         assertTrue(settings.load().isEmpty())
     }
@@ -67,6 +88,8 @@ class NativeRootSettingsTest {
         preferences.save("version=1\nroot.1.label=Programs")
         assertFailsWith<IllegalArgumentException> { settings.load() }
         preferences.save("version=2")
+        assertFailsWith<IllegalArgumentException> { settings.load() }
+        preferences.save(NativeRootRecord.encode(listOf(NativeRootConfiguration(1, "Programs", "relative"))))
         assertFailsWith<IllegalArgumentException> { settings.load() }
     }
 

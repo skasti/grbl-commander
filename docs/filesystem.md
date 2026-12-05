@@ -25,14 +25,16 @@ establishes the result.
 ## Native directories
 
 `NativeRootSettings` in core loads and saves up to three labeled native roots
-in stable slots 1 through 3. It supplies a slot, label and `Folder` to consumers.
-Save validates the slot, label and path syntax before storing the complete
-configuration as one versioned record. Infrastructure's
-`configuration.NativeRootPreferences` stores the opaque record in JVM per-user
+in stable slots 1 through 3. Load returns the saved configurations. Load and
+save validate the slots, labels and native path syntax without accessing the
+configured directories. Infrastructure's `configuration.NativeRootPreferences`
+stores the complete configuration as an opaque versioned record in JVM per-user
 preferences at node `no/grblcommander/filesystem`, key `native-roots`, subject
 to the JVM preferences value size limit. An empty configuration has no roots.
-A configured directory can be unavailable without losing its saved label or
-slot. Loading the settings again refreshes root metadata.
+
+Call `NativeRootConfiguration.folder()` to resolve a configured root and
+observe its metadata. An unavailable directory retains its saved label and
+slot. Call `folder()` again to refresh root metadata.
 
 The native adapter runs JVM file I/O off the UI thread. It exposes regular
 files and directories and omits descendant symbolic links, junctions and

@@ -23,13 +23,22 @@ import no.grblcommander.filesystem.Permissions
 import kotlin.time.Instant
 import kotlin.time.toKotlinInstant
 
+/** Checks the host path syntax without accessing the configured directory. */
+fun validateNativeRootDirectory(directory: String) {
+    nativeRootPath(directory)
+}
+
 /** Binds an absolute host directory. An unavailable directory can become usable on a later access. */
 suspend fun nativeRoot(directory: String): Folder = withContext(Dispatchers.IO) {
+    NativeFileSystem(nativeRootPath(directory).normalize()).root()
+}
+
+private fun nativeRootPath(directory: String): Path {
     val path = Path.of(directory)
     require(path.isAbsolute && path.none { it.toString() == ".." }) {
         "A native root requires an absolute directory without parent traversal"
     }
-    NativeFileSystem(path.normalize()).root()
+    return path
 }
 
 private class NativeFileSystem(private val configured: Path) {
