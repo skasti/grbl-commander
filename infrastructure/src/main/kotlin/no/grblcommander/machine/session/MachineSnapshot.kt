@@ -24,6 +24,7 @@ data class MachineSnapshot(
     val lastRealtimeFailure: String? = null,
     /** Ordinary command generation associated with this published state. */
     val commandEpoch: Long = 0,
+    val executingLineChangedAt: Instant? = null,
 ) {
     val alarm: ControllerAlarm? get() = alarmCode?.let { ControllerAlarm.fromCode(it, alarmDescription) }
 

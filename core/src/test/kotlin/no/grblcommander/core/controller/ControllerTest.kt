@@ -1,5 +1,6 @@
 package no.grblcommander.core.controller
 
+import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -9,6 +10,7 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -66,7 +68,7 @@ class ControllerTest {
         assertTrue(transport.drainWrites().all { it == "?" })
 
         report(controller, transport, "Hold:0")
-        controller.resumeFeedHold()
+        controller.sendRealtime(RealtimeCommand.CYCLE_START)
         assertEquals("~", transport.nextNonStatusWrite())
         assertTrue(transport.drainWrites().all { it == "?" })
         report(controller, transport, "Run")
@@ -110,7 +112,7 @@ class ControllerTest {
         report(controller, transport, "Hold:0")
         assertTrue(transport.drainWrites().all { it == "?" })
 
-        controller.resumeFeedHold()
+        controller.sendRealtime(RealtimeCommand.CYCLE_START)
         assertEquals("~", transport.nextNonStatusWrite())
         report(controller, transport, "Run")
         assertEquals("N3 G0 X3\n", transport.nextNonStatusWrite())
@@ -172,13 +174,22 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
+    @Test fun feedHoldReturnsTheSessionUnconfirmedOutcome() = scenario { controller, transport ->
+        transport.onWrite = { if (it == "!") throw IOException("Feed Hold handoff failed") }
+
+        val outcome = assertIs<RealtimeOutcome.Unconfirmed>(controller.sendRealtime(RealtimeCommand.FEED_HOLD))
+
+        assertEquals("Feed Hold handoff failed", outcome.reason)
+        assertEquals("!", transport.nextNonStatusWrite())
+    }
+
     @Test fun cycleStartRejectsIncompleteHold() = scenario { controller, transport ->
         val operation = GCodeOperation(listOf("G1 X1", "G1 X2"), CommandSource.MDI, bufferCapacity = 1)
         controller.run(operation)
         assertEquals("N1 G1 X1\n", transport.nextNonStatusWrite())
 
         report(controller, transport, "Hold:1")
-        assertFailsWith<IllegalStateException> { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
+        assertIs<RealtimeOutcome.Unavailable>(controller.sendRealtime(RealtimeCommand.CYCLE_START))
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 

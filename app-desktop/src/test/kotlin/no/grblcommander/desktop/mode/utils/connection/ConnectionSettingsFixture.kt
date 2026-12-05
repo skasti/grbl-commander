@@ -1,5 +1,7 @@
 package no.grblcommander.desktop.mode.utils.connection
 
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
@@ -19,7 +21,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.configuration.ControllerEndpointPreferences
 import no.grblcommander.core.connection.ConnectionTestTransport
-import no.grblcommander.core.connection.ControllerConnection
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.core.connection.description
@@ -69,7 +70,7 @@ internal class ConnectionSettingsFixture : AutoCloseable {
     val transports = java.util.concurrent.CopyOnWriteArrayList<ConnectionTestTransport>()
     val awaitEntered = AtomicInteger()
     var releaseClose: CompletableDeferred<Unit>? = null
-    val owner = ControllerConnection(scope, { _, child ->
+    val owner = Controller(scope, { _, child ->
         val transport = ConnectionTestTransport().apply { autoStatus = this@ConnectionSettingsFixture.autoStatus }
         transports += transport
         val session = GrblMachineSession(
@@ -83,15 +84,14 @@ internal class ConnectionSettingsFixture : AutoCloseable {
             }
         }
     })
-    val settings = ControllerSettings(owner, ControllerEndpointPreferences(preferences))
+    val settings = DesktopConnectionSettings(owner, ControllerSettings(ControllerEndpointPreferences(preferences)), scope)
     val root = Terminal(settings)
     val stack = ScreenStack(root)
     val draft = ControllerEndpointDraft(ControllerEndpointDraft.Transport.TCP, "localhost", "4321", postConnect = no.grblcommander.core.connection.noPostConnectActions())
     override fun close() {
         preferences.releaseFlush.countDown()
         releaseClose?.complete(Unit)
-        owner.close()
-        runBlocking { withTimeout(5_000) { owner.awaitClosed() } }
+        runBlocking { withTimeout(5_000) { owner.close() } }
         scope.cancel()
     }
 }
@@ -102,10 +102,10 @@ internal fun ComposeUiTest.openConnectionSettings(fixture: ConnectionSettingsFix
         MaterialTheme(colorScheme = darkColorScheme()) {
             val state by fixture.owner.state.collectAsState()
             val now = rememberCurrentTime()
-            val status = (if (state.closing) "Closing" else state.snapshot.connection.name) +
-                (if (!state.closing && state.snapshot.connection == Connection.CONNECTED && state.reportIsStale(now)) " · stale" else "") +
-                (state.snapshot.alarmCode?.let { " · ALARM:$it" } ?: state.snapshot.status?.executionState?.let { " · $it" }.orEmpty())
-            AppShell(ShellState("Connection settings", state.endpoint?.description() ?: "No controller endpoint selected", status),
+            val status = state.connection.name +
+                (if (state.connection == Connection.CONNECTED && !fixture.owner.statusIsFresh()) " · stale" else "") +
+                (state.alarmCode?.let { " · ALARM:$it" } ?: state.status?.executionState?.let { " · $it" }.orEmpty())
+            AppShell(ShellState("Connection settings", fixture.owner.selectedEndpoint.value?.description() ?: "No controller endpoint selected", status),
                 { fixture.stack }) { ScreenStackHost(fixture.stack) }
         }
     }

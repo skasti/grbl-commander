@@ -2,6 +2,7 @@ package no.grblcommander.core.controller
 
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -17,8 +18,11 @@ import no.grblcommander.machine.session.*
 /** Exclusive owner of one connection and at most one accepted execution. */
 class Controller(
     parent: CoroutineScope,
+    private val sessionFactory: (ControllerEndpoint, CoroutineScope) -> MachineSession,
     private val now: () -> Instant = Instant::now,
 ) {
+    constructor(parent: CoroutineScope, now: () -> Instant = Instant::now) : this(parent, ::controllerSession, now)
+
     private val owner = SupervisorJob(requireNotNull(parent.coroutineContext[Job]))
     private val scope = CoroutineScope(parent.coroutineContext + owner)
     private val gate = Any()
@@ -42,7 +46,7 @@ class Controller(
 
     private var connection: Connection? = null
     private var nextSessionId = 0L
-    private var startupEligible = true
+    private val startupEligible = AtomicBoolean(true)
     private val selected = MutableStateFlow<ControllerEndpoint?>(null)
     val selectedEndpoint = selected.asStateFlow()
     private val identity = MutableStateFlow<SessionIdentity?>(null)
@@ -64,7 +68,7 @@ class Controller(
         endpoint: ControllerEndpoint,
         intent: ConnectionIntent = ConnectionIntent.MANUAL,
         resetConfirmed: Boolean = false,
-    ) = connect(endpoint, endpoint.postConnect, intent, resetConfirmed) { controllerSession(endpoint, scope) }
+    ) = connect(endpoint, endpoint.postConnect, intent, resetConfirmed) { sessionFactory(endpoint, scope) }
 
     internal suspend fun connect(
         session: MachineSession,
@@ -99,8 +103,9 @@ class Controller(
     ) {
         val entry = lifecycle.withLock {
             check(owner.isActive)
-            if (intent == ConnectionIntent.STARTUP && !startupEligible) return
-            startupEligible = false
+            currentCoroutineContext().ensureActive()
+            if (intent == ConnectionIntent.STARTUP && !startupEligible.getAndSet(false)) return
+            if (intent == ConnectionIntent.MANUAL) suppressStartupConnection()
             disposeSession()
             currentCoroutineContext().ensureActive()
             synchronized(gate) {
@@ -227,68 +232,94 @@ class Controller(
         }
     }
 
-    suspend fun sendRealtime(command: RealtimeCommand) {
-        if (command == RealtimeCommand.SOFT_RESET) return reset()
-        if (command == RealtimeCommand.CYCLE_START) return cycleStart(requireHold = false)
-        val current = synchronized(gate) {
-            readyConnection().session.also {
-                if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
+    suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
+        RealtimeCommand.SOFT_RESET -> reset()
+        RealtimeCommand.CYCLE_START -> cycleStart()
+        else -> realtimeRequest {
+            val session = synchronized(gate) {
+                readyConnection().session.also {
+                    if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
+                }
             }
+            if (command == RealtimeCommand.FEED_HOLD) session.feedHold() else session.sendRealtime(command)
         }
-        if (command == RealtimeCommand.FEED_HOLD) current.feedHold().getOrThrow()
-        else current.sendRealtime(command)
     }
 
     suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
 
-    suspend fun resumeFeedHold() = cycleStart(requireHold = true)
-
-    private suspend fun cycleStart(requireHold: Boolean) {
-        val (current, onWritten) = synchronized(gate) {
+    private suspend fun cycleStart(): RealtimeOutcome = realtimeRequest {
+        val (session, onWritten) = synchronized(gate) {
             val session = readyConnection().session
-            session to active.value?.prepareCycleStart(session.state.value)
+            val onWritten = try {
+                active.value?.prepareCycleStart(session.state.value)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: IllegalStateException) {
+                return@realtimeRequest RealtimeOutcome.Unavailable(
+                    rejected.message ?: "The active operation rejected Cycle Start",
+                )
+            }
+            session to onWritten
         }
-        val outcome = current.cycleStart(requireHold).getOrThrow()
-        onWritten?.invoke(outcome.reportSequence)
+        val outcome = session.cycleStart()
+        if (outcome is RealtimeOutcome.Success) onWritten?.invoke(outcome.reportSequence)
+        outcome
     }
 
     private fun readyConnection(): Connection {
-        val entry = checkNotNull(connection) { "No controller connected" }
-        check(owner.isActive && entry.phase == ConnectionPhase.READY &&
-            entry.session.state.value.connection == MachineSnapshot.Connection.CONNECTED) {
-            "Controller session is unavailable"
+        val entry = connection ?: throw RealtimeAdmissionRejected("No controller connected")
+        if (!owner.isActive || entry.phase != ConnectionPhase.READY ||
+            entry.session.state.value.connection != MachineSnapshot.Connection.CONNECTED
+        ) {
+            throw RealtimeAdmissionRejected("Controller session is unavailable")
         }
         return entry
     }
 
-    suspend fun reset() {
-        synchronized(gate) { readyConnection().session }.reset().getOrThrow()
+    suspend fun reset(): RealtimeOutcome = realtimeRequest {
+        synchronized(gate) { readyConnection().session }.reset()
     }
 
     /** Issue a coordinated firmware Stop for the exact active reservation. */
-    suspend fun stop(operation: Operation): RealtimeOutcome {
+    suspend fun stop(operation: Operation): RealtimeOutcome = realtimeRequest {
         val selected = synchronized(gate) {
-            check(active.value === operation) { "The operation is no longer active" }
+            if (active.value !== operation) throw RealtimeAdmissionRejected("The operation is no longer active")
             readyConnection()
         }
-        return selected.session.stop { installBarrier ->
+        selected.session.stop { installBarrier ->
             synchronized(gate) {
-                check(active.value === operation && readyConnection() === selected) {
-                    "The operation is no longer active"
+                if (active.value !== operation || readyConnection() !== selected) {
+                    throw RealtimeAdmissionRejected("The operation is no longer active")
                 }
                 installBarrier()
             }
         }
     }
 
+    private class RealtimeAdmissionRejected(override val message: String) : IllegalStateException(message)
+
+    private suspend inline fun realtimeRequest(action: () -> RealtimeOutcome): RealtimeOutcome {
+        currentCoroutineContext().ensureActive()
+        return try {
+            action()
+        } catch (rejected: RealtimeAdmissionRejected) {
+            RealtimeOutcome.Unavailable(rejected.message)
+        }
+    }
+
+    /** Supersede automatic startup if it has yet to claim admission. */
+    fun suppressStartupConnection() {
+        startupEligible.set(false)
+    }
+
     suspend fun disconnect() = lifecycle.withLock {
-        startupEligible = false
+        suppressStartupConnection()
         disposeSession()
     }
 
     suspend fun reconfigure(endpoint: ControllerEndpoint) = lifecycle.withLock {
         check(owner.isActive)
-        startupEligible = false
+        suppressStartupConnection()
         disposeSession()
         synchronized(gate) {
             selected.value = endpoint

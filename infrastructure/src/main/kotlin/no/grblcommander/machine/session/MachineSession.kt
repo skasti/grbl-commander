@@ -1,7 +1,6 @@
 package no.grblcommander.machine.session
 
 import java.io.Closeable
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import no.grblcommander.machine.protocol.ControllerStatus
@@ -39,11 +38,11 @@ interface MachineSession : Closeable {
     ): CommandAcknowledgment
     /**
      * Bypasses normal-command admission and acknowledgment waits, including during
-     * alarm/uncertain normal-command outcomes. Exceptions propagate without replay;
+     * alarm/uncertain normal-command outcomes. Outcomes are reported without replay;
      * a usable transport remains connected. A successfully or uncertainly transmitted
      * soft reset uses reset() to establish a fresh response boundary on the same transport.
      */
-    suspend fun sendRealtime(command: RealtimeCommand)
+    suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome
     /** Request Feed Hold and report the transport write outcome. */
     suspend fun feedHold(): RealtimeOutcome = RealtimeOutcome.Unavailable("Feed Hold is unavailable for this session")
 
@@ -51,7 +50,7 @@ interface MachineSession : Closeable {
      * Validate the latest status at the session writer before sending Cycle Start.
      * Success includes the report sequence observed after the write.
      */
-    suspend fun cycleStart(requireHold: Boolean): RealtimeOutcome =
+    suspend fun cycleStart(): RealtimeOutcome =
         RealtimeOutcome.Unavailable("Cycle Start is unavailable for this session")
     /**
      * Explicitly reset once and await an initialization banner plus a fresh status report
@@ -67,11 +66,6 @@ interface MachineSession : Closeable {
         RealtimeOutcome.Unavailable("Firmware Stop is unavailable for this session")
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
-    /**
-     * Prepare a lazy task owned by this session. The caller starts it after the handshake.
-     * Closing the session cancels the task, and awaitClosed waits for its cleanup.
-     */
-    fun prepareSessionTask(block: suspend () -> Unit): Job
     /** Close is idempotent; wait for owned coroutines after closing when disposing a service. */
     suspend fun awaitClosed()
 }

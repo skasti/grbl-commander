@@ -1,6 +1,8 @@
 package no.grblcommander.desktop.mode.utils.terminal
 
-import java.io.IOException
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
+import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.*
 import no.grblcommander.machine.session.CommunicationEvent
@@ -14,8 +16,8 @@ class TerminalHandoffTest {
             for (response in listOf("ok\n", "error:2\n", null)) {
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 val transport = ConnectionTestTransport()
-                val owner = ControllerConnection(scope, { _, child -> GrblMachineSession(transport, child, commandTimeout = 500.milliseconds) })
-                val terminal = Terminal(ControllerSettings(owner))
+                val owner = Controller(scope, { _, child -> GrblMachineSession(transport, child, commandTimeout = 500.milliseconds) })
+                val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(), scope))
                 val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
                 try {
                     owner.connect(ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions()))
@@ -26,11 +28,11 @@ class TerminalHandoffTest {
                     assertEquals("G4 P1", terminal.commandHistory.single())
                     response?.let { transport.emit(it) }
                     val result = command.await()
-                    if (response == null) assertIs<TimeoutCancellationException>(result.exceptionOrNull())
+                    if (response == null) assertIs<CommandOutcomeUnknownException>(result.exceptionOrNull())
                     else assertEquals(response == "ok\n", result.getOrThrow().accepted)
                     assertEquals(listOf("G4 P1"), terminal.commandHistory.toList())
                     assertEquals(1, owner.diagnosticSnapshot().count { it.event.category == CommunicationEvent.Category.COMMAND })
-                } finally { observer.cancelAndJoin(); owner.close(); owner.awaitClosed(); scope.cancel() }
+                } finally { observer.cancelAndJoin(); owner.close(); scope.cancel() }
             }
         }
     }
@@ -39,8 +41,8 @@ class TerminalHandoffTest {
         withTimeout(5_000) {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val transport = ConnectionTestTransport()
-            val owner = ControllerConnection(scope, { _, child -> GrblMachineSession(transport, child) })
-            val terminal = Terminal(ControllerSettings(owner))
+            val owner = Controller(scope, { _, child -> GrblMachineSession(transport, child) })
+            val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(), scope))
             val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
             try {
                 owner.connect(ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions()))
@@ -51,7 +53,7 @@ class TerminalHandoffTest {
                 while (terminal.history.lastOrNull()?.event?.outcome != CommunicationEvent.Outcome.LOCAL_REJECTION) yield()
                 assertTrue(terminal.commandHistory.isEmpty())
                 assertTrue(transport.drainWrites().all { it == "?" })
-            } finally { observer.cancelAndJoin(); owner.close(); owner.awaitClosed(); scope.cancel() }
+            } finally { observer.cancelAndJoin(); owner.close(); scope.cancel() }
         }
     }
 }

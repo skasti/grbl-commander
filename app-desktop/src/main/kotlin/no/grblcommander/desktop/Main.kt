@@ -8,11 +8,9 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
-import no.grblcommander.core.connection.ControllerConnection
+import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_icon
@@ -25,9 +23,8 @@ import java.awt.event.ComponentEvent
 fun main() {
     val applicationJob = SupervisorJob()
     val scope = CoroutineScope(applicationJob + Dispatchers.Default)
-    val connection = ControllerConnection(scope)
-    val settings = ControllerSettings(connection)
-    scope.launch(start = CoroutineStart.UNDISPATCHED) { settings.initialize() }
+    val connection = Controller(scope)
+    val settings = DesktopConnectionSettings(connection, ControllerSettings(), scope)
     try {
         // Let Compose return so finally can close and await the machine connection.
         application(exitProcessOnExit = false) {
@@ -57,8 +54,10 @@ fun main() {
             }
         }
     } finally {
-        scope.cancel()
-        connection.close()
-        runBlocking { connection.awaitClosed(); applicationJob.join() }
+        runBlocking {
+            settings.stopStartup()
+            connection.close()
+            applicationJob.cancelAndJoin()
+        }
     }
 }

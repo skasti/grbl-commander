@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,10 +22,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
-import no.grblcommander.core.connection.ControllerConnection
-import no.grblcommander.core.connection.ControllerSettings
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.core.connection.description
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.desktop.ui.components.dialogs.RealtimeFailure
+import no.grblcommander.desktop.ui.components.dialogs.RealtimeFailureDialog
+import no.grblcommander.desktop.ui.components.dialogs.realtimeFailure
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
@@ -40,32 +45,37 @@ private enum class OperatorMode(val label: String) {
 }
 
 @Composable
-fun CommanderApp(connection: ControllerConnection, settings: ControllerSettings) {
-    LaunchedEffect(settings) { settings.onUiReady() }
+fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
+    LaunchedEffect(settings) { settings.presentationReady() }
     val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
-    val now = rememberCurrentTime()
+    rememberCurrentTime()
+    val endpoint by connection.selectedEndpoint.collectAsState()
     // Each application window owns one persistent ScreenStack for each UI mode.
+    val realtimeFailures = remember(connection) { mutableStateListOf<RealtimeFailure>() }
     val stacks = remember(connection) {
+        val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { action, outcome ->
+            realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
+        }
         mapOf(
             OperatorMode.Program to ScreenStack(Welcome()),
             OperatorMode.Manual to ScreenStack(ManualMode()),
-            OperatorMode.Mdi to ScreenStack(MdiMode(connection)),
-            OperatorMode.Util to ScreenStack(Terminal(settings)),
+            OperatorMode.Mdi to ScreenStack(MdiMode(connection, reportRealtimeOutcome)),
+            OperatorMode.Util to ScreenStack(Terminal(settings, reportRealtimeOutcome)),
         )
     }
     var activeMode by remember { mutableStateOf(OperatorMode.Program) }
 
-    CompositionLocalProvider(LocalControllerConnection provides connection) {
+    CompositionLocalProvider(LocalController provides connection) {
         MaterialTheme(colorScheme = darkColorScheme()) {
             AppShell(
                 state = ShellState.startup().copy(
                     title = if (activeMode == OperatorMode.Util) "Terminal / Connection" else activeMode.label,
-                    context = connectionState.endpoint?.description() ?: "No controller endpoint selected",
-                    connectionStatus = (if (connectionState.closing) "Closing" else connectionState.snapshot.connection.name) +
-                        (if (!connectionState.closing && connectionState.snapshot.connection == Connection.CONNECTED &&
-                            connectionState.reportIsStale(now)) " · stale" else "") +
-                        (connectionState.snapshot.alarmCode?.let { " · ALARM:$it" }
-                            ?: connectionState.snapshot.status?.executionState?.let { " · $it" }.orEmpty()),
+                    context = endpoint?.description() ?: "No controller endpoint selected",
+                    connectionStatus = connectionState.connection.name +
+                        (if (connectionState.connection == Connection.CONNECTED &&
+                            !connection.statusIsFresh()) " · stale" else "") +
+                        (connectionState.alarmCode?.let { " · ALARM:$it" }
+                            ?: connectionState.status?.executionState?.let { " · $it" }.orEmpty()),
                 ),
                 currentStack = { stacks.getValue(activeMode) },
                 headerControls = {
@@ -89,6 +99,11 @@ fun CommanderApp(connection: ControllerConnection, settings: ControllerSettings)
                     stacks = stacks.values.toList(),
                     activeStack = stacks.getValue(activeMode),
                 )
+            }
+            realtimeFailures.firstOrNull()?.let { failure ->
+                RealtimeFailureDialog(failure) {
+                    if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
+                }
             }
         }
     }

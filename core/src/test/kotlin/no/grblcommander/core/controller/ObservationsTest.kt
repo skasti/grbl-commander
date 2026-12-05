@@ -24,6 +24,7 @@ import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -31,6 +32,29 @@ import kotlin.time.Duration.Companion.milliseconds
 class ObservationsTest {
     private val endpoint = ControllerEndpoint.Tcp("localhost", 1234)
     private val otherEndpoint = ControllerEndpoint.Tcp("localhost", 4321)
+
+    @Test fun startupWithAnAlreadyReadEndpointIsSkippedWhenSuppressedBeforeAdmission() = runTest {
+        val session = Session()
+        val controller = Controller(this)
+        val proceedToAdmission = CompletableDeferred<Unit>()
+        try {
+            val startup = launch {
+                val savedEndpoint = endpoint
+                proceedToAdmission.await()
+                controller.connect(session, intent = Controller.ConnectionIntent.STARTUP, endpoint = savedEndpoint)
+            }
+            runCurrent()
+            controller.suppressStartupConnection()
+            proceedToAdmission.complete(Unit)
+            startup.join()
+
+            assertEquals(0, session.connections)
+            assertNull(controller.sessionIdentity.value)
+            assertEquals(MachineSnapshot.Connection.DISCONNECTED, controller.state.value.connection)
+        } finally {
+            controller.close()
+        }
+    }
 
     @Test fun pollingIsPacedAfterHandshakeAndPausedDuringReset() = runTest {
         val session = Session()
@@ -49,10 +73,10 @@ class ObservationsTest {
             allowConnect.complete(Unit)
             connecting.await()
             runCurrent()
-            advanceTimeBy(500.milliseconds)
+            advanceTimeBy(200.milliseconds)
             runCurrent()
             assertEquals(1, session.polls)
-            advanceTimeBy(1699.milliseconds)
+            advanceTimeBy(1399.milliseconds)
             runCurrent()
             assertEquals(1, session.polls)
             advanceTimeBy(1.milliseconds)
@@ -66,7 +90,7 @@ class ObservationsTest {
             allowReset.complete(Unit)
             reset.await()
             runCurrent()
-            advanceTimeBy(500.milliseconds)
+            advanceTimeBy(200.milliseconds)
             runCurrent()
             assertEquals(3, session.polls)
             assertFalse(controller.statusIsFresh())
@@ -175,10 +199,12 @@ class ObservationsTest {
             state.value = state.value.copy(connection = MachineSnapshot.Connection.CONNECTED)
         }
 
-        override suspend fun sendRealtime(command: RealtimeCommand) {
+        override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome {
             assertEquals(RealtimeCommand.STATUS_QUERY, command)
             polls++
             onPoll()
+            val snapshot = state.value
+            return RealtimeOutcome.Success(snapshot.status, snapshot.reportSequence, snapshot.commandEpoch)
         }
 
         override suspend fun reset(): RealtimeOutcome {
@@ -210,6 +236,5 @@ class ObservationsTest {
             command: String, expectedEpoch: Long, onUncertainWrite: () -> Unit, onSent: () -> Unit,
         ): CommandAcknowledgment = error("Unexpected line")
         override suspend fun queryStatus(): ControllerStatus = error("Unexpected status wait")
-        override fun prepareSessionTask(block: suspend () -> Unit): Job = error("Unexpected session task")
     }
 }

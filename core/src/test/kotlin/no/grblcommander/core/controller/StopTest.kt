@@ -68,7 +68,7 @@ class StopTest {
         controller.state.first { it.status?.executionState == "Idle" }
         controller.run(next)
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
-        assertFailsWith<IllegalStateException> { controller.stop(operation) }
+        assertIs<RealtimeOutcome.Unavailable>(controller.stop(operation))
         assertTrue(transport.drainWrites().all { it == "?" })
     }
 

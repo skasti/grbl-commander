@@ -141,19 +141,20 @@ class GrblMachineSessionRecoveryTest {
                 assertEquals("!", transport.writes.receive())
                 transport.emit("<Hold:0>\n")
                 session.state.first { it.status?.executionState == "Hold:0" }
-                val start = async(start = CoroutineStart.UNDISPATCHED) { session.cycleStart(requireHold = true) }
+                val start = async(start = CoroutineStart.UNDISPATCHED) { session.cycleStart() }
                 transport.emit("<Hold:1>\n")
                 session.state.first { it.status?.executionState == "Hold:1" }
                 releaseWriter.complete(Unit)
                 hold.join()
 
                 assertIs<RealtimeOutcome.Unavailable>(start.await())
+                assertIs<RealtimeOutcome.Unavailable>(session.sendRealtime(RealtimeCommand.CYCLE_START))
                 assertTrue(transport.writes.tryReceive().isFailure)
                 assertNull(session.state.value.lastRealtimeFailure)
 
                 transport.emit("<Hold:0>\n")
                 val ready = session.state.first { it.status?.executionState == "Hold:0" }
-                val written = assertIs<RealtimeOutcome.Success>(session.cycleStart(requireHold = true))
+                val written = assertIs<RealtimeOutcome.Success>(session.cycleStart())
                 assertEquals("~", transport.writes.receive())
                 assertEquals(RealtimeOutcome.Success(ready.status, ready.reportSequence, ready.commandEpoch), written)
             } finally {
@@ -208,7 +209,7 @@ class GrblMachineSessionRecoveryTest {
                 val line = async { session.executeLine("\$I") }
                 assertEquals("\$I\n", transport.writes.receive())
                 transport.localWriteFailure = IllegalArgumentException("local rejection")
-                assertFailsWith<IllegalArgumentException> { session.sendRealtime(RealtimeCommand.STATUS_QUERY) }
+                assertIs<RealtimeOutcome.Unavailable>(session.sendRealtime(RealtimeCommand.STATUS_QUERY))
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertTrue(session.state.value.lastRealtimeFailure!!.contains("local rejection"))
                 assertTrue(session.state.value.normalCommandsSynchronized)
@@ -341,7 +342,7 @@ class GrblMachineSessionRecoveryTest {
                         assertEquals("?", transport.writes.receive())
                         realtime.cancelAndJoin()
                     } else {
-                        assertFailsWith<IOException> { session.sendRealtime(RealtimeCommand.STATUS_QUERY) }
+                        assertIs<RealtimeOutcome.Unconfirmed>(session.sendRealtime(RealtimeCommand.STATUS_QUERY))
                         assertEquals("?", transport.writes.receive())
                     }
                     assertEquals(Connection.CONNECTED, session.state.value.connection)
@@ -459,7 +460,7 @@ class GrblMachineSessionRecoveryTest {
             val session = connected(this, transport)
             transport.onWrite = { throw IOException("reset may have arrived") }
             try {
-                assertFailsWith<IOException> { session.sendRealtime(RealtimeCommand.SOFT_RESET) }
+                assertIs<RealtimeOutcome.Unconfirmed>(session.sendRealtime(RealtimeCommand.SOFT_RESET))
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertTrue(session.state.value.resetRequired)
                 assertFalse(session.state.value.normalCommandsSynchronized)

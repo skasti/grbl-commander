@@ -5,7 +5,7 @@ boundary. `machine.transport` defines the shared byte-transport contract;
 `machine.transport.tcp` owns TCP I/O, and `machine.transport.serial` owns serial
 I/O, configuration and discovery. The
 [application connection](controller-connection.md) owns session lifetime and
-[aggregates traffic](controller-connection.md#traffic-aggregation-and-retention)
+[aggregates traffic](controller.md#polling-and-traffic)
 from the session events documented here.
 
 ## Transport lifecycle
@@ -95,6 +95,8 @@ Each session implementation supplies these signals at its write boundary.
 
 The correlated acknowledgment carries the status-report sequence at receipt. A
 consumer can distinguish a later report even when both lines arrive in one read.
+
+The session timestamps the first report of each valid `Ln` value with that report’s observation time. Repeated values retain the timestamp. Missing or invalid values and invalidated status observations clear it.
 
 ## Alarms and command correlation
 
@@ -193,15 +195,15 @@ Ordinary `?` remains available on controllers without that extension.
 
 Status and real-time writes bypass normal admission and acknowledgment waits.
 The session serializes each realtime byte and checks the connection at its
-writer. For `cycleStart(requireHold)`, it also checks the latest status and
+writer. For `cycleStart()`, it also checks the latest status and
 command synchronization. The report must be no more than three seconds old,
-with completed Hold:0 or, when allowed by the request, Idle. An alarm or
+with completed Hold:0 or Idle. An alarm or
 unresolved Stop or Reset blocks Cycle Start.
 
-`feedHold()`, `cycleStart(requireHold)`, `reset()` and `stop()` return
+`sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
 `RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
-session observation at the command's completion point. Feed Hold and Cycle
-Start complete after the transport write. Reset and Stop complete at their
+session observation at the command's completion point. Feed Hold, Cycle Start
+and realtime status requests complete after the transport write. Reset and Stop complete at their
 respective firmware boundaries. The status can be absent, such as when Stop
 is confirmed without a subsequent report. For Feed Hold and Cycle Start, the
 status can predate the write. `Unavailable` means the command is known to

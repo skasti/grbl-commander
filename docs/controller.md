@@ -44,17 +44,20 @@ post-connect choices and per-attempt reset consent. Startup reserves setup
 without reset. Connect returns after the handshake and after reserving the
 post-connect workflow. `activeOperation` exposes the workflow until it
 retires. Explicit connection and endpoint actions supersede a delayed
-startup attempt.
+startup attempt. `suppressStartupConnection()` prevents a pending startup from
+winning admission and leaves an admitted handshake running.
 
-`sendRealtime(STATUS_QUERY)` requests a report and `queryStatus()` awaits a
-subsequent one. For Feed Hold and Cycle Start, the Controller selects the
+Realtime methods return [`RealtimeOutcome`](grbl-session.md#realtime-control-and-connection-loss).
+Controller and operation admission failures return `Unavailable` with a reason.
+After admission, Controller returns the session's outcome. `sendRealtime(STATUS_QUERY)`
+completes at the write and `queryStatus()` awaits a subsequent report. For Feed Hold and Cycle Start, the Controller selects the
 current session and applies the active operation's policy before delegation.
 Feed Hold suspends dispatch for that operation. Cycle Start passes the report
 sequence from the session's successful outcome to the operation that approved
 it. A change of active operation during the writer wait leaves those
 operation decisions attached to the original request. The [session
 writer](grbl-session.md#realtime-control-and-connection-loss) checks Cycle Start
-against fresh synchronized Idle or Hold:0. `resumeFeedHold()` requires Hold:0.
+against fresh synchronized Idle or Hold:0.
 
 `reset()` delegates to the current session. `stop(operation)` checks the
 active reservation atomically with session barrier acceptance. Stop and Reset
@@ -65,7 +68,7 @@ and [firmware Stop](grbl-session.md#firmware-stop).
 
 ## Polling and traffic
 
-One status poller starts after handshake, waits 500 ms after each completed
+One status poller starts after handshake, waits [200 ms](https://github.com/terjeio/ioSender/blob/50ea1cedb326a6a214f620eadba771418a6f94de/CNC%20Controls/CNC%20Controls/AppConfig.cs#L243-L261) after each completed
 status write and pauses while reset owns its handshake. Alarms and uncertain
 normal correlation still permit status requests. The session reader parses
 reports and publishes the observations used by Controller and its clients.

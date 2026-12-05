@@ -10,8 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import no.grblcommander.core.connection.BufferState
-import no.grblcommander.core.connection.Operation
+import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
@@ -100,9 +99,9 @@ class MdiModeTest {
                 fixture.receive("ok")
             }
             assertEquals("${program[4]}\n", fixture.nextCommand())
-            val operation = checkNotNull(fixture.owner.state.value.operation)
+            val operation = fixture.owner.activeOperation.value as GCodeOperation
             waitUntil(timeoutMillis = 5_000) {
-                operation.state.value.lastSentLineNumber == 5 && operation.state.value.reply == BufferState.Reply.Pending
+                operation.progress.value.sent == 5 && operation.progress.value.acknowledged == 4
             }
             fixture.report("<Run|Ln:30>")
             val sent = hasTestTag("gcode-sent-line") and hasAnyAncestor(hasTestTag("gcode-line-5"))
@@ -135,22 +134,23 @@ class MdiModeTest {
             sentKey.performClick()
 
             fixture.report("<Run|Ln:50>")
-            val executingOnSentRow = hasTestTag("gcode-executing-line") and hasAnyAncestor(hasTestTag("gcode-line-5"))
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(executingOnSentRow, useUnmergedTree = true).fetchSemanticsNodes().size == 1
-            }
-            onNode(executingOnSentRow, useUnmergedTree = true).assertTextEquals("•")
-            onNode(sent, useUnmergedTree = true).assertDoesNotExist()
-            screenshot("mdi-running-markers-overlap")
+            // Line five is in flight. Only acknowledged source lines can advance the marker.
+            onNode(executing, useUnmergedTree = true).assertExists()
 
             onNodeWithTag("softkey-F2").performClick()
             assertEquals("!", fixture.nextCommand())
             fixture.report("<Hold:1|Ln:50>")
             waitUntilExactlyOneExists(hasText("Held", substring = true), timeoutMillis = 5_000)
-            start.assertIsNotEnabled()
+            start.assertTextContains("Cycle Start", substring = true).assertIsEnabled().performClick()
+            waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
+            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle or Hold:0").assertIsDisplayed()
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+            screenshot("mdi-cycle-start-unavailable")
+            onNodeWithText("OK").performClick()
             fixture.report("<Hold:0>")
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
-            onNodeWithText("Held · Active line unknown", substring = true).assertExists()
+            start.assertTextContains("Cycle Start", substring = true).assertIsEnabled()
+            onNodeWithText("Held · Executing line 3", substring = true).assertExists()
             input.assertDoesNotExist()
             screenshot("mdi-held")
             start.performClick()
@@ -162,12 +162,12 @@ class MdiModeTest {
                 fixture.receive("ok")
             }
             waitUntil(timeoutMillis = 5_000) {
-                operation.state.value.phase == Operation.Phase.RUNNING &&
-                    operation.state.value.lastSentLineNumber == program.size &&
-                    operation.state.value.reply == BufferState.Reply.Ok
+                operation.progress.value.phase == GCodeOperation.Phase.RUNNING &&
+                    operation.progress.value.sent == program.size &&
+                    operation.progress.value.acknowledged == program.size
             }
-            onNodeWithText("Active line unknown", substring = true).assertExists()
-            onNodeWithTag("gcode-executing-line", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithText("Executing line 3", substring = true).assertExists()
+            onNode(executing, useUnmergedTree = true).assertExists()
             start.assertIsNotEnabled()
             fixture.report("<Idle>")
             waitUntilExactlyOneExists(hasText("Completed"), timeoutMillis = 5_000)
@@ -182,6 +182,102 @@ class MdiModeTest {
             input.performKeyInput { pressKey(Key.Enter) }
             onNode(finalSent, useUnmergedTree = true).assertDoesNotExist()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+    }
+
+    @Test fun `Cycle Start stays disabled during Run and continues paused dispatch from Idle without replay`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            saveLine("N10 G1 X1")
+            saveLine("N20 G1 X2")
+            val start = onNodeWithTag("softkey-F1")
+            start.assertTextContains("Cycle Start", substring = true).performClick()
+            assertEquals("N10 G1 X1\n", fixture.nextCommand())
+            val operation = fixture.owner.activeOperation.value as GCodeOperation
+
+            fixture.report("<Run>")
+            onNodeWithTag("softkey-F2").performClick()
+            assertEquals("!", fixture.nextCommand())
+            fixture.report("<Hold:0>")
+            // The firmware resumes externally and drains its own queue while host dispatch stays paused.
+            fixture.report("<Run>")
+            fixture.receive("ok")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and hasText("Cycle Start", substring = true) and isNotEnabled(), timeoutMillis = 5_000)
+            screenshot("mdi-cycle-start-paused-running")
+            fixture.report("<Idle>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and hasText("Cycle Start", substring = true) and isEnabled(), timeoutMillis = 5_000)
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+            screenshot("mdi-cycle-start-paused-idle")
+
+            start.performClick()
+            assertEquals("~", fixture.nextCommand())
+            fixture.transport.autoStatus = true
+            fixture.report("<Run>")
+            assertEquals("N20 G1 X2\n", fixture.nextCommand())
+            kotlin.test.assertSame(operation, fixture.owner.activeOperation.value)
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { operation.progress.value.acknowledged == 2 }
+            fixture.report("<Idle>")
+            waitUntilExactlyOneExists(hasText("Completed"), timeoutMillis = 5_000)
+        }
+    }
+
+    @Test fun `firmware Hold leaves dispatch open and Cycle Start sends realtime to the same operation`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            saveLine("N10 G1 X1")
+            saveLine("N20 G1 X2")
+            val cycleStart = onNodeWithTag("softkey-F1")
+            cycleStart.assertTextContains("Cycle Start", substring = true).performClick()
+            assertEquals("N10 G1 X1\n", fixture.nextCommand())
+            val operation = fixture.owner.activeOperation.value as GCodeOperation
+
+            fixture.report("<Hold:0>")
+            fixture.receive("ok")
+            assertEquals("N20 G1 X2\n", fixture.nextCommand())
+            assertTrue(!operation.progress.value.dispatchPaused)
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            cycleStart.assertTextContains("Cycle Start", substring = true).performClick()
+            assertEquals("~", fixture.nextCommand())
+            kotlin.test.assertSame(operation, fixture.owner.activeOperation.value)
+
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { operation.progress.value.acknowledged == 2 }
+            fixture.report("<Idle>")
+            waitUntilExactlyOneExists(hasText("Completed"), timeoutMillis = 5_000)
+        }
+    }
+
+    @Test fun `navigation preserves the accepted MDI run and another operation cannot supply its live marker`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            // This scenario supplies its own Run and Idle reports in order.
+            fixture.transport.autoStatus = false
+            saveLine("N10 G1 X1")
+            onNodeWithTag("softkey-F1").performClick()
+            assertEquals("N10 G1 X1\n", fixture.nextCommand())
+            val accepted = fixture.owner.activeOperation.value as GCodeOperation
+            onNodeWithContentDescription("Util").performClick()
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { accepted.progress.value.acknowledged == 1 }
+            fixture.report("<Run|Ln:10>")
+            waitUntil(timeoutMillis = 5_000) { accepted.progress.value.executing == 1 }
+            onNode(hasText("MDI") and hasClickAction()).performClick()
+            onNodeWithText("Executing line 1", substring = true).assertExists()
+            fixture.report("<Idle>")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+
+            val other = GCodeOperation(listOf("N10 G1 X2"), no.grblcommander.core.commands.CommandSource.Program("other.nc"))
+            fixture.owner.run(other)
+            assertEquals("N10 G1 X2\n", fixture.nextCommand())
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { other.progress.value.acknowledged == 1 }
+            fixture.report("<Run|Ln:10>")
+            waitUntil(timeoutMillis = 5_000) { other.progress.value.executing == 1 }
+            onNodeWithText("Completed").assertExists()
+            onNodeWithTag("gcode-executing-line", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("gcode-input").assertIsDisplayed()
         }
     }
 
@@ -217,7 +313,7 @@ class MdiModeTest {
             waitUntilExactlyOneExists(hasText("Interrupted · completion unknown", substring = true), timeoutMillis = 5_000)
             waitUntil(timeoutMillis = 5_000) {
                 val state = fixture.owner.state.value
-                !state.resetPending && !state.snapshot.resetInProgress && state.snapshot.normalCommandsSynchronized
+                !state.resetInProgress && state.normalCommandsSynchronized
             }
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
         }
@@ -232,7 +328,7 @@ class MdiModeTest {
             fixture.receive("ok")
             waitUntilExactlyOneExists(hasText("Controller reset is required before sending commands."), timeoutMillis = 5_000)
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isNotEnabled(), timeoutMillis = 5_000)
-            assertEquals("Idle", fixture.owner.state.value.snapshot.status?.executionState)
+            assertEquals("Idle", fixture.owner.state.value.status?.executionState)
             screenshot("mdi-start-blocked")
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
 
