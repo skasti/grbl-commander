@@ -223,69 +223,16 @@ own page state.
 
 ## Screen-owned typed results
 
-The editor's file selection uses the actual `FileExplorer` screen, without a
-facade, navigator, CompositionLocal, or generic result casts:
+The [Program editor](programs-macros-tools.md#program-file-explorer) opens
+the shared [File Explorer dialog](dialogs.md#file-explorer) with a callback on
+its own stack.
 
 ```kotlin
-class FileExplorer(initialDirectory: String) :
-    Screen<FileExplorerResult>(FileExplorerResult.Cancelled) {
-    @Composable
-    override fun Content() { /* file selection UI */
-    }
-
-    fun selectFile(filename: String) {
-        finish(FileExplorerResult.Selected(filename))
-    }
+FileExplorer(loadNativeRoots, controllerRoot).open(this@Editor) { selected ->
+    if (selected != null) pendingFile = selected
 }
-
-// Inside Editor:
-FileExplorer("/programs").open(this@Editor) { result ->
-    when (result) {
-        is FileExplorerResult.Selected -> loadExampleFile(result.filename)
-        FileExplorerResult.Cancelled -> Unit
-    }
-}
-
-// A host may also open directly on its own stack:
-FileExplorer("/programs").open(programStack) { result -> /* ... */ }
 ```
 
-The concrete example screen and its files are in-memory UI fixtures. Opening
-through a screen automatically resolves that screen's bound stack. Direct-stack
-opening uses the given stack. A detached or covered screen cannot be an active
-navigation parent. Typed completion restores the parent screen before invoking
-its callback. Cancelling explicitly, pressing back or calling `pop()` delivers
-the same `Cancelled` result.
-
-## Runnable example
-
-`mode.program` owns `Welcome`, `Editor`, `FileExplorer`, the typed explorer
-result and the example file fixtures. In **Program** mode, choose **Open
-navigation example** on the welcome screen, edit the draft, then choose **Open
-example file**. Each invocation creates a `FileExplorer` screen
-instance. **Cancel** or `pop()` restores the same editor and leaves its draft
-unchanged. Clicking a fixture selects it without closing the explorer. **Select
-file** or **F1 Select** delivers `Selected(filename)`. The editor looks up the
-in-memory fixture and updates its filename and draft. **Back to
-welcome** completes the editor's `Unit` result. The welcome screen's F1 opens
-the editor. The editor's F1 opens a file explorer
-and F8 returns to welcome. Explorer F1 Select and F2 Clear selection enable only
-when a fixture is selected. F8 cancels. Explorer replaces the entire bottom bank
-but inherits the editor's right bank. In the in-memory example, the editor also
-offers Open file (R1) and Back (R2). While the explorer is open, its R1 modifier
-relabels and disables the inherited editor Open file action, R2 explicitly
-blanks the inherited Back action, and R7 Info (Shift+F7) toggles its active
-presentation and fixture information. Closing the explorer restores the
-editor's definitions automatically. These are stable per-instance definitions
-with bound callbacks and snapshot-state predicates. The example has no access to local or controller files and cannot execute G-code.
-
-`mode.manual` owns `ManualMode` and `ManualDetails`, including its temporary
-notes. While the explorer is open, use the header to select **Manual**, open **Manual
-details**, and optionally type local notes. Return to **Program**: the same
-explorer, editor instance and draft are available. Dismiss or select a file
-to deliver the typed result. The Manual details screen remains open when
-switching back. **MDI** contains an unsent, local text buffer. The examples are
-deliberately disconnected from any controller. They neither simulate jogs nor
-expose motion operations.
-
+The explorer calls `finish(file)` to return a file handle. Its cancellation
+result is `null`. The stack restores the caller before invoking the callback.
 See [Dialogs](dialogs.md) for typed modal choices.

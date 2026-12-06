@@ -113,5 +113,5 @@ when it forms part of the same contract and has no independent use.
 | [GRBL session](grbl-session.md) · [grblHAL alarms](grbl-alarms.md) | Transports, protocol, correlation, recovery, session events and firmware alarm details |
 | [Program filesystem](filesystem.md) | Shared file and folder contract, native roots and settings |
 | [Terminal and traffic diagnostics](terminal.md) | Operator console, traffic presentation and command recall |
-| [Machine operations](machine-operations.md) · [Planned programs, macros and tools](programs-macros-tools.md) | Operation lifecycle and progress, planned jogging/DRO, analysis, controller macros and tools |
+| [Machine operations](machine-operations.md) · [Programs, macros and tools](programs-macros-tools.md) | Operation lifecycle and progress, Program browsing, planned jogging/DRO, analysis, controller macros and tools |
 | [Building and testing](testing.md) · [UI screenshots](ui-screenshots.md) · [Release process](releases.md) | Verification commands and coverage, visual review and native packaging |

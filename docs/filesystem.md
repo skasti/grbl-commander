@@ -55,5 +55,5 @@ confinement against hostile concurrent changes to the directory hierarchy.
 The OS enforces access, including ACLs and deletion rules, when an operation
 runs.
 
-The Program File Explorer and the controller backend are planned consumers of
-this contract. See [programs, macros and tools](programs-macros-tools.md).
+The [File Explorer dialog](dialogs.md#file-explorer)
+consumes this contract. The controller backend is planned.

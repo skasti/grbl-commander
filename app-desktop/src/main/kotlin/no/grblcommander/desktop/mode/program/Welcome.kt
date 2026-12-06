@@ -11,6 +11,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import no.grblcommander.core.filesystem.NativeRootSettings
+import no.grblcommander.filesystem.Folder
 import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_splash
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
@@ -18,13 +22,11 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import org.jetbrains.compose.resources.painterResource
 
-/**
- * Welcome artwork and entry point for the in-memory navigation example.
- *
- * This screen never claims controller connectivity or implies machine operation.
- */
-class Welcome : Screen<Unit>(Unit) {
-    private fun openEditor() { Editor().open(this) }
+class Welcome(
+    private val nativeRootSettings: NativeRootSettings,
+    private val controllerRoot: StateFlow<Folder?> = MutableStateFlow(null),
+) : Screen<Unit>(Unit) {
+    private fun openEditor() { Editor(nativeRootSettings::load, controllerRoot).open(this) }
 
     override val showUnassignedSoftkeyLabels = true
 
@@ -45,7 +47,7 @@ class Welcome : Screen<Unit>(Unit) {
             Button(
                 onClick = ::openEditor,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-            ) { Text("Open navigation example") }
+            ) { Text("Open editor") }
         }
     }
 }

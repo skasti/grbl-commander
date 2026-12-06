@@ -21,9 +21,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import no.grblcommander.desktop.mode.program.Editor
-import no.grblcommander.desktop.mode.program.FileExplorer
-import no.grblcommander.desktop.mode.program.FileExplorerResult
 import no.grblcommander.desktop.mode.manual.ManualDetails
 import no.grblcommander.desktop.mode.manual.ManualMode
 import kotlin.test.Test
@@ -34,6 +31,11 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ScreenStackMultiHostTest {
+    private class TestOverlay : Screen<String?>(null) {
+        @Composable override fun Content() { Text("Test overlay") }
+        fun select(value: String): Boolean = finish(value)
+        fun cancel(): Boolean = finish(null)
+    }
 
     @Test
     fun nonSaveableRememberAndScreenCompositionsSurviveRoundTrip() = runComposeUiTest {
@@ -78,23 +80,24 @@ class ScreenStackMultiHostTest {
 
     @Test
     fun nestedOverlaysAndTypedResultsStayOnTheirOriginalStack() = runComposeUiTest {
-        val editor = Editor()
+        val editor = object : Screen<Unit>(Unit) {
+            @Composable override fun Content() { Text("Unfinished work") }
+        }
         val manual = ManualMode()
         val programStack = ScreenStack(editor)
         val manualStack = ScreenStack(manual)
         var activeStack by mutableStateOf(programStack)
         val stacks = listOf(programStack, manualStack)
-        val outerResults = mutableListOf<FileExplorerResult>()
-        val innerResults = mutableListOf<FileExplorerResult>()
-        val outer = FileExplorer()
-        val inner = FileExplorer()
+        val outerResults = mutableListOf<String?>()
+        val innerResults = mutableListOf<String?>()
+        val outer = TestOverlay()
+        val inner = TestOverlay()
         setContent { ScreenStackHost(stacks, activeStack) }
         runOnIdle {
-            editor.draft = "Unfinished work"
             outer.open(editor, outerResults::add)
             inner.open(outer, innerResults::add)
         }
-        onNodeWithText("Choose an example file").assertExists()
+        onNodeWithText("Test overlay").assertExists()
         runOnIdle { activeStack = manualStack }
         onNodeWithText("Open manual details").performTouchInput { click() }
         runOnIdle {
@@ -104,23 +107,22 @@ class ScreenStackMultiHostTest {
             assertTrue(activeStack.top is ManualDetails)
         }
         runOnIdle { activeStack = programStack }
-        onNodeWithText("Choose an example file").assertExists()
+        onNodeWithText("Test overlay").assertExists()
         runOnIdle {
             assertSame(programStack, activeStack)
             assertSame(inner, activeStack.top)
             assertEquals(3, activeStack.size)
             assertTrue(inner.cancel())
             assertSame(outer, programStack.top)
-            assertTrue(outer.selectFile("example-a.nc"))
+            assertTrue(outer.select("accepted"))
         }
         onNodeWithText("Unfinished work").assertExists()
         runOnIdle {
-            assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Cancelled), innerResults)
-            assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Selected("example-a.nc")), outerResults)
+            assertEquals(listOf<String?>(null), innerResults)
+            assertEquals(listOf<String?>("accepted"), outerResults)
             assertFalse(inner.cancel())
             assertFalse(outer.cancel())
             assertSame(editor, programStack.top)
-            assertEquals("Unfinished work", editor.draft)
         }
         runOnIdle { activeStack = manualStack }
         onNodeWithText("Back to Manual").assertExists()
@@ -182,7 +184,7 @@ class ScreenStackMultiHostTest {
     fun twoWindowHostsKeepDifferentModesAndNavigationBindings() = runComposeUiTest {
         fun root(label: String) = object : Screen<Unit>(Unit) {
             @Composable override fun Content() {
-                Button(onClick = { FileExplorer().open(this) }) { Text("Open $label") }
+                Button(onClick = { TestOverlay().open(this) }) { Text("Open $label") }
             }
         }
         val firstRoot = root("first")
@@ -201,7 +203,7 @@ class ScreenStackMultiHostTest {
         }
         onNodeWithText("Open first").performTouchInput { click() }
         runOnIdle {
-            assertTrue(firstActive.top is FileExplorer)
+            assertTrue(firstActive.top is TestOverlay)
             assertSame(secondRoot, secondActive.top)
         }
         runOnIdle { firstActive = firstManualStack }
@@ -209,17 +211,17 @@ class ScreenStackMultiHostTest {
         onNodeWithText("Open second").performTouchInput { click() }
         runOnIdle {
             assertSame(secondProgramStack, secondActive)
-            assertTrue(secondActive.top is FileExplorer)
+            assertTrue(secondActive.top is TestOverlay)
             assertSame(firstRoot, firstProgramStack.screens.first())
             assertEquals(2, firstProgramStack.size)
         }
         runOnIdle { firstActive = firstProgramStack }
-        onAllNodesWithText("Choose an example file").assertCountEquals(2)
+        onAllNodesWithText("Test overlay").assertCountEquals(2)
         // Each host still owns its own top screen and result delivery.
         runOnIdle {
-            assertTrue((firstActive.top as FileExplorer).cancel())
+            assertTrue((firstActive.top as TestOverlay).cancel())
             assertSame(firstRoot, firstActive.top)
-            assertTrue(secondActive.top is FileExplorer)
+            assertTrue(secondActive.top is TestOverlay)
         }
     }
 
@@ -251,10 +253,10 @@ class ScreenStackMultiHostTest {
 
         // Direct-stack opening is allowed; it must neither redirect navigation
         // into Manual nor activate or focus the inactive Program host.
-        val explorer = FileExplorer()
+        val explorer = TestOverlay()
         runOnIdle { explorer.open(programStack) }
         onNodeWithTag("manual-input").assertExists()
-        onNodeWithText("Choose an example file").assertDoesNotExist()
+        onNodeWithText("Test overlay").assertDoesNotExist()
         runOnIdle {
             assertTrue(manualFocused)
             assertSame(explorer, programStack.top)
@@ -262,7 +264,7 @@ class ScreenStackMultiHostTest {
         }
 
         runOnIdle { activeStack = programStack }
-        onNodeWithText("Choose an example file").assertExists()
+        onNodeWithText("Test overlay").assertExists()
         runOnIdle { assertFalse(manualFocused) }
     }
 }

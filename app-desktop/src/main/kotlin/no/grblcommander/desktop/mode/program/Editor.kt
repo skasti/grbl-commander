@@ -3,66 +3,84 @@ package no.grblcommander.desktop.mode.program
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import no.grblcommander.core.filesystem.NativeRootConfiguration
+import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
-import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
+import no.grblcommander.filesystem.File
+import no.grblcommander.filesystem.Folder
 
-class Editor : Screen<Unit>(Unit) {
-    var draft by mutableStateOf("; Navigation example — no machine operations")
-    var selectedFile by mutableStateOf<String?>(null)
-        private set
+class Editor(
+    private val loadNativeRoots: suspend () -> List<NativeRootConfiguration>,
+    private val controllerRoot: StateFlow<Folder?>,
+) : Screen<Unit>(Unit) {
+    internal var draft by mutableStateOf(TextFieldValue())
+    private var file by mutableStateOf<File?>(null)
+    private var pendingFile by mutableStateOf<File?>(null)
+    private var readError by mutableStateOf<String?>(null)
 
     override val bottomKeys = mapOf(
-        BottomSoftKeySlot.F1 to SoftKeyDefinition("Open file", action = ::openFile),
-        BottomSoftKeySlot.F8 to SoftKeyDefinition("Back", action = { finish(Unit) }),
-    )
-    // In-memory editor actions also demonstrate right-bank inheritance.
-    override val rightKeys = mapOf(
-        RightSoftKeySlot.R1 to SoftKeyDefinition("Open file", action = ::openFile),
-        RightSoftKeySlot.R2 to SoftKeyDefinition("Back", action = { finish(Unit) }),
+        BottomSoftKeySlot.F1 to SoftKeyDefinition("Open file", enabled = { pendingFile == null }, action = ::openFile, repeatable = false),
+        BottomSoftKeySlot.F8 to SoftKeyDefinition("Back", action = { finish(Unit) }, repeatable = false),
     )
 
     private fun openFile() {
-        FileExplorer("/programs").open(this) { result ->
-            when (result) {
-                is FileExplorerResult.Selected -> loadExampleFile(result.filename)
-                FileExplorerResult.Cancelled -> Unit
-            }
+        FileExplorer(loadNativeRoots, controllerRoot).open(this) { selected ->
+            if (selected != null) pendingFile = selected
         }
-    }
-
-    private fun loadExampleFile(filename: String) {
-        val file = exampleFiles.singleOrNull { it.name == filename } ?: return
-        selectedFile = file.name
-        draft = file.contents
     }
 
     @Composable
     override fun Content() {
+        val selected = pendingFile
+        LaunchedEffect(selected) {
+            if (selected == null) return@LaunchedEffect
+            readError = null
+            try {
+                val text = withContext(Dispatchers.IO) { selected.load().decodeToString(throwOnInvalidSequence = true) }
+                draft = TextFieldValue(text.removePrefix("\uFEFF"))
+                file = selected
+            } catch (failure: Exception) {
+                ensureActive()
+                val detail = failure.localizedMessage?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName
+                readError = "Could not read ${selected.name}. $detail"
+            } finally {
+                pendingFile = null
+            }
+        }
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Navigation example · in-memory files only")
-                Text(selectedFile ?: "Unsaved draft")
-                Button(onClick = ::openFile) { Text("Open example file") }
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(file?.name ?: "Untitled program", style = MaterialTheme.typography.titleLarge)
+                if (selected != null) Text("Reading ${selected.name}…")
+                readError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("Editor draft") },
-                    modifier = Modifier.weight(1f),
+                    label = { Text("Program draft") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    readOnly = selected != null,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
-                Button(onClick = { finish(Unit) }) { Text("Back to welcome") }
             }
         }
     }

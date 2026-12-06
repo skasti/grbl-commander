@@ -1,11 +1,19 @@
-# Planned programs, macros and tools
+# Programs, macros and tools
 
 This guide defines requirements for program handling, execution,
 controller-side macros and tools. MDI supports local editing and execution.
-The [Program navigation example](screen-stack.md#runnable-example) uses
-in-memory files. Core supplies configured native roots through the shared
-[filesystem contract](filesystem.md). The Program File Explorer, analysis,
-toolpaths, macro workflows and tool management remain planned.
+Program supports browsing configured native roots and opening files into a
+local draft. Program execution, file mutations, controller storage integration,
+analysis, toolpaths, macro workflows and tool management remain planned.
+
+## Program File Explorer
+
+In **Program**, choose **Open editor**, then **F1 Open file** to open the
+shared [File Explorer dialog](dialogs.md#file-explorer). The editor reads the
+selected file as UTF-8 text and replaces the local draft after a successful
+read. Cancelling the dialog or a failed read preserves the draft and caret.
+Browsing and opening files have no machine actions. File writes, other
+mutations and running programs are planned separately.
 
 ## Local MDI editor
 

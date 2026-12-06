@@ -1,142 +1,325 @@
 package no.grblcommander.desktop.mode.program
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.test.*
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import no.grblcommander.core.filesystem.NativeRootConfiguration
+import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
+import no.grblcommander.desktop.ui.layout.AppShell
+import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
-import kotlin.test.*
+import no.grblcommander.desktop.ui.navigation.ScreenStackHost
+import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.filesystem.File
+import no.grblcommander.filesystem.FileExtension
+import no.grblcommander.filesystem.FileSystemEntry
+import no.grblcommander.filesystem.Folder
+import no.grblcommander.filesystem.Permissions
+import org.junit.jupiter.api.io.TempDir
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.time.Instant
 
+@OptIn(ExperimentalTestApi::class)
 class FileExplorerTest {
-    private class StubScreen : Screen<Unit>(Unit) {
-        @Composable override fun Content() {}
-    }
+    @TempDir lateinit var directories: Path
 
-    @Test fun screenOwnedOpenFromBoundRootDeliversTypedResultAfterRestoration() {
-        val editor = Editor()
-        val stack = ScreenStack(editor)
-        editor.draft = "Unfinished edit"
-        val results = mutableListOf<FileExplorerResult>()
-        val chooser = FileExplorer("/programs")
-        chooser.open(editor) { result ->
-            assertSame(editor, stack.top)
-            results += result
+    @Test
+    fun navigatesControllerAndNativeRootsWithStableKeysAndReturnsActualFile() = runAtScreenshotSizes { screenshot ->
+        val mount = TestFolder("SD")
+        val parts = TestFolder("Fixtures", mount)
+        val jobs = TestFolder("Jobs", mount)
+        val nested = TestFolder("Archived", jobs)
+        val controllerFile = TestFile("housing.nc", jobs, "G0 X10")
+        jobs.entries = listOf(controllerFile, nested, TestFile("bracket.nc", jobs))
+        mount.entries = listOf(jobs, TestFile("readme.txt", mount), parts)
+        val native = Files.createDirectories(directories.resolve("workshop"))
+        val localFile = Files.writeString(native.resolve("local.nc"), "G0 X0")
+        Files.setLastModifiedTime(localFile, FileTime.from(java.time.Instant.parse("2026-12-01T12:34:00Z")))
+        val empty = Files.createDirectories(directories.resolve("archive"))
+        val missing = Files.createTempDirectory(directories, "case").resolve("missing")
+        val roots = listOf(
+            NativeRootConfiguration(1, "Workshop", native.toString()),
+            NativeRootConfiguration(2, "Removable", missing.toString()),
+            NativeRootConfiguration(3, "Archive", empty.toString()),
+        )
+        val caller = LabelScreen("Caller")
+        val stack = ScreenStack(caller)
+        val results = mutableListOf<File?>()
+        FileExplorer({ roots }, MutableStateFlow<Folder?>(mount)).open(caller) { selected ->
+            assertSame(caller, stack.top)
+            results.add(selected)
         }
-        assertSame(stack, chooser.screenStack)
-        assertSame(chooser, stack.top)
-        assertEquals("/programs", chooser.initialDirectory)
-        assertTrue(chooser.selectFile(chooser.files.first().name))
-        assertSame(editor, stack.top)
-        assertEquals("Unfinished edit", editor.draft)
-        assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Selected("example-a.nc")), results)
-        assertFalse(chooser.cancel())
-        assertFalse(chooser.selectFile(chooser.files.last().name))
-        assertEquals(1, results.size)
-        assertFailsWith<IllegalStateException> { chooser.screenStack }
-    }
+        setContent { ExplorerShell(stack) }
 
-    @Test fun directStackOpenCanOverlayAnAlreadyActiveScreen() {
-        val root = StubScreen()
-        val stack = ScreenStack(root)
-        val covered = StubScreen()
-        stack.push(covered)
-        val chooser = FileExplorer("/programs")
-        var result: FileExplorerResult? = null
-        chooser.open(stack) { result = it }
-        assertSame(stack, chooser.screenStack)
-        assertSame(chooser, stack.top)
-        assertTrue(chooser.selectFile("example-b.nc"))
-        assertSame(covered, stack.top)
-        assertEquals(FileExplorerResult.Selected("example-b.nc"), result)
-    }
+        awaitTag("entry-Jobs")
+        onNodeWithTag("softkey-R1").assertIsSelected()
+        onNodeWithTag("softkey-R2").assert(hasText("Workshop"))
+        onNodeWithTag("softkey-R3").assert(hasText("Removable"))
+        onNodeWithTag("softkey-R4").assert(hasText("Archive"))
+        onNodeWithTag("softkey-F1").assertIsNotEnabled()
+        assertEquals(0, jobs.listings)
+        onNodeWithTag("tree-Jobs").performTouchInput { click() }
+        awaitTag("entry-housing.nc")
+        assertEquals(0, nested.listings)
+        onNodeWithTag("entry-housing.nc").performClick().assertIsSelected()
+        onNodeWithTag("softkey-F1").assertIsEnabled()
+        screenshot("program-explorer")
 
-    @Test fun popAndOrdinaryDismissDeliverCancellationExactlyOnce() {
-        val root = StubScreen()
-        val stack = ScreenStack(root)
-        val results = mutableListOf<FileExplorerResult>()
-        val first = FileExplorer()
-        first.open(root) {
-            assertSame(root, stack.top)
-            results += it
+        onNodeWithTag("workspace").performKeyInput {
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.F2)
+            keyUp(Key.ShiftLeft)
         }
-        assertSame(first, stack.pop())
-        assertFalse(first.cancel())
-        assertNull(stack.pop())
-        assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Cancelled), results)
+        awaitTag("entry-local.nc")
+        onNodeWithTag("softkey-R2").assertIsSelected()
+        onNodeWithTag("entry-housing.nc").assertDoesNotExist()
+        screenshot("program-explorer-native")
+        onNodeWithTag("softkey-R3").performTouchInput { click() }
+        awaitText("Could not open Removable.", substring = true)
+        onNodeWithTag("softkey-R3").assertIsNotEnabled()
+        Files.createDirectories(missing)
+        Files.writeString(missing.resolve("removable.nc"), "G0 X0")
+        onNodeWithTag("softkey-F5").performClick()
+        awaitTag("entry-removable.nc")
+        onNodeWithTag("softkey-R3").assertIsEnabled()
+        onNodeWithTag("softkey-R4").performClick()
+        awaitText("Folder is empty.")
 
-        val second = FileExplorer()
-        second.open(stack) {
-            assertSame(root, stack.top)
-            results += it
+        onNodeWithTag("softkey-R1").performClick()
+        awaitText("3 items · Selected housing.nc")
+        onNodeWithTag("entry-housing.nc").assertIsSelected()
+        onNodeWithTag("tree-Archived").assertExists()
+        onNodeWithContentDescription("Collapse Jobs").performClick()
+        onNodeWithTag("tree-Archived").assertDoesNotExist()
+        onNodeWithContentDescription("Expand Jobs").performClick()
+        onNodeWithTag("tree-Archived").assertExists()
+        onNodeWithTag("workspace").performKeyInput { pressKey(Key.F1) }
+        runOnIdle {
+            assertSame(controllerFile, results.single())
+            assertEquals(0, controllerFile.reads)
         }
-        assertTrue(stack.dismiss(second))
-        assertFalse(stack.dismiss(second))
-        assertFalse(second.selectFile("example-a.nc"))
-        assertEquals(listOf<FileExplorerResult>(
-            FileExplorerResult.Cancelled, FileExplorerResult.Cancelled,
-        ), results)
     }
 
-    @Test fun nestedOverlaysAreBoundToParentAndRejectCoveredCompletionAndOpen() {
-        val root = StubScreen()
-        val stack = ScreenStack(root)
-        val outerResults = mutableListOf<FileExplorerResult>()
-        val innerResults = mutableListOf<FileExplorerResult>()
-        val outer = FileExplorer()
-        outer.open(root, outerResults::add)
-        val inner = FileExplorer()
-        inner.open(outer, innerResults::add)
-        assertSame(stack, inner.screenStack)
-        assertSame(stack, outer.screenStack)
-        assertFalse(outer.selectFile("example-a.nc"))
-        assertFalse(stack.dismiss(outer))
-        assertFailsWith<IllegalStateException> { FileExplorer().open(outer) {} }
-        assertSame(inner, stack.pop())
-        assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Cancelled), innerResults)
-        assertTrue(outer.selectFile("example-b.nc"))
-        assertSame(root, stack.top)
-        assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Selected("example-b.nc")), outerResults)
-        assertFalse(inner.cancel())
+    @Test
+    fun cancelsPendingListingsAndDisablesControllerWhenItDisappears() = runAtScreenshotSizes { screenshot ->
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        val mount = TestFolder("SD")
+        mount.beforeList = {
+            withContext(NonCancellable) {
+                started.complete(Unit)
+                release.await()
+                finished.complete(Unit)
+            }
+        }
+        mount.entries = listOf(TestFile("obsolete.nc", mount))
+        val source = MutableStateFlow<Folder?>(mount)
+        val native = Files.createDirectories(directories.resolve("replacement"))
+        Files.writeString(native.resolve("current.nc"), "G0")
+        val stack = ScreenStack(LabelScreen("Caller"))
+        val results = mutableListOf<File?>()
+        FileExplorer({ listOf(NativeRootConfiguration(2, "Local", native.toString())) }, source)
+            .open(stack, results::add)
+        try {
+            setContent { ExplorerShell(stack) }
+            waitUntil(timeoutMillis = 5_000) { started.isCompleted }
+            awaitText("Loading folder…")
+            onNodeWithTag("softkey-R2").assertIsNotEnabled()
+            onNodeWithTag("softkey-R4").assertIsNotEnabled()
+            screenshot("program-explorer-loading")
+
+            source.value = null
+            awaitTag("entry-current.nc")
+            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+            onNodeWithTag("softkey-R3").assertIsSelected()
+            onNodeWithText("Controller storage is unavailable.").assertExists()
+            release.complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { finished.isCompleted }
+            onNodeWithTag("entry-obsolete.nc").assertDoesNotExist()
+            onNodeWithTag("entry-current.nc").assertExists()
+            onNodeWithTag("workspace").performKeyInput { pressKey(Key.F8) }
+            runOnIdle { assertEquals(listOf<File?>(null), results) }
+        } finally {
+            release.complete(Unit)
+        }
     }
 
-    @Test fun staleOrUnboundInstancesCannotCompleteOrOpen() {
-        val root = StubScreen()
-        val stack = ScreenStack(root)
-        val stale = FileExplorer()
-        assertFalse(stale.cancel())
-        assertFailsWith<IllegalStateException> { FileExplorer().open(stale) {} }
-        val events = mutableListOf<FileExplorerResult>()
-        stale.open(root, events::add)
-        assertSame(stale, stack.pop())
-        val newer = FileExplorer()
-        newer.open(root, events::add)
-        assertFalse(stale.selectFile("example-b.nc"))
-        assertSame(newer, stack.top)
-        assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Cancelled), events)
-        assertTrue(newer.cancel())
-        assertEquals(listOf<FileExplorerResult>(
-            FileExplorerResult.Cancelled, FileExplorerResult.Cancelled,
-        ), events)
+    @Test
+    fun retainsEditorAndExplorerAcrossModeSwitchesAndPreservesDraftOnReadFailure() = runAtScreenshotSizes { screenshot ->
+        val mount = TestFolder("SD")
+        val denied = TestFolder("Protected", mount, readable = false)
+        val unreadable = TestFile("locked.nc", mount, readable = false)
+        val broken = TestFile("broken.nc", mount, readError = IOException("Media removed."))
+        val valid = TestFile("valid.nc", mount, "; Program\nG0 X0")
+        mount.entries = listOf(denied, unreadable, broken, valid)
+        val editor = Editor({ emptyList() }, MutableStateFlow<Folder?>(mount))
+        val program = ScreenStack(editor)
+        val other = ScreenStack(LabelScreen("Other mode"))
+        var active by mutableStateOf(program)
+        val draft = TextFieldValue("Unfinished draft", TextRange(4))
+        editor.draft = draft
+        setContent { ExplorerShell(active, listOf(program, other)) }
+
+        onNodeWithTag("softkey-F1").performClick()
+        awaitTag("entry-Protected")
+        onNodeWithTag("entry-Protected").performClick()
+        awaitText("Could not open Protected. Permission denied.")
+        screenshot("program-explorer-unavailable")
+        onNodeWithTag("tree-Controller SD").performClick()
+        awaitTag("entry-locked.nc")
+        onNodeWithTag("entry-locked.nc").performClick()
+        onNodeWithTag("softkey-F1").assertIsNotEnabled()
+        runOnIdle { active = other }
+        onNodeWithText("Other mode").assertExists()
+        onNodeWithText("File Explorer").assertDoesNotExist()
+        runOnIdle { active = program }
+        onNodeWithTag("entry-locked.nc").assertIsSelected()
+        onNodeWithTag("softkey-F8").performClick()
+        runOnIdle { assertEquals(draft, editor.draft) }
+
+        onNodeWithTag("softkey-F1").performClick()
+        awaitTag("entry-broken.nc")
+        onNodeWithTag("entry-broken.nc").performClick()
+        onNodeWithTag("softkey-F1").performClick()
+        awaitText("Could not read broken.nc. Media removed.")
+        runOnIdle { assertEquals(draft, editor.draft) }
+        screenshot("program-editor-read-error")
+
+        onNodeWithTag("softkey-F1").performClick()
+        awaitTag("entry-valid.nc")
+        onNodeWithTag("entry-valid.nc").performClick()
+        onNodeWithTag("softkey-F1").performClick()
+        awaitText("valid.nc")
+        runOnIdle { assertEquals("; Program\nG0 X0", editor.draft.text) }
+        screenshot("program-editor")
     }
 
-    @Test fun independentStacksKeepTheirOwnBindingsAndCallbacks() {
-        val leftRoot = StubScreen()
-        val rightRoot = StubScreen()
-        val leftStack = ScreenStack(leftRoot)
-        val rightStack = ScreenStack(rightRoot)
-        val leftResults = mutableListOf<FileExplorerResult>()
-        val rightResults = mutableListOf<FileExplorerResult>()
-        val left = FileExplorer()
-        val right = FileExplorer()
-        left.open(leftRoot, leftResults::add)
-        right.open(rightStack, rightResults::add)
-        assertSame(leftStack, left.screenStack)
-        assertSame(rightStack, right.screenStack)
-        assertFailsWith<IllegalStateException> { rightStack.push(left) }
-        assertTrue(left.cancel())
-        assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Cancelled), leftResults)
-        assertSame(right, rightStack.top)
-        assertTrue(right.selectFile("example-a.nc"))
-        assertEquals(listOf<FileExplorerResult>(FileExplorerResult.Selected("example-a.nc")), rightResults)
-        assertSame(leftRoot, leftStack.top)
-        assertSame(rightRoot, rightStack.top)
+    @Test
+    fun keepsFolderScrollAndSelectionWhenSwitchingRoots() = runComposeUiTest {
+        val local = Files.createDirectories(directories.resolve("native"))
+        val mount = TestFolder("SD")
+        mount.entries = (0..99).map { TestFile("part-${it.toString().padStart(2, '0')}.nc", mount) }
+        val stack = ScreenStack(LabelScreen("Caller"))
+        FileExplorer(
+            { listOf(NativeRootConfiguration(1, "Local", local.toString())) },
+            MutableStateFlow<Folder?>(mount),
+        ).open(stack)
+        setContent { ExplorerShell(stack) }
+        awaitTag("entry-part-00.nc")
+        onNodeWithTag("folder-entries").performScrollToIndex(80)
+        onNodeWithTag("entry-part-80.nc").performClick().assertIsSelected()
+        onNodeWithTag("softkey-R2").performClick()
+        awaitText("Folder is empty.")
+        onNodeWithTag("softkey-R1").performClick()
+        awaitText("100 items · Selected part-80.nc")
+        onNodeWithTag("entry-part-80.nc").assertIsDisplayed().assertIsSelected()
+        onNodeWithTag("entry-part-00.nc").assertDoesNotExist()
     }
+
+    @Test
+    fun settingsFailureCanBeRetriedAndUnconfiguredSourcesStayDisabled() = runComposeUiTest {
+        var attempts = 0
+        val stack = ScreenStack(LabelScreen("Caller"))
+        FileExplorer({
+            if (attempts++ == 0) throw IOException("Settings unavailable.")
+            emptyList()
+        }).open(stack)
+        setContent { ExplorerShell(stack) }
+        awaitText("Could not load native roots. Settings unavailable.")
+        for (slot in 1..4) onNodeWithTag("softkey-R$slot").assertIsNotEnabled()
+        onNodeWithTag("softkey-F5").performClick()
+        awaitText("No file sources available.")
+        onNodeWithTag("softkey-F1").assertIsNotEnabled()
+        onNodeWithTag("softkey-F8").performClick()
+        onNodeWithText("Caller").assertExists()
+    }
+
+    private fun ComposeUiTest.awaitTag(tag: String) {
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun ComposeUiTest.awaitText(text: String, substring: Boolean = false) {
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Composable
+    private fun ExplorerShell(active: ScreenStack, stacks: List<ScreenStack> = listOf(active)) {
+        MaterialTheme(colorScheme = darkColorScheme()) {
+            AppShell(ShellState.startup().copy(title = "Program"), currentStack = { active }) {
+                ScreenStackHost(stacks, active, Modifier.testTag("workspace"))
+            }
+        }
+    }
+
+    private class LabelScreen(private val label: String) : Screen<Unit>(Unit) {
+        @Composable override fun Content() { Text(label) }
+    }
+}
+
+private class TestFolder(
+    override val name: String,
+    override val folder: Folder? = null,
+    readable: Boolean = true,
+) : Folder {
+    override val permissions = Permissions(readable, false, false)
+    override val modifiedAt: Instant? = null
+    var entries: List<FileSystemEntry> = emptyList()
+    var beforeList: suspend () -> Unit = {}
+    var listings = 0
+        private set
+
+    override suspend fun list(): List<FileSystemEntry> {
+        listings++
+        beforeList()
+        return entries
+    }
+
+    override suspend fun createFile(name: String, content: ByteArray): File = error("Read only")
+    override suspend fun createFolder(name: String): Folder = error("Read only")
+}
+
+private class TestFile(
+    override val name: String,
+    override val folder: Folder,
+    private val contents: String = "",
+    readable: Boolean = true,
+    private val readError: IOException? = null,
+) : File {
+    override val permissions = Permissions(readable, false, false)
+    override val modifiedAt: Instant? = null
+    override val extension = FileExtension(name.substringAfterLast('.'))
+    override val size = contents.encodeToByteArray().size.toLong()
+    var reads = 0
+        private set
+
+    override suspend fun load(): ByteArray {
+        reads++
+        readError?.let { throw it }
+        return contents.encodeToByteArray()
+    }
+
+    override suspend fun save(content: ByteArray): Unit = error("Read only")
+    override suspend fun delete(): Unit = error("Read only")
 }
