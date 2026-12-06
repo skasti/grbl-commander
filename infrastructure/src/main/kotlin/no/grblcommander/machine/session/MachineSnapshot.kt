@@ -25,6 +25,7 @@ data class MachineSnapshot(
     /** Ordinary command generation associated with this published state. */
     val commandEpoch: Long = 0,
     val executingLineChangedAt: Instant? = null,
+    val firmwareInformation: FirmwareInformation = FirmwareInformation.NotQueried,
 ) {
     val alarm: ControllerAlarm? get() = alarmCode?.let { ControllerAlarm.fromCode(it, alarmDescription) }
 

@@ -264,6 +264,40 @@ hardware verification.
 - [grblHAL Core pending reply suppression](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L271-L288)
 - [grblHAL Core reset initialization and banner](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/grbllib.c#L482-L501)
 
+## Firmware information
+
+`MachineSnapshot.firmwareInformation` contains build information for the active
+session. The session assembles it from the response lines for `$I` or `$I+` at
+their correlated acknowledgment. This includes the [configured post-connect
+query](controller-connection.md#post-connect-policy-and-connection-drafts) and
+queries sent through Terminal. Unsolicited lines outside these command replies
+and late replies for abandoned queries do not populate the report.
+
+`NotQueried` indicates there is no discovery result for this session or since
+its last reset. `Unavailable` carries the failure reason and can retain an
+earlier partial report. A successful `Report` includes the observed firmware
+name and version, option tokens and plugin name/version pairs. Unknown option
+tokens are preserved. An absent option field is unknown. An ordinary `$I` is
+partial and leaves plugins unknown when it reports none. A successful extended
+report with no plugin records has an empty plugin list. A malformed plugin
+record does not establish an empty list. Reported options and plugin versions
+are evidence for consumers to interpret against the relevant firmware contract.
+
+`MachineSession.queryExtendedFirmwareInformation()` returns a cached extended
+report when present. Otherwise it sends `$I+` through the existing serialized
+line admission and returns the discovery result. A basic reply or failed
+query leaves a previously successful extended report available. A successful
+explicit `$I+` refresh replaces it. Reset and session termination clear the
+report. Discovery is optional during connection.
+
+Both [grblHAL Core at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L910)
+and the [FlexiHAL fork at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L839)
+include an operator-defined build string after the version delimiter. Their
+extended replies emit `NEWOPT` and invoke plugin report hooks. The
+[2024 SD plugin at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c#L770)
+and the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c#L855)
+illustrate plugin names with and without spaces.
+
 ## Controller compatibility requirements
 
 grblHAL is the primary target. Other GRBL-compatible firmware can use the
@@ -273,7 +307,7 @@ and plugins. Examples include axis and coordinate-system support, tool tables,
 G65 macros and expressions, controller storage, tool changes, probing, tool
 setters and optional report fields.
 
-General capability discovery and streaming are planned. Richer machine models
+Capability-specific interpretation and streaming are planned. Richer machine models
 may expose the active work coordinate system, feed/spindle and overrides,
 tool selection, homing and probe state where the controller reports them.
 The controller remains authoritative. Preserve optional or unknown fields,

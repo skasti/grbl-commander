@@ -19,6 +19,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 import java.time.Duration as JavaDuration
 
+private const val BUILD_INFORMATION = "\$I"
+private const val EXTENDED_BUILD_INFORMATION = "\$I+"
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 private val CYCLE_START_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
 private val STOP_STATUS_MAX_AGE = 3.seconds
@@ -36,7 +38,7 @@ class GrblMachineSession(
         require(commandTimeout.isFinite() && commandTimeout.isPositive())
     }
 
-    private class Pending {
+    private class Pending(val extendedBuildInfo: Boolean?) {
         val response = CompletableDeferred<CommandAcknowledgment>()
         val lines = mutableListOf<String>()
         var transmissionStarted = false
@@ -148,36 +150,73 @@ class GrblMachineSession(
             expectedEpoch ?: commandEpoch
         }
         return normalCommands.withLock {
-            val request = Pending()
-            var locallyRejected = false
-            try {
-                withTimeout(commandTimeout) {
-                    writes.withLock {
-                        currentCoroutineContext().ensureActive()
-                        synchronized(gate) {
-                            checkNormalCommands()
-                            if (epoch != commandEpoch) {
-                                throw CommandCorrelationException("Line invalidated before transmission")
-                            }
-                            pending = request
-                            request.transmissionStarted = true
+            executeSerializedLine(command, bytes, epoch, onUncertainWrite, onSent)
+        }
+    }
+
+    override suspend fun queryExtendedFirmwareInformation(): FirmwareInformation = normalCommands.withLock {
+        val cached = state.value.firmwareInformation as? FirmwareInformation.Report
+        if (cached?.extended == true) return@withLock cached
+        val epoch = normalCommandEpoch
+        try {
+            executeSerializedLine(
+                EXTENDED_BUILD_INFORMATION, GrblProtocol.encodeCommand(EXTENDED_BUILD_INFORMATION), epoch,
+            )
+            state.value.firmwareInformation.takeUnless { it == FirmwareInformation.NotQueried }
+                ?: FirmwareInformation.Unavailable("Session changed during build information discovery")
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+            val information = state.value.firmwareInformation
+            FirmwareInformation.Unavailable(error.message ?: error.javaClass.simpleName, information.report())
+        }
+    }
+
+    private suspend fun executeSerializedLine(
+        command: String,
+        bytes: ByteArray,
+        epoch: Long,
+        onUncertainWrite: () -> Unit = {},
+        onSent: () -> Unit = {},
+    ): CommandAcknowledgment {
+        val systemCommand = command.trimStart().takeIf { it.startsWith('$') }
+        val extended = when (systemCommand?.filterNot { it == ' ' }?.uppercase()) {
+            BUILD_INFORMATION -> false
+            EXTENDED_BUILD_INFORMATION -> true
+            else -> null
+        }
+        val request = Pending(extended)
+        var locallyRejected = false
+        try {
+            return withTimeout(commandTimeout) {
+                writes.withLock {
+                    currentCoroutineContext().ensureActive()
+                    synchronized(gate) {
+                        checkNormalCommands()
+                        if (epoch != commandEpoch) {
+                            throw CommandCorrelationException("Line invalidated before transmission")
                         }
-                        try {
-                            writeObserved(bytes, CommunicationEvent.Category.COMMAND)
-                        } catch (error: Throwable) {
-                            locallyRejected = error is IllegalArgumentException
-                            if (!locallyRejected) onUncertainWrite()
-                            throw error
-                        }
-                        onSent()
+                        pending = request
+                        request.transmissionStarted = true
                     }
-                    request.response.await()
+                    try {
+                        writeObserved(bytes, CommunicationEvent.Category.COMMAND)
+                    } catch (error: Throwable) {
+                        locallyRejected = error is IllegalArgumentException
+                        if (!locallyRejected) onUncertainWrite()
+                        throw error
+                    }
+                    onSent()
                 }
-            } catch (error: Throwable) {
-                if (!transport.isConnected) terminate(error)
-                else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
-                throw error
+                request.response.await()
             }
+        } catch (error: Throwable) {
+            val callerContext = currentCoroutineContext()
+            if (!transport.isConnected) terminate(error)
+            else synchronized(gate) {
+                abandon(request, error, knownNotSent = locallyRejected, recordFirmwareFailure = callerContext.isActive)
+            }
+            throw error
         }
     }
 
@@ -424,6 +463,7 @@ class GrblMachineSession(
         if (!attempt.invalidated) {
             attempt.invalidated = true
             invalidateNormalCommands("Controller reset; previous line outcome unknown")
+            mutableState.value = state.value.copy(firmwareInformation = FirmwareInformation.NotQueried)
         }
         refreshSynchronization()
     }
@@ -649,7 +689,11 @@ class GrblMachineSession(
     }
 
     private fun discardPending(error: Throwable) {
-        pending?.let { it.abandoned = true; it.response.completeExceptionally(error) }
+        pending?.let {
+            if (!it.abandoned) recordBuildInformationFailure(it, error.message ?: error.javaClass.simpleName)
+            it.abandoned = true
+            it.response.completeExceptionally(error)
+        }
         pending = null
     }
 
@@ -688,13 +732,50 @@ class GrblMachineSession(
             return
         }
         pending = null
+        if (!request.abandoned) updateBuildInformation(request, errorCode)
         refreshSynchronization()
         request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList()), state.value.reportSequence))
     }
 
+    private fun updateBuildInformation(request: Pending, errorCode: Int?) {
+        val extended = request.extendedBuildInfo ?: return
+        if (errorCode != null) {
+            recordBuildInformationFailure(request, "Controller rejected build information query: error:$errorCode")
+            return
+        }
+        val report = parseBuildInformation(request.lines, extended)
+        if (report == null) {
+            recordBuildInformationFailure(request, "Controller returned no usable build information records")
+        } else if (extended || state.value.firmwareInformation.report()?.extended != true) {
+            mutableState.value = state.value.copy(firmwareInformation = report)
+        }
+    }
+
+    private fun recordBuildInformationFailure(request: Pending, reason: String) {
+        if (request.extendedBuildInfo == null) return
+        val previous = state.value.firmwareInformation.report()
+        if (previous?.extended != true) {
+            mutableState.value = state.value.copy(firmwareInformation = FirmwareInformation.Unavailable(reason, previous))
+        }
+    }
+
+    private fun FirmwareInformation.report(): FirmwareInformation.Report? = when (this) {
+        is FirmwareInformation.Report -> this
+        is FirmwareInformation.Unavailable -> partialReport
+        FirmwareInformation.NotQueried -> null
+    }
+
     /** Keep one tombstone for a transmitted line; only its acknowledgment can drain it. */
-    private fun abandon(request: Pending, error: Throwable, knownNotSent: Boolean = false) {
+    private fun abandon(
+        request: Pending,
+        error: Throwable,
+        knownNotSent: Boolean = false,
+        recordFirmwareFailure: Boolean = true,
+    ) {
         if (pending !== request || (request.abandoned && !knownNotSent)) return
+        if (recordFirmwareFailure && !request.abandoned) {
+            recordBuildInformationFailure(request, error.message ?: error.javaClass.simpleName)
+        }
         request.abandoned = true
         if (request.transmissionStarted && !knownNotSent) {
             commandEpoch++
@@ -732,6 +813,7 @@ class GrblMachineSession(
             mutableState.value = state.value.copy(
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,
+                firmwareInformation = FirmwareInformation.NotQueried,
             )
             resetAttempt = null
             pending?.let { request ->

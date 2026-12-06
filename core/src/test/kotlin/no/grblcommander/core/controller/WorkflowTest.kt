@@ -15,6 +15,8 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.machine.session.CommunicationEvent
+import no.grblcommander.machine.session.FirmwareInformation
+import no.grblcommander.machine.session.FirmwarePlugin
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeCommand
@@ -130,6 +132,33 @@ class WorkflowTest {
                 controller.close()
             }
         }
+    }
+
+    @Test fun extendedPostConnectReportIsReusedAndClearedOnReplacement() = scenario { controller, _ ->
+        val transport = ConnectionTestTransport()
+        val session = GrblMachineSession(transport, this)
+        controller.connect(session, PostConnectActions(firmwareInfo = PostConnectActions.FirmwareInfo.EXTENDED))
+        assertEquals("\$I+\n", transport.nextNonStatusWrite())
+        transport.emit("[FIRMWARE:grblHAL]\n[VER:1.1f.20241114:]\n[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\nok\n")
+        assertEquals("\$#\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("\$G\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        controller.activeOperation.first { it == null }
+
+        val report = assertIs<FirmwareInformation.Report>(
+            controller.state.first { it.firmwareInformation is FirmwareInformation.Report }.firmwareInformation,
+        )
+        assertEquals(listOf(FirmwarePlugin("SDCARD", "1.14")), report.plugins)
+        assertEquals(report, session.queryExtendedFirmwareInformation())
+        assertTrue(transport.drainWrites().all { it == "?" })
+
+        val replacementTransport = ConnectionTestTransport()
+        val replacement = GrblMachineSession(replacementTransport, this)
+        controller.connect(replacement)
+        assertEquals(FirmwareInformation.NotQueried, controller.state.value.firmwareInformation)
+        assertEquals(FirmwareInformation.NotQueried, session.state.value.firmwareInformation)
+        assertTrue(replacementTransport.drainWrites().all { it == "?" })
     }
 
     @Test fun configuredResetKeepsSetupReservedAndStartsQueriesOnItsNewEpoch() = scenario { controller, _ ->
