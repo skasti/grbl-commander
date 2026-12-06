@@ -8,6 +8,9 @@ import no.grblcommander.machine.protocol.ControllerStatus
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
 interface MachineSession : Closeable {
     val state: StateFlow<MachineSnapshot>
+
+    /** Last firmware discovery result for this session. Reading it does not issue commands. */
+    val firmwareInfo: FirmwareInfo
     /** Passive, bounded, non-blocking multicast. Replays a bounded recent buffer. */
     val communication: Flow<CommunicationEvent>
     /** Snapshot of the bounded recent replay tail, including events not yet handled by a collector. */
