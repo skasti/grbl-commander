@@ -108,7 +108,7 @@ class FirmwareInformationTest {
 
         val discovery = async { session.queryExtendedFirmwareInformation() }
         assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("[VER:1.1f:]\n[PLUGIN:No version]\nok\n")
+        transport.emit("[VER:1.1f:]\n[PLUGIN:Missing build number]\nok\n")
         val report = assertIs<FirmwareInformation.Report>(discovery.await())
         assertNull(report.plugins)
         assertNull(report.options)
