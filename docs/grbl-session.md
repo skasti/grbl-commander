@@ -266,34 +266,38 @@ hardware verification.
 
 ## Firmware information
 
-`MachineSnapshot.firmwareInformation` contains build information for the active
-session. The session assembles it from the response lines for `$I` or `$I+` at
-their correlated acknowledgment. This includes the [configured post-connect
+`MachineSession.firmwareInfo` is the current session's build information.
+Reading it and its fields performs no I/O. The session assembles the report
+from the response lines for `$I` or `$I+` at their correlated acknowledgment.
+This includes the [configured post-connect
 query](controller-connection.md#post-connect-policy-and-connection-drafts) and
 queries sent through Terminal. Unsolicited lines outside these command replies
 and late replies for abandoned queries do not populate the report.
 
-`NotQueried` indicates there is no discovery result for this session or since
-its last reset. `Unavailable` carries the failure reason and can retain an
-earlier partial report. A successful `Report` includes the observed firmware
-name and version, option tokens and plugin name/version pairs. Unknown option
-tokens are preserved. An absent option field is unknown. An ordinary `$I` is
-partial and leaves plugins unknown when it reports none. A successful extended
-report with no plugin records has an empty plugin list. A malformed plugin
-record does not establish an empty list. Reported options and plugin versions
-are evidence for consumers to interpret against the relevant firmware contract.
+| Result | Field access |
+| --- | --- |
+| `NotQueried` | No discovery result for this session or since its last reset. Each field is `null`. |
+| `Unavailable` | Each field getter throws `IllegalStateException` with the discovery failure reason. An earlier partial report can be retained separately. |
+| `Report` | Contains the observed firmware name and version, option tokens and plugin name/version pairs. Missing values are unknown. |
 
-`MachineSession.queryExtendedFirmwareInformation()` returns a cached extended
-report when present. Otherwise it sends `$I+` through the existing serialized
-line admission and returns the discovery result. A basic reply or failed
-query leaves a previously successful extended report available. A successful
-explicit `$I+` refresh replaces it. Reset and session termination clear the
-report. Discovery is optional during connection.
+Unknown option tokens are preserved. A `null` plugin list means the list is
+unknown, including when malformed plugin records provide no usable entries.
+An empty list means an extended reply contained no plugin records. Reported
+options and plugin versions are evidence for consumers to interpret against
+the relevant firmware contract.
 
-Both [grblHAL Core at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L910)
-and the [FlexiHAL fork at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L839)
-include an operator-defined build string after the version delimiter. Their
-extended replies emit `NEWOPT` and invoke plugin report hooks. The
+The session recognizes extended replies from `NEWOPT` or valid plugin records.
+Infrastructure workflows can reuse such a report or obtain one through
+internal acquisition, which sends `$I+` through normal line admission when
+needed. A partial reply or failed query leaves a previously successful extended
+report available. A successful extended reply replaces it. Reset and session
+termination clear the report. Discovery during connection is configurable.
+
+Both [grblHAL Core at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L910-L923)
+and the [FlexiHAL fork at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L839-L852)
+include an operator-defined build string after the version delimiter. With
+`COMPATIBILITY_LEVEL == 0`, both provide extended output for ordinary `$I`.
+Their extended replies emit `NEWOPT` and invoke plugin report hooks. The
 [2024 SD plugin at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c#L770)
 and the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c#L855)
 illustrate plugin names with and without spaces.

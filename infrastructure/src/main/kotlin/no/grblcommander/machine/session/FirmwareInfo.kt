@@ -3,29 +3,47 @@ package no.grblcommander.machine.session
 import java.util.Collections
 
 /** Build information from the current session's correlated command replies. */
-sealed interface FirmwareInformation {
-    data object NotQueried : FirmwareInformation
+sealed interface FirmwareInfo {
+    val name: String?
+    val version: String?
+    val options: Set<String>?
+    val plugins: List<FirmwarePlugin>?
+
+    data object NotQueried : FirmwareInfo {
+        override val name: String? = null
+        override val version: String? = null
+        override val options: Set<String>? = null
+        override val plugins: List<FirmwarePlugin>? = null
+    }
 
     data class Unavailable(
         val reason: String,
         val partialReport: Report? = null,
-    ) : FirmwareInformation
+    ) : FirmwareInfo {
+        override val name: String? get() = unavailable()
+        override val version: String? get() = unavailable()
+        override val options: Set<String>? get() = unavailable()
+        override val plugins: List<FirmwarePlugin>? get() = unavailable()
+
+        private fun unavailable(): Nothing = throw IllegalStateException(reason)
+    }
 
     /** Missing fields are unknown. An empty plugin list means an extended reply contained no plugin records. */
     data class Report(
-        val name: String?,
-        val version: String?,
-        val options: Set<String>?,
-        val plugins: List<FirmwarePlugin>?,
-        val extended: Boolean,
-    ) : FirmwareInformation
+        override val name: String?,
+        override val version: String?,
+        override val options: Set<String>?,
+        override val plugins: List<FirmwarePlugin>?,
+    ) : FirmwareInfo {
+        internal val extended: Boolean get() = options != null || plugins != null
+    }
 }
 
 data class FirmwarePlugin(val name: String, val version: String)
 
 private val pluginRecord = Regex("""(.+?) v(\S+)""")
 
-internal fun parseBuildInformation(lines: List<String>, extended: Boolean): FirmwareInformation.Report? {
+internal fun parseBuildInformation(lines: List<String>): FirmwareInfo.Report? {
     var name: String? = null
     var version: String? = null
     var options: Set<String>? = null
@@ -50,8 +68,8 @@ internal fun parseBuildInformation(lines: List<String>, extended: Boolean): Firm
     if (name == null && version == null && options == null && plugins.isEmpty()) return null
     val reportedPlugins = when {
         plugins.isNotEmpty() -> Collections.unmodifiableList(plugins)
-        extended && !sawPluginRecord -> emptyList()
+        options != null && !sawPluginRecord -> emptyList()
         else -> null
     }
-    return FirmwareInformation.Report(name, version, options, reportedPlugins, extended)
+    return FirmwareInfo.Report(name, version, options, reportedPlugins)
 }

@@ -81,6 +81,7 @@ each manually requested reset. The Controller reserves its
 at handshake. A manual Connect persists the complete draft independently of that
 workflow. Terminal traffic shows the firmware responses. Firmware queries also
 populate the [session's structured firmware information](grbl-session.md#firmware-information).
+The default `$I` can provide an extended report depending on the controller build.
 
 ## Util navigation
 

@@ -8,6 +8,9 @@ import no.grblcommander.machine.protocol.ControllerStatus
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
 interface MachineSession : Closeable {
     val state: StateFlow<MachineSnapshot>
+
+    /** Last firmware discovery result for this session. Reading it does not issue commands. */
+    val firmwareInfo: FirmwareInfo
     /** Passive, bounded, non-blocking multicast. Replays a bounded recent buffer. */
     val communication: Flow<CommunicationEvent>
     /** Snapshot of the bounded recent replay tail, including events not yet handled by a collector. */
@@ -64,10 +67,6 @@ interface MachineSession : Closeable {
      */
     suspend fun stop(reserve: (() -> Unit) -> Unit = { it() }): RealtimeOutcome =
         RealtimeOutcome.Unavailable("Firmware Stop is unavailable for this session")
-    /** Use a cached extended report or request one through normal line admission. */
-    suspend fun queryExtendedFirmwareInformation(): FirmwareInformation =
-        FirmwareInformation.Unavailable("Extended build information is unavailable for this session")
-
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
     /** Close is idempotent; wait for owned coroutines after closing when disposing a service. */

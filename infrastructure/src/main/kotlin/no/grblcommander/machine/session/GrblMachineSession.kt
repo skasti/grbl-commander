@@ -38,7 +38,7 @@ class GrblMachineSession(
         require(commandTimeout.isFinite() && commandTimeout.isPositive())
     }
 
-    private class Pending(val extendedBuildInfo: Boolean?) {
+    private class Pending(val isBuildInfoQuery: Boolean) {
         val response = CompletableDeferred<CommandAcknowledgment>()
         val lines = mutableListOf<String>()
         var transmissionStarted = false
@@ -66,6 +66,8 @@ class GrblMachineSession(
     private val scope = CoroutineScope(parentScope.coroutineContext + owner + Dispatchers.IO)
     private val mutableState = MutableStateFlow(MachineSnapshot())
     override val state = mutableState.asStateFlow()
+    @Volatile private var currentFirmwareInfo: FirmwareInfo = FirmwareInfo.NotQueried
+    override val firmwareInfo: FirmwareInfo get() = currentFirmwareInfo
     private val traffic = CommunicationEvents(communicationBufferCapacity)
     override val communication = traffic.events
     override val recentCommunication: List<CommunicationEvent> get() = traffic.recent
@@ -154,21 +156,21 @@ class GrblMachineSession(
         }
     }
 
-    override suspend fun queryExtendedFirmwareInformation(): FirmwareInformation = normalCommands.withLock {
-        val cached = state.value.firmwareInformation as? FirmwareInformation.Report
+    internal suspend fun acquireExtendedFirmwareInfo(): FirmwareInfo = normalCommands.withLock {
+        val cached = firmwareInfo as? FirmwareInfo.Report
         if (cached?.extended == true) return@withLock cached
         val epoch = normalCommandEpoch
         try {
             executeSerializedLine(
                 EXTENDED_BUILD_INFORMATION, GrblProtocol.encodeCommand(EXTENDED_BUILD_INFORMATION), epoch,
             )
-            state.value.firmwareInformation.takeUnless { it == FirmwareInformation.NotQueried }
-                ?: FirmwareInformation.Unavailable("Session changed during build information discovery")
+            firmwareInfo.takeUnless { it == FirmwareInfo.NotQueried }
+                ?: FirmwareInfo.Unavailable("Session changed during build information discovery")
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (error is CancellationException && error !is TimeoutCancellationException) throw error
-            val information = state.value.firmwareInformation
-            FirmwareInformation.Unavailable(error.message ?: error.javaClass.simpleName, information.report())
+            val information = firmwareInfo
+            FirmwareInfo.Unavailable(error.message ?: error.javaClass.simpleName, information.report())
         }
     }
 
@@ -180,12 +182,8 @@ class GrblMachineSession(
         onSent: () -> Unit = {},
     ): CommandAcknowledgment {
         val systemCommand = command.trimStart().takeIf { it.startsWith('$') }
-        val extended = when (systemCommand?.filterNot { it == ' ' }?.uppercase()) {
-            BUILD_INFORMATION -> false
-            EXTENDED_BUILD_INFORMATION -> true
-            else -> null
-        }
-        val request = Pending(extended)
+        val normalized = systemCommand?.filterNot { it == ' ' }?.uppercase()
+        val request = Pending(normalized == BUILD_INFORMATION || normalized == EXTENDED_BUILD_INFORMATION)
         var locallyRejected = false
         try {
             return withTimeout(commandTimeout) {
@@ -463,7 +461,7 @@ class GrblMachineSession(
         if (!attempt.invalidated) {
             attempt.invalidated = true
             invalidateNormalCommands("Controller reset; previous line outcome unknown")
-            mutableState.value = state.value.copy(firmwareInformation = FirmwareInformation.NotQueried)
+            currentFirmwareInfo = FirmwareInfo.NotQueried
         }
         refreshSynchronization()
     }
@@ -738,31 +736,31 @@ class GrblMachineSession(
     }
 
     private fun updateBuildInformation(request: Pending, errorCode: Int?) {
-        val extended = request.extendedBuildInfo ?: return
+        if (!request.isBuildInfoQuery) return
         if (errorCode != null) {
             recordBuildInformationFailure(request, "Controller rejected build information query: error:$errorCode")
             return
         }
-        val report = parseBuildInformation(request.lines, extended)
+        val report = parseBuildInformation(request.lines)
         if (report == null) {
             recordBuildInformationFailure(request, "Controller returned no usable build information records")
-        } else if (extended || state.value.firmwareInformation.report()?.extended != true) {
-            mutableState.value = state.value.copy(firmwareInformation = report)
+        } else if (report.extended || firmwareInfo.report()?.extended != true) {
+            currentFirmwareInfo = report
         }
     }
 
     private fun recordBuildInformationFailure(request: Pending, reason: String) {
-        if (request.extendedBuildInfo == null) return
-        val previous = state.value.firmwareInformation.report()
+        if (!request.isBuildInfoQuery) return
+        val previous = firmwareInfo.report()
         if (previous?.extended != true) {
-            mutableState.value = state.value.copy(firmwareInformation = FirmwareInformation.Unavailable(reason, previous))
+            currentFirmwareInfo = FirmwareInfo.Unavailable(reason, previous)
         }
     }
 
-    private fun FirmwareInformation.report(): FirmwareInformation.Report? = when (this) {
-        is FirmwareInformation.Report -> this
-        is FirmwareInformation.Unavailable -> partialReport
-        FirmwareInformation.NotQueried -> null
+    private fun FirmwareInfo.report(): FirmwareInfo.Report? = when (this) {
+        is FirmwareInfo.Report -> this
+        is FirmwareInfo.Unavailable -> partialReport
+        FirmwareInfo.NotQueried -> null
     }
 
     /** Keep one tombstone for a transmitted line; only its acknowledgment can drain it. */
@@ -810,10 +808,10 @@ class GrblMachineSession(
         synchronized(gate) {
             if (terminal()) return
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
+            currentFirmwareInfo = FirmwareInfo.NotQueried
             mutableState.value = state.value.copy(
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,
-                firmwareInformation = FirmwareInformation.NotQueried,
             )
             resetAttempt = null
             pending?.let { request ->
