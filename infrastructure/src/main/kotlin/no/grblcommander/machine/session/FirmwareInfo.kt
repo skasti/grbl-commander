@@ -65,7 +65,9 @@ internal fun parseBuildInformation(lines: List<String>): FirmwareInfo.Report? {
             }
         }
     }
-    if (name == null && version == null && options == null && plugins.isEmpty()) return null
+    // grblHAL starts its build report with VER. A standalone tag is insufficient
+    // to attribute the surrounding information lines to a build report.
+    if (version == null) return null
     val reportedPlugins = when {
         plugins.isNotEmpty() -> Collections.unmodifiableList(plugins)
         options != null && !sawPluginRecord -> emptyList()

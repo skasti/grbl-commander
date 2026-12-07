@@ -19,7 +19,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 import java.time.Duration as JavaDuration
 
-private const val BUILD_INFORMATION = "\$I"
 private const val EXTENDED_BUILD_INFORMATION = "\$I+"
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 private val CYCLE_START_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
@@ -38,7 +37,7 @@ class GrblMachineSession(
         require(commandTimeout.isFinite() && commandTimeout.isPositive())
     }
 
-    private class Pending(val isBuildInfoQuery: Boolean) {
+    private class Pending {
         val response = CompletableDeferred<CommandAcknowledgment>()
         val lines = mutableListOf<String>()
         var transmissionStarted = false
@@ -152,38 +151,39 @@ class GrblMachineSession(
             expectedEpoch ?: commandEpoch
         }
         return normalCommands.withLock {
-            executeSerializedLine(command, bytes, epoch, onUncertainWrite, onSent)
+            executeSerializedLine(bytes, epoch, onUncertainWrite, onSent)
         }
     }
 
     internal suspend fun acquireExtendedFirmwareInfo(): FirmwareInfo = normalCommands.withLock {
-        val cached = firmwareInfo as? FirmwareInfo.Report
-        if (cached?.extended == true) return@withLock cached
-        val epoch = normalCommandEpoch
+        extendedFirmwareInfo()?.let { return@withLock it }
         try {
-            executeSerializedLine(
-                EXTENDED_BUILD_INFORMATION, GrblProtocol.encodeCommand(EXTENDED_BUILD_INFORMATION), epoch,
-            )
-            firmwareInfo.takeUnless { it == FirmwareInfo.NotQueried }
-                ?: FirmwareInfo.Unavailable("Session changed during build information discovery")
+            val reply = executeSerializedLine(GrblProtocol.encodeCommand(EXTENDED_BUILD_INFORMATION), normalCommandEpoch)
+            if (reply.accepted) {
+                extendedFirmwareInfo() ?: firmwareInfoUnavailable("No complete extended build information report received")
+            } else {
+                firmwareInfoUnavailable("Controller rejected build information query: error:${reply.errorCode}")
+            }
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (error is CancellationException && error !is TimeoutCancellationException) throw error
-            val information = firmwareInfo
-            FirmwareInfo.Unavailable(error.message ?: error.javaClass.simpleName, information.report())
+            firmwareInfoUnavailable(error.message ?: error.javaClass.simpleName)
         }
     }
 
+    private fun extendedFirmwareInfo(): FirmwareInfo.Report? =
+        (firmwareInfo as? FirmwareInfo.Report)?.takeIf { it.extended }
+
+    private fun firmwareInfoUnavailable(reason: String) =
+        FirmwareInfo.Unavailable(reason, partialReport = firmwareInfo as? FirmwareInfo.Report)
+
     private suspend fun executeSerializedLine(
-        command: String,
         bytes: ByteArray,
         epoch: Long,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
     ): CommandAcknowledgment {
-        val systemCommand = command.trimStart().takeIf { it.startsWith('$') }
-        val normalized = systemCommand?.filterNot { it == ' ' }?.uppercase()
-        val request = Pending(normalized == BUILD_INFORMATION || normalized == EXTENDED_BUILD_INFORMATION)
+        val request = Pending()
         var locallyRejected = false
         try {
             return withTimeout(commandTimeout) {
@@ -209,11 +209,8 @@ class GrblMachineSession(
                 request.response.await()
             }
         } catch (error: Throwable) {
-            val callerContext = currentCoroutineContext()
             if (!transport.isConnected) terminate(error)
-            else synchronized(gate) {
-                abandon(request, error, knownNotSent = locallyRejected, recordFirmwareFailure = callerContext.isActive)
-            }
+            else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
             throw error
         }
     }
@@ -688,7 +685,6 @@ class GrblMachineSession(
 
     private fun discardPending(error: Throwable) {
         pending?.let {
-            if (!it.abandoned) recordBuildInformationFailure(it, error.message ?: error.javaClass.simpleName)
             it.abandoned = true
             it.response.completeExceptionally(error)
         }
@@ -730,50 +726,18 @@ class GrblMachineSession(
             return
         }
         pending = null
-        if (!request.abandoned) updateBuildInformation(request, errorCode)
+        if (!request.abandoned && errorCode == null) {
+            parseBuildInformation(request.lines)?.let { report ->
+                if (report.extended || extendedFirmwareInfo() == null) currentFirmwareInfo = report
+            }
+        }
         refreshSynchronization()
         request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList()), state.value.reportSequence))
     }
 
-    private fun updateBuildInformation(request: Pending, errorCode: Int?) {
-        if (!request.isBuildInfoQuery) return
-        if (errorCode != null) {
-            recordBuildInformationFailure(request, "Controller rejected build information query: error:$errorCode")
-            return
-        }
-        val report = parseBuildInformation(request.lines)
-        if (report == null) {
-            recordBuildInformationFailure(request, "Controller returned no usable build information records")
-        } else if (report.extended || firmwareInfo.report()?.extended != true) {
-            currentFirmwareInfo = report
-        }
-    }
-
-    private fun recordBuildInformationFailure(request: Pending, reason: String) {
-        if (!request.isBuildInfoQuery) return
-        val previous = firmwareInfo.report()
-        if (previous?.extended != true) {
-            currentFirmwareInfo = FirmwareInfo.Unavailable(reason, previous)
-        }
-    }
-
-    private fun FirmwareInfo.report(): FirmwareInfo.Report? = when (this) {
-        is FirmwareInfo.Report -> this
-        is FirmwareInfo.Unavailable -> partialReport
-        FirmwareInfo.NotQueried -> null
-    }
-
     /** Keep one tombstone for a transmitted line; only its acknowledgment can drain it. */
-    private fun abandon(
-        request: Pending,
-        error: Throwable,
-        knownNotSent: Boolean = false,
-        recordFirmwareFailure: Boolean = true,
-    ) {
+    private fun abandon(request: Pending, error: Throwable, knownNotSent: Boolean = false) {
         if (pending !== request || (request.abandoned && !knownNotSent)) return
-        if (recordFirmwareFailure && !request.abandoned) {
-            recordBuildInformationFailure(request, error.message ?: error.javaClass.simpleName)
-        }
         request.abandoned = true
         if (request.transmissionStarted && !knownNotSent) {
             commandEpoch++

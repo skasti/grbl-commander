@@ -97,6 +97,11 @@ class GrblHalSimulatorTest {
                 assertTrue(identification.accepted)
                 assertTrue(identification.responseLines.any { it.startsWith("[VER:") })
                 assertTrue(identification.responseLines.any { it == "[DRIVER:Simulator]" })
+                val firmware = connected.firmwareInfo
+                assertEquals("grblHAL", firmware.name)
+                assertNotNull(firmware.version)
+                assertNotNull(firmware.options)
+                assertNotNull(firmware.plugins)
                 val status = connected.queryStatus()
                 assertTrue(status.executionState in setOf("Idle", "Alarm"))
                 assertEquals(3, assertNotNull(status.machinePosition).size)

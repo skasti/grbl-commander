@@ -266,32 +266,29 @@ hardware verification.
 
 ## Firmware information
 
-`MachineSession.firmwareInfo` is the current session's build information.
-Reading it and its fields performs no I/O. The session assembles the report
-from the response lines for `$I` or `$I+` at their correlated acknowledgment.
-This includes the [configured post-connect
-query](controller-connection.md#post-connect-policy-and-connection-drafts) and
-queries sent through Terminal. Unsolicited lines outside these command replies
-and late replies for abandoned queries do not populate the report.
+`MachineSession.firmwareInfo` is the current session's recognized build
+information. Reading it and its fields performs no I/O. The session recognizes
+a build report by a valid `VER` record in the information lines collected for
+an acknowledged command. It reads the other firmware fields by their tags.
+The [configured post-connect query](controller-connection.md#post-connect-policy-and-connection-drafts)
+and queries from Terminal use this same path. Replies for abandoned or
+rejected commands leave the cached report untouched.
 
-| Result | Field access |
-| --- | --- |
-| `NotQueried` | No discovery result for this session or since its last reset. Each field is `null`. |
-| `Unavailable` | Each field getter throws `IllegalStateException` with the discovery failure reason. An earlier partial report can be retained separately. |
-| `Report` | Contains the observed firmware name and version, option tokens and plugin name/version pairs. Missing values are unknown. |
+Before a report is accepted, `firmwareInfo` is `NotQueried` with null fields.
+A `Report` contains the observed firmware name, version, option tokens and
+plugin name/version pairs. Unknown option tokens are preserved. A null plugin
+list means the list is unknown, including when malformed plugin records
+provide no usable entries. An empty list means an acknowledged extended
+report contained no plugin records.
 
-Unknown option tokens are preserved. A `null` plugin list means the list is
-unknown, including when malformed plugin records provide no usable entries.
-An empty list means an extended reply contained no plugin records. Reported
-options and plugin versions are evidence for consumers to interpret against
-the relevant firmware contract.
-
-The session recognizes extended replies from `NEWOPT` or valid plugin records.
-Infrastructure workflows can reuse such a report or obtain one through
-internal acquisition, which sends `$I+` through normal line admission when
-needed. A partial reply or failed query leaves a previously successful extended
-report available. A successful extended reply replaces it. Reset and session
-termination clear the report. Discovery during connection is configurable.
+The session recognizes extended reports from `NEWOPT` or valid plugin records.
+Internal acquisition reuses an extended report when available. Otherwise it
+executes `$I+` through normal line admission and awaits its acknowledgment.
+If acquisition fails or yields only partial information, it returns
+`Unavailable` to the caller with the reason and any observed partial report.
+Its field getters throw `IllegalStateException` with that reason. The passive
+property retains any accepted report. A partial report cannot replace a
+cached extended report. Reset and session termination clear the cache.
 
 Both [grblHAL Core at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L910-L923)
 and the [FlexiHAL fork at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L839-L852)
