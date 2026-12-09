@@ -63,7 +63,7 @@ class FirmwareInfoTest {
         )
         assertNull(partial.plugins)
         assertTrue(partial.axes.isEmpty())
-        assertTrue(partial.auxIO.isEmpty())
+        assertNull(partial.auxIO)
 
         val extended = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
@@ -101,7 +101,7 @@ class FirmwareInfoTest {
         )
         assertEquals(listOf(FirmwarePlugin("SDCARD", "1.14"), FirmwarePlugin("FS stream", "1.17")), report.plugins)
         assertEquals(listOf("X", "Y", "Z", "A"), report.axes)
-        assertEquals(listOf("4", "2", "0", "1"), report.auxIO)
+        assertEquals(AuxIO(digitalInputs = 4, digitalOutputs = 2, analogInputs = 0, analogOutputs = 1), report.auxIO)
         assertFalse(extended.isCompleted)
         transport.emit("ok\n")
         assertTrue(extended.await().accepted)
@@ -211,7 +211,7 @@ class FirmwareInfoTest {
         assertNull(before.option<Int>(OptionKey.ToolCount))
         assertNull(before.plugins)
         assertTrue(before.axes.isEmpty())
-        assertTrue(before.auxIO.isEmpty())
+        assertNull(before.auxIO)
         assertTrue(transport.writes.tryReceive().isFailure)
 
         val buildInfo = async { session.executeLine("\$I") }
@@ -255,7 +255,21 @@ class FirmwareInfoTest {
         assertNull(report.plugins)
         assertEquals(mapOf<OptionKey, Any?>(NewOpt("SD") to true, OptField(2) to 256), report.optionValues())
         assertTrue(report.axes.isEmpty())
-        assertTrue(report.auxIO.isEmpty())
+        assertNull(report.auxIO)
+    }
+
+    @Test fun `invalid auxiliary IO records preserve the last valid counts`() = scenario { session, transport ->
+        val valid = "[AUX IO:4,2,0,1]"
+        transport.emit("$valid\n")
+        session.state.first { it.lastMessage == valid }
+        val counts = AuxIO(digitalInputs = 4, digitalOutputs = 2, analogInputs = 0, analogOutputs = 1)
+        assertEquals(counts, session.firmwareInfo.auxIO)
+
+        for (line in listOf("[AUX IO:abc]", "[AUX IO:4,2,abc,1]", "[AUX IO:4,2,-1,1]", "[AUX IO:4,2,0,1,2]")) {
+            transport.emit("$line\n")
+            session.state.first { it.lastMessage == line }
+            assertEquals(counts, session.firmwareInfo.auxIO, line)
+        }
     }
 
     @Test fun `timeout reports command failure while firmware observations continue`() = scenario(200.milliseconds) { session, transport ->

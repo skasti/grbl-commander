@@ -276,8 +276,8 @@ The [configured post-connect query](controller-connection.md#post-connect-policy
 and queries from Terminal send `$I` or `$I+` as ordinary line commands.
 
 Before any firmware fields are observed, `firmwareInfo` is `NotQueried` with
-null name, version and plugins, and empty options, axes and auxiliary I/O
-collections. A `Report` contains the fields observed so far. Each valid
+null name, version, plugins and auxiliary I/O counts, and empty options and
+axes collections. A `Report` contains the fields observed so far. Each valid
 `PLUGIN` record updates the entry for that name. The plugin list stays unknown
 until a usable entry arrives.
 The session retains these observations through soft reset and startup banners.
@@ -317,10 +317,10 @@ under both sources with its own value.
 · [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L858-L960)
 
 `axes` holds the letters from `AXS` as a list in report order when the
-supplied count matches the letters. `auxIO` holds the comma-separated
-`AUX IO` values as strings in report order. grblHAL reports digital inputs,
-digital outputs, analog inputs and analog outputs in that order. Both
-collections stay empty until the controller supplies usable data.
+supplied count matches the letters. `auxIO` is `null` until a valid `AUX IO`
+record supplies four non-negative integers. The `AuxIO` fields follow
+the report order of `digitalInputs`, `digitalOutputs`, `analogInputs` and
+`analogOutputs`. An invalid record preserves the last valid counts.
 [grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1187-L1203)
 · [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L1098-L1109)
 

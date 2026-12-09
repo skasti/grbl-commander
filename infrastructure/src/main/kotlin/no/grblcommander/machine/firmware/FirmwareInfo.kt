@@ -9,7 +9,7 @@ sealed interface FirmwareInfo {
     val options: Set<FirmwareOption<*>>
     val plugins: List<FirmwarePlugin>?
     val axes: List<String>
-    val auxIO: List<String>
+    val auxIO: AuxIO?
 
     /** Returns whether [option] has the Boolean value `true`. */
     fun enabled(option: OptionKey): Boolean = this.option<Boolean>(option) == true
@@ -20,7 +20,7 @@ sealed interface FirmwareInfo {
         override val options: Set<FirmwareOption<*>> = emptySet()
         override val plugins: List<FirmwarePlugin>? = null
         override val axes: List<String> = emptyList()
-        override val auxIO: List<String> = emptyList()
+        override val auxIO: AuxIO? = null
     }
 
     /** Missing fields are unknown. The plugin list contains the entries observed so far. */
@@ -30,7 +30,7 @@ sealed interface FirmwareInfo {
         override val options: Set<FirmwareOption<*>>,
         override val plugins: List<FirmwarePlugin>?,
         override val axes: List<String> = emptyList(),
-        override val auxIO: List<String> = emptyList(),
+        override val auxIO: AuxIO? = null,
     ) : FirmwareInfo
 }
 
@@ -46,7 +46,7 @@ internal class MutableFirmwareInfo {
     private var version: String? = null
     private var options: MutableMap<OptionKey, FirmwareOption<*>>? = null
     private var axes: List<String> = emptyList()
-    private var auxIO: List<String> = emptyList()
+    private var auxIO: AuxIO? = null
     private val plugins = linkedMapOf<String, FirmwarePlugin>()
 
     fun accept(line: String) {
@@ -90,8 +90,12 @@ internal class MutableFirmwareInfo {
                 }
             }
             "[AUX IO" -> {
-                val fields = value.split(',').map(String::trim)
-                if (fields.all(String::isNotEmpty)) auxIO = Collections.unmodifiableList(fields)
+                val fields = value.split(',')
+                if (fields.size != 4) return
+                val counts = fields.mapNotNull { it.trim().toIntOrNull()?.takeIf { count -> count >= 0 } }
+                if (counts.size != fields.size) return
+                val (digitalInputs, digitalOutputs, analogInputs, analogOutputs) = counts
+                auxIO = AuxIO(digitalInputs, digitalOutputs, analogInputs, analogOutputs)
             }
             "[PLUGIN" -> pluginRecord.matchEntire(value)?.destructured?.let { (plugin, pluginVersion) ->
                 plugins[plugin] = FirmwarePlugin(plugin, pluginVersion)
@@ -103,7 +107,7 @@ internal class MutableFirmwareInfo {
         options ?: linkedMapOf<OptionKey, FirmwareOption<*>>().also { options = it }
 
     fun snapshot(): FirmwareInfo {
-        if (name == null && version == null && options == null && plugins.isEmpty() && axes.isEmpty() && auxIO.isEmpty()) {
+        if (name == null && version == null && options == null && plugins.isEmpty() && axes.isEmpty() && auxIO == null) {
             return FirmwareInfo.NotQueried
         }
         return FirmwareInfo.Report(
@@ -121,7 +125,7 @@ internal class MutableFirmwareInfo {
         version = null
         options = null
         axes = emptyList()
-        auxIO = emptyList()
+        auxIO = null
         plugins.clear()
     }
 }
