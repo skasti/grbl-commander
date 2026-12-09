@@ -63,7 +63,10 @@ class GrblMachineSessionLeaseTest {
         assertContentEquals(byteArrayOf(0, 1, 2, 3), buffer)
         lease.write(byteArrayOf(6))
         assertEquals("\u0006", transport.writes.receive())
+        val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
+        assertFalse(released.isCompleted)
         lease.releaseCleanly()
+        released.await()
 
         assertFailsWith<IOException> { lease.read(buffer) }
         assertFailsWith<IOException> { lease.write(byteArrayOf(6)) }
@@ -198,9 +201,30 @@ class GrblMachineSessionLeaseTest {
             assertFailsWith<IOException> { lease.renew(1.seconds) }
         }
 
+    @Test fun `unclean release drains trailing bytes and restarts the quiet period`() = withSession { session, transport ->
+        val lease = session.leaseAfterStatusPoll(recoveryDelay = 400.milliseconds)
+        assertEquals("?", transport.writes.receive())
+        val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
+
+        lease.close()
+        transport.emit(ByteArray(4_097) { 0x15 })
+        assertNull(withTimeoutOrNull(260.milliseconds) { transport.writes.receive() })
+        transport.emit("ok\r\n")
+        assertNull(withTimeoutOrNull(230.milliseconds) { transport.writes.receive() })
+        assertFalse(released.isCompleted)
+
+        released.await()
+        assertEquals("?", transport.writes.receive())
+        val recovered = session.state.first { it.normalCommandsSynchronized }
+        assertEquals("Idle", recovered.status?.executionState)
+        assertFalse(recovered.resetRequired)
+    }
+
     @Test fun `disposing a live lease revokes its view`() = withSession { session, transport ->
         val lease = session.leaseAfterStatusPoll()
+        val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
         session.close()
+        released.await()
         session.awaitClosed()
         assertTrue(transport.closed)
         assertFailsWith<IOException> { lease.read(ByteArray(1)) }

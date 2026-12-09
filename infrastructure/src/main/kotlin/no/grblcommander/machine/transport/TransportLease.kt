@@ -17,6 +17,9 @@ interface TransportLease : Closeable {
      */
     fun releaseCleanly()
 
-    /** Revoke access and let the session recover from an uncertain exchange. */
+    /** Wait for raw access to end, including any drain after an unconfirmed return. */
+    suspend fun awaitReleased()
+
+    /** Revoke access and drain trailing bytes before returning the transport. */
     override fun close()
 }

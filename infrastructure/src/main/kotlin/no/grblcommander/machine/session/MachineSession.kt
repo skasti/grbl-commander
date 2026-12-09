@@ -2,6 +2,7 @@ package no.grblcommander.machine.session
 
 import java.io.Closeable
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import no.grblcommander.machine.firmware.FirmwareInfo
@@ -74,12 +75,13 @@ interface MachineSession : Closeable {
     suspend fun queryStatus(): ControllerStatus
     /**
      * Borrow the connected byte stream after observing a fresh Idle report from ongoing polling.
-     * All durations must be finite and positive. Closing without confirming return triggers recovery.
+     * All durations must be finite and positive. An unconfirmed return drains bytes until
+     * the stream has been quiet for [recoveryDelay].
      */
     suspend fun acquireTransportLease(
         acquisitionTimeout: Duration,
         duration: Duration,
-        recoveryDelay: Duration,
+        recoveryDelay: Duration = 1.seconds,
     ): TransportLease = throw UnsupportedOperationException("Transport leasing is unavailable for this session")
 
     /** Close is idempotent; wait for owned coroutines after closing when disposing a service. */

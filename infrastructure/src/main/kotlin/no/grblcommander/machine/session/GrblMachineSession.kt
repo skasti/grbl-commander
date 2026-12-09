@@ -80,7 +80,6 @@ class GrblMachineSession(
     // A candidate report must be newer than the observation at the last realtime write.
     private var lastRealtimeWriteReportSequence = 0L
     private var transportLease: RenewableTransportLease? = null
-    private var leaseReaderPause: CompletableDeferred<Unit>? = null
     private var leaseRecoveryRequired = false
     private var pending: Pending? = null
     @Volatile private var commandEpoch = 0L
@@ -574,12 +573,11 @@ class GrblMachineSession(
     /** Called with the protocol reader, writer and gate held. */
     private fun grantTransportLease(duration: Duration, recoveryDelay: Duration): TransportLease =
         RenewableTransportLease(
-            transport, scope, gate, reads, writes, duration,
+            transport, scope, gate, reads, writes, duration, recoveryQuietPeriod = recoveryDelay,
             onTransportFailure = { terminate(it) },
-            onReturn = { clean, writeAttempted -> returnTransportLease(clean, writeAttempted, recoveryDelay) },
+            onReturn = ::returnTransportLease,
         ).also {
             transportLease = it
-            leaseReaderPause = CompletableDeferred()
             commandEpoch++
             invalidateLeaseObservation()
         }
@@ -632,32 +630,19 @@ class GrblMachineSession(
         refreshSynchronization(state.value.copy(status = null, reportedAt = null, executingLineChangedAt = null))
     }
 
-    private fun returnTransportLease(clean: Boolean, writeAttempted: Boolean, recoveryDelay: Duration) {
+    private fun returnTransportLease(clean: Boolean, writeAttempted: Boolean) {
         if (clean) {
             transportLease = null
             invalidateLeaseObservation()
-            resumeProtocolReader()
-        } else scope.launch { recoverLease(recoveryDelay, writeAttempted) }
+        } else {
+            leaseRecoveryRequired = writeAttempted
+            refreshSynchronization()
+            scope.launch { recoverLease() }
+        }
     }
 
-    private fun resumeProtocolReader() {
-        leaseReaderPause?.complete(Unit)
-        leaseReaderPause = null
-    }
-
-    private suspend fun recoverLease(recoveryDelay: Duration, writeAttempted: Boolean) {
+    private suspend fun recoverLease() {
         try {
-            // Old I/O finishes under its existing transport deadlines. Start the
-            // quiet period only once no old write can reach the wire.
-            writes.withLock {}
-            reads.withLock {}
-            delay(recoveryDelay)
-            synchronized(gate) {
-                checkUsable()
-                leaseRecoveryRequired = writeAttempted
-                refreshSynchronization()
-                resumeProtocolReader()
-            }
             val observed = withTimeoutOrNull(commandTimeout) {
                 val sequence = sendLeaseStatusProbe()
                 state.first { it.reportSequence > sequence || isTerminal(it.connection) }
@@ -673,7 +658,6 @@ class GrblMachineSession(
                 if (!terminal()) {
                     transportLease = null
                     refreshSynchronization()
-                    resumeProtocolReader()
                 }
             }
         }
@@ -684,16 +668,15 @@ class GrblMachineSession(
             val buffer = ByteArray(1_024)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val paused = reads.withLock {
-                    val pause = synchronized(gate) { leaseReaderPause }
-                    if (pause != null) return@withLock pause
+                val lease = reads.withLock {
+                    val activeLease = synchronized(gate) { transportLease?.takeUnless { it.isReleased } }
+                    if (activeLease != null) return@withLock activeLease
                     val count = transport.read(buffer)
                     if (count < 0) throw IOException("Controller disconnected")
-                    val recovering = synchronized(gate) { leaseRecoveryRequired }
-                    decoder.accept(buffer, count, recovering, ::receive)
+                    decoder.accept(buffer, count, ::receive)
                     null
                 }
-                paused?.await()
+                lease?.awaitReleased()
             }
         } catch (error: Throwable) {
             terminate(error)
@@ -944,7 +927,6 @@ class GrblMachineSession(
             resetAttempt = null
             transportLease?.invalidate()
             transportLease = null
-            leaseReaderPause = null
             pending?.let { request ->
                 request.response.completeExceptionally(
                     if (request.transmissionStarted) IOException("Session terminated; unacknowledged line outcome unknown", error) else error,

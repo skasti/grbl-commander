@@ -3,6 +3,8 @@ package no.grblcommander.machine.transport
 import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,9 +15,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * A revocable view of an owner-coordinated transport. Admission, transport
- * disposal and protocol recovery belong to the owner. [gate] protects both
- * lease state and the owner's synchronous [onReturn] handover.
+ * A revocable view that drains the byte stream on an unconfirmed return.
+ * The owner coordinates admission, disposal and protocol recovery. [gate]
+ * protects lease state and the owner's synchronous [onReturn] handover.
  */
 internal class RenewableTransportLease(
     private val transport: MachineTransport,
@@ -24,14 +26,20 @@ internal class RenewableTransportLease(
     private val reads: Mutex,
     private val writes: Mutex,
     duration: Duration,
+    private val recoveryQuietPeriod: Duration,
     private val onTransportFailure: (Throwable) -> Unit,
     private val onReturn: (clean: Boolean, writeAttempted: Boolean) -> Unit,
 ) : TransportLease {
+    private val released = CompletableDeferred<Unit>()
     private var revoked = false
     private var inFlight = 0
     private var writeAttempted = false
     private var deadline = TimeSource.Monotonic.markNow() + duration
     private var expiration = scheduleExpiry()
+
+    val isReleased: Boolean get() = released.isCompleted
+
+    override suspend fun awaitReleased() = released.await()
 
     private fun scheduleExpiry(): Job {
         val scheduledDeadline = deadline
@@ -109,14 +117,51 @@ internal class RenewableTransportLease(
     override fun close() = synchronized(gate) { revoke(clean = false) }
 
     /** Called during owner disposal, when there is no handover to perform. */
-    fun invalidate() = synchronized(gate) {
+    fun invalidate(): Unit = synchronized(gate) {
         revoked = true
         expiration.cancel()
+        released.complete(Unit)
     }
 
     private fun revoke(clean: Boolean) {
         if (revoked) return
-        invalidate()
+        revoked = true
+        expiration.cancel()
+        if (clean) finishReturn(clean = true)
+        else scope.launch { drainAndReturn() }
+    }
+
+    private suspend fun drainAndReturn() {
+        try {
+            // Let any started borrower I/O finish before measuring silence.
+            writes.withLock {}
+            reads.withLock { drainUntilQuiet() }
+            synchronized(gate) { finishReturn(clean = false) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            onTransportFailure(error)
+        }
+    }
+
+    private suspend fun drainUntilQuiet() {
+        val buffer = ByteArray(1_024)
+        var quietUntil = TimeSource.Monotonic.markNow() + recoveryQuietPeriod
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            // Confirm the quiet period with an empty poll started after it elapsed.
+            val quietPeriodElapsed = quietUntil.hasPassedNow()
+            when (transport.read(buffer)) {
+                -1 -> throw IOException("Controller disconnected while draining a transport lease")
+                0 -> if (quietPeriodElapsed) return
+                else -> quietUntil = TimeSource.Monotonic.markNow() + recoveryQuietPeriod
+            }
+        }
+    }
+
+    private fun finishReturn(clean: Boolean) {
+        if (isReleased) return
         onReturn(clean, writeAttempted)
+        released.complete(Unit)
     }
 }

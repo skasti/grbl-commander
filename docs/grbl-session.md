@@ -133,11 +133,15 @@ positive durations. `renew(duration)` replaces the active deadline. The view
 revokes access at expiry or when the borrower closes it. The borrower calls
 `releaseCleanly()` after all its I/O has finished, its replies
 have been consumed, and it has confirmed restoration of ordinary framing.
-Polling and command admission can then resume.
+The protocol reader waits on `awaitReleased()`, which completes when the
+lease returns the byte stream or the session closes. A clean return permits
+polling and command admission to resume immediately.
 
-Expiry or ordinary close waits for started I/O to finish at the transport's
-bounded I/O calls, then observes the borrower's quiet delay before sending
-a status request. A fresh status restores service when the borrower never
+On expiry or ordinary close, the lease waits for started I/O to finish and
+drains incoming bytes until the stream has been quiet for `recoveryDelay`,
+which defaults to one second. Each batch of bytes restarts the quiet period.
+After return, the session resumes parsing and sends a status request for
+GRBL recovery. A fresh status restores service when the borrower never
 attempted a write and ordinary correlation remains intact. After a raw write,
 the session cannot know whether the exchange left a normal response pending.
 A report can restore the observation, but ordinary dispatch requires the
