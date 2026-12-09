@@ -20,12 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
-import java.time.Duration as JavaDuration
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
-private val ADMISSION_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
-private val STOP_STATUS_MAX_AGE = 3.seconds
 
 /** One transport, one reader, one normal command in flight, no automatic replay. */
 class GrblMachineSession(
@@ -210,10 +206,8 @@ class GrblMachineSession(
             val controllerState = snapshot.status?.state
             val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
             val idle = controllerState?.type == ControllerStateType.IDLE
-            val age = snapshot.reportedAt?.let { JavaDuration.between(it, Instant.now()) }
-            val fresh = age != null && !age.isNegative && age <= ADMISSION_STATUS_MAX_AGE
             check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
-                snapshot.alarmCode == null && fresh && (holdComplete || idle)) {
+                snapshot.alarmCode == null && snapshot.isFresh() && (holdComplete || idle)) {
                 "Cycle Start requires eligible fresh Idle or Hold:0"
             }
         }
@@ -435,7 +429,7 @@ class GrblMachineSession(
         val mode = snapshot.status?.state?.type
         return when {
             !grblHalIdentified -> "Firmware Stop requires identified grblHAL"
-            snapshot.reportedAt?.isAfter(Instant.now().minus(STOP_STATUS_MAX_AGE.toJavaDuration())) != true -> "Firmware Stop needs a fresh controller state"
+            !snapshot.isFresh() -> "Firmware Stop needs a fresh controller state"
             blockingAlarmLatched || snapshot.alarmCode != null ||
                 mode !in setOf(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR) ->
                 "Firmware Stop is unavailable in ${snapshot.status?.executionState ?: "unknown state"}"
@@ -554,10 +548,9 @@ class GrblMachineSession(
                     synchronized(gate) {
                         checkLeaseAdmission()
                         val snapshot = state.value
-                        val age = snapshot.reportedAt?.let { JavaDuration.between(it, Instant.now()) }
                         if (pending != null || !decoder.atLineBoundary ||
                             snapshot.reportSequence <= baseline || snapshot.status?.state?.type != ControllerStateType.IDLE ||
-                            age == null || age.isNegative || age > ADMISSION_STATUS_MAX_AGE
+                            !snapshot.isFresh()
                         ) throw IOException("Transport lease requires a fresh Idle report at a synchronized line boundary")
                         RenewableTransportLease(
                             transport, scope, gate, reads, writes, duration,
