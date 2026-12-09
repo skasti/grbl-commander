@@ -61,7 +61,7 @@ class GrblProtocolTest {
         val lines = mutableListOf<String>()
         for (part in listOf("o", "k\r", "\n<Idle|WPos:0,0,0>\n[VER:1.1f]", "\r\n")) {
             val bytes = part.toByteArray()
-            decoder.accept(bytes, bytes.size, lines::add)
+            decoder.accept(bytes, bytes.size, onLine = lines::add)
         }
         assertEquals(listOf("ok", "<Idle|WPos:0,0,0>", "[VER:1.1f]"), lines)
         assertFailsWith<IOException> { GrblLineDecoder(3).accept("abcd".toByteArray(), 4) {} }

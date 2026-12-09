@@ -98,6 +98,40 @@ consumer can distinguish a later report even when both lines arrive in one read.
 
 The session timestamps the first report of each valid `Ln` value with that report’s observation time. Repeated values retain the timestamp. Missing or invalid values and invalidated status observations clear it.
 
+## Exclusive transport leases
+
+Infrastructure consumers may acquire a `TransportLease` from the current
+`MachineSession`. The session reserves admission, waits for any outstanding
+line response and writer, then reserves realtime admission for a fresh report.
+Realtime remains available while the previous line response is outstanding.
+The report must show Idle and the reader must have finished decoding at a line boundary before raw
+I/O starts. Acquisition is bounded by the caller's deadline. The handover
+invalidates the previous command epoch and the published status observation.
+
+A lease grants byte reads and writes on the same transport. The borrower
+owns its exchange, including any startup command, response framing and
+termination. The session pauses ordinary parsing and prevents polling,
+ordinary commands and realtime commands from writing during the lease.
+Realtime requests return `Unavailable`. Use the independent physical
+emergency stop in an emergency. Session disposal closes the underlying
+transport and invalidates the view.
+
+The acquisition deadline, lease duration and recovery delay are finite
+positive durations. `renew(duration)` replaces the active deadline. The
+session revokes the view at expiry or when the borrower closes it. The
+borrower calls `releaseCleanly()` after all its I/O has finished, its replies
+have been consumed, and it has confirmed restoration of ordinary framing.
+Polling and command admission can then resume.
+
+Expiry or ordinary close waits for started I/O to finish at the transport's
+bounded I/O calls, then observes the borrower's quiet delay before sending
+a status request. A fresh status restores service when the borrower never
+attempted a write and ordinary correlation remains intact. After a raw write,
+the session cannot know whether the exchange left a normal response pending.
+A report can restore the observation, but ordinary dispatch requires the
+existing explicit Reset handshake. A missing probe response also requires
+explicit recovery. The session never sends Reset or replays commands on its own.
+
 ## Alarms and command correlation
 
 Alarm presentation, transport health and ordinary command correlation are
@@ -193,7 +227,8 @@ Ordinary `?` remains available on controllers without that extension.
 
 ## Realtime control and connection loss
 
-Status and real-time writes bypass normal admission and acknowledgment waits.
+Status and real-time writes bypass normal admission and acknowledgment waits
+when the transport is available to the ordinary protocol.
 The session serializes each realtime byte and checks the connection at its
 writer. For `cycleStart()`, it also checks the latest status and
 command synchronization. The report must be no more than three seconds old,

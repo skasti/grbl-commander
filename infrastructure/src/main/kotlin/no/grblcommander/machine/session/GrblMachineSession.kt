@@ -18,11 +18,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlin.time.toJavaDuration
 import java.time.Duration as JavaDuration
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
-private val CYCLE_START_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
+private val ADMISSION_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
 private val STOP_STATUS_MAX_AGE = 3.seconds
 
 /** One transport, one reader, one normal command in flight, no automatic replay. */
@@ -75,6 +76,14 @@ class GrblMachineSession(
     private val normalCommands = Mutex()
     private val statusQueries = Mutex()
     private val writes = Mutex()
+    private val reads = Mutex()
+    private val decoder = GrblLineDecoder()
+    // All lease state is guarded by gate. A normal read owns reads through decoding.
+    private var acquiringLease = false
+    private var probingLease = false
+    private var transportLease: Lease? = null
+    private var leaseGeneration = 0L
+    private var leaseRecoveryRequired = false
     private var pending: Pending? = null
     @Volatile private var commandEpoch = 0L
     private var blockingAlarmLatched = false
@@ -200,7 +209,7 @@ class GrblMachineSession(
             val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
             val idle = controllerState?.type == ControllerStateType.IDLE
             val age = snapshot.reportedAt?.let { JavaDuration.between(it, Instant.now()) }
-            val fresh = age != null && !age.isNegative && age <= CYCLE_START_STATUS_MAX_AGE
+            val fresh = age != null && !age.isNegative && age <= ADMISSION_STATUS_MAX_AGE
             check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
                 snapshot.alarmCode == null && fresh && (holdComplete || idle)) {
                 "Cycle Start requires eligible fresh Idle or Hold:0"
@@ -211,12 +220,21 @@ class GrblMachineSession(
         command: RealtimeCommand,
         checkProtocol: (MachineSnapshot) -> Unit = {},
     ): RealtimeOutcome {
+        val generation = synchronized(gate) {
+            val unavailable = leaseUnavailable()
+            if (unavailable != null) return RealtimeOutcome.Unavailable(unavailable)
+            if (leaseRecoveryRequired && command != RealtimeCommand.STATUS_QUERY &&
+                command != RealtimeCommand.STATUS_QUERY_ALL
+            ) return RealtimeOutcome.Unavailable("Transport lease recovery requires explicit reset")
+            leaseGeneration
+        }
         var attempted = false
         try {
             return writes.withLock {
                 currentCoroutineContext().ensureActive()
                 synchronized(gate) {
                     checkUsable()
+                    checkLeaseGeneration(generation)
                     checkProtocol(state.value)
                 }
                 attempted = true
@@ -253,6 +271,7 @@ class GrblMachineSession(
         val (attempt, previous) = synchronized(gate) {
             val connection = state.value.connection
             if (connection != Connection.CONNECTED) return RealtimeOutcome.Unavailable("Session is $connection")
+            leaseUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
             if (stopAttempt != null) return RealtimeOutcome.Unavailable("Stop is in progress")
             if (resetAttempt?.abandoned == false) return RealtimeOutcome.Unavailable("Reset already in progress")
             val previous = resetAttempt
@@ -287,6 +306,7 @@ class GrblMachineSession(
                         if (resetReady(attempt)) {
                             resetAttempt = null
                             stopRecoveryRequired = false
+                            leaseRecoveryRequired = false
                             refreshSynchronization()
                             state.value.realtimeSuccess()
                         } else null
@@ -316,6 +336,8 @@ class GrblMachineSession(
         val attempt = synchronized(gate) {
             val connection = state.value.connection
             if (connection != Connection.CONNECTED) return RealtimeOutcome.Unavailable("Session is $connection")
+            leaseUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
+            if (leaseRecoveryRequired) return RealtimeOutcome.Unavailable("Transport lease recovery requires explicit reset")
             if (stopAttempt != null || resetAttempt?.abandoned == false) {
                 return RealtimeOutcome.Unavailable("Controller is already recovering")
             }
@@ -442,13 +464,28 @@ class GrblMachineSession(
         }
     }
 
-    override suspend fun queryStatus(): ControllerStatus = statusQueries.withLock {
-        val sequence = synchronized(gate) { checkUsable(); state.value.reportSequence }
+    override suspend fun queryStatus(): ControllerStatus {
+        val generation = synchronized(gate) {
+            leaseUnavailable()?.let { throw IOException(it) }
+            leaseGeneration
+        }
+        return statusQueries.withLock { queryStatus(generation) }
+    }
+
+    private suspend fun queryStatus(generation: Long): ControllerStatus {
+        val sequence = synchronized(gate) {
+            checkUsable()
+            checkLeaseGeneration(generation)
+            state.value.reportSequence
+        }
         try {
-            withTimeout(commandTimeout) {
-                sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+            return withTimeout(commandTimeout) {
+                writeRealtime(RealtimeCommand.STATUS_QUERY) { checkLeaseGeneration(generation) }.getOrThrow()
                 val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
-                synchronized(gate) { checkUsable() }
+                synchronized(gate) {
+                    checkUsable()
+                    checkLeaseGeneration(generation)
+                }
                 checkNotNull(observed.status)
             }
         } catch (error: Throwable) {
@@ -488,15 +525,248 @@ class GrblMachineSession(
         }
     }
 
+    override suspend fun acquireTransportLease(
+        acquisitionTimeout: Duration,
+        duration: Duration,
+        recoveryDelay: Duration,
+    ): TransportLease {
+        require(acquisitionTimeout.isFinite() && acquisitionTimeout.isPositive())
+        require(duration.isFinite() && duration.isPositive())
+        require(recoveryDelay.isFinite() && recoveryDelay.isPositive())
+        synchronized(gate) {
+            checkLeaseAdmission()
+            if (acquiringLease || transportLease != null) throw IOException("Transport is reserved for a lease")
+            acquiringLease = true
+        }
+        var granted: Lease? = null
+        try {
+            return withTimeoutOrNull(acquisitionTimeout) {
+                awaitLeaseCommandBoundary()
+                val baseline = sendLeaseStatusProbe {
+                    checkLeaseAdmission()
+                    probingLease = true
+                }
+                state.first { it.reportSequence > baseline || isTerminal(it.connection) }
+                reads.withLock {
+                    currentCoroutineContext().ensureActive()
+                    synchronized(gate) {
+                        checkLeaseAdmission()
+                        val snapshot = state.value
+                        val age = snapshot.reportedAt?.let { JavaDuration.between(it, Instant.now()) }
+                        if (pending != null || !decoder.atLineBoundary ||
+                            snapshot.reportSequence <= baseline || snapshot.status?.state?.type != ControllerStateType.IDLE ||
+                            age == null || age.isNegative || age > ADMISSION_STATUS_MAX_AGE
+                        ) throw IOException("Transport lease requires a fresh Idle report at a synchronized line boundary")
+                        Lease(duration, recoveryDelay).also {
+                            granted = it
+                            transportLease = it
+                            leaseGeneration++
+                            commandEpoch++
+                            invalidateLeaseObservation()
+                        }
+                    }
+                }
+            } ?: throw IOException("Timed out waiting to acquire transport lease")
+        } catch (error: Throwable) {
+            granted?.close()
+            if (!transport.isConnected) terminate(error)
+            throw error
+        } finally {
+            synchronized(gate) {
+                probingLease = false
+                acquiringLease = false
+            }
+        }
+    }
+
+    private fun checkLeaseAdmission() {
+        checkUsable()
+        if (resetAttempt != null || stopAttempt != null || state.value.resetRequired) {
+            throw IOException("Controller recovery prevents transport leasing")
+        }
+    }
+
+    private suspend fun awaitLeaseCommandBoundary() {
+        while (true) {
+            val request = synchronized(gate) {
+                checkLeaseAdmission()
+                pending ?: return
+            }
+            request.response.join()
+            // Cancellation or a timeout leaves a slot until its late response drains.
+            state.first { it.normalCommandsSynchronized || it.resetRequired || isTerminal(it.connection) }
+        }
+    }
+
+    private suspend fun sendLeaseStatusProbe(admit: () -> Unit = {}): Long = writes.withLock {
+        currentCoroutineContext().ensureActive()
+        val sequence = synchronized(gate) {
+            checkUsable()
+            admit()
+            state.value.reportSequence
+        }
+        writeObserved(byteArrayOf(RealtimeCommand.STATUS_QUERY.byte), CommunicationEvent.Category.STATUS)
+        sequence
+    }
+
+    private fun leaseUnavailable(): String? =
+        if (probingLease || transportLease != null) "Transport is reserved for a lease" else null
+
+    private fun checkLeaseGeneration(generation: Long) {
+        leaseUnavailable()?.let { throw IOException(it) }
+        if (generation != leaseGeneration) throw IOException("Request invalidated by a transport lease")
+    }
+
+    private fun invalidateLeaseObservation() {
+        refreshSynchronization(state.value.copy(status = null, reportedAt = null, executingLineChangedAt = null))
+    }
+
+    private inner class Lease(duration: Duration, private val recoveryDelay: Duration) : TransportLease {
+        val resumeReader = CompletableDeferred<Unit>()
+        var readingOrdinaryProtocol = false
+            private set
+        private var revoked = false
+        private var inFlight = 0
+        private var wrote = false
+        private var deadline = TimeSource.Monotonic.markNow() + duration
+        private var expiration = scheduleExpiry()
+
+        private fun scheduleExpiry(): Job {
+            val scheduledDeadline = deadline
+            return scope.launch {
+                while (!scheduledDeadline.hasPassedNow()) delay(-scheduledDeadline.elapsedNow())
+                synchronized(gate) {
+                    if (deadline == scheduledDeadline) revoke(clean = false)
+                }
+            }
+        }
+
+        override fun renew(duration: Duration) {
+            require(duration.isFinite() && duration.isPositive())
+            synchronized(gate) {
+                checkActive()
+                deadline = TimeSource.Monotonic.markNow() + duration
+                expiration.cancel()
+                expiration = scheduleExpiry()
+            }
+        }
+
+        private fun checkActive() {
+            checkUsable()
+            if (!transport.isConnected) {
+                val error = IOException("Controller disconnected")
+                terminate(error)
+                throw error
+            }
+            if (!revoked && deadline.hasPassedNow()) revoke(clean = false)
+            if (revoked || transportLease !== this) throw IOException("Transport lease is revoked")
+        }
+
+        override suspend fun read(buffer: ByteArray): Int = withTransport(reads) {
+            val count = transport.read(buffer)
+            if (count < 0) {
+                val error = IOException("Controller disconnected")
+                terminate(error)
+                throw error
+            }
+            count
+        }
+
+        override suspend fun write(bytes: ByteArray) = withTransport(writes, writing = true) {
+            transport.write(bytes)
+        }
+
+        private suspend fun <T> withTransport(lock: Mutex, writing: Boolean = false, io: suspend () -> T): T {
+            synchronized(gate) { checkActive() }
+            return lock.withLock {
+                currentCoroutineContext().ensureActive()
+                synchronized(gate) {
+                    checkActive()
+                    inFlight++
+                    if (writing) wrote = true
+                }
+                try {
+                    val result = io()
+                    synchronized(gate) { checkActive() }
+                    result
+                } catch (error: Throwable) {
+                    if (!transport.isConnected) terminate(error)
+                    throw error
+                } finally {
+                    synchronized(gate) { inFlight-- }
+                }
+            }
+        }
+
+        override fun releaseCleanly() = synchronized(gate) {
+            checkActive()
+            if (inFlight != 0) throw IOException("Transport lease I/O is still in flight")
+            revoke(clean = true)
+        }
+
+        override fun close() = synchronized(gate) { revoke(clean = false) }
+
+        private fun revoke(clean: Boolean) {
+            if (revoked || transportLease !== this || terminal()) return
+            revoked = true
+            expiration.cancel()
+            if (clean) {
+                transportLease = null
+                invalidateLeaseObservation()
+                resumeReader.complete(Unit)
+            } else scope.launch { recover() }
+        }
+
+        private suspend fun recover() {
+            try {
+                // Old I/O finishes under its existing transport deadlines. Start the
+                // quiet period only once no old write can reach the wire.
+                writes.withLock {}
+                reads.withLock {}
+                delay(recoveryDelay)
+                synchronized(gate) {
+                    checkUsable()
+                    leaseRecoveryRequired = wrote
+                    readingOrdinaryProtocol = true
+                    refreshSynchronization()
+                    resumeReader.complete(Unit)
+                }
+                val observed = withTimeoutOrNull(commandTimeout) {
+                    val sequence = sendLeaseStatusProbe()
+                    state.first { it.reportSequence > sequence || isTerminal(it.connection) }
+                }
+                synchronized(gate) {
+                    if (observed?.status == null) leaseRecoveryRequired = true
+                }
+            } catch (error: Throwable) {
+                if (!transport.isConnected) terminate(error)
+                else synchronized(gate) { leaseRecoveryRequired = true }
+            } finally {
+                synchronized(gate) {
+                    if (!terminal()) {
+                        transportLease = null
+                        refreshSynchronization()
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun readLoop() {
         try {
-            val decoder = GrblLineDecoder()
             val buffer = ByteArray(1_024)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val count = transport.read(buffer)
-                if (count < 0) throw IOException("Controller disconnected")
-                decoder.accept(buffer, count, ::receive)
+                val paused = reads.withLock {
+                    val lease = synchronized(gate) { transportLease?.takeUnless { it.readingOrdinaryProtocol } }
+                    if (lease != null) return@withLock lease.resumeReader
+                    val count = transport.read(buffer)
+                    if (count < 0) throw IOException("Controller disconnected")
+                    val recovering = synchronized(gate) { leaseRecoveryRequired }
+                    decoder.accept(buffer, count, recovering, ::receive)
+                    null
+                }
+                paused?.await()
             }
         } catch (error: Throwable) {
             terminate(error)
@@ -666,12 +936,13 @@ class GrblMachineSession(
         val unknownAlarm = (snapshot.alarmCode != null || snapshot.status?.isAlarm == true) &&
             snapshot.alarm?.isCritical == null && !resetBoundaryEstablished
         val reset = resetAttempt?.takeIf { it.invalidated }
-        val resetRequired = (stopAttempt == null && stopRecoveryRequired) || blockingAlarmLatched || unownedAcknowledgment || unknownAlarm ||
+        val resetRequired = leaseRecoveryRequired || (stopAttempt == null && stopRecoveryRequired) || blockingAlarmLatched || unownedAcknowledgment || unknownAlarm ||
             (reset != null && (reset.abandoned || reset.bannerReportSequence == null))
         mutableState.value = snapshot.copy(
             resetRequired = resetRequired,
             resetInProgress = reset != null && !reset.abandoned,
-            normalCommandsSynchronized = !resetRequired && reset == null && stopAttempt == null && pending?.abandoned != true,
+            normalCommandsSynchronized = !resetRequired && reset == null && stopAttempt == null &&
+                transportLease == null && pending?.abandoned != true,
             commandEpoch = commandEpoch,
         )
     }
@@ -715,6 +986,7 @@ class GrblMachineSession(
 
     private fun checkNormalCommands() {
         checkUsable()
+        if (acquiringLease || transportLease != null) throw IOException("Transport is reserved for a lease")
         if (!state.value.normalCommandsSynchronized) {
             throw CommandCorrelationException(
                 if (state.value.resetRequired) "Explicit reset required; transport and status remain available"
@@ -743,6 +1015,7 @@ class GrblMachineSession(
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,
             )
             resetAttempt = null
+            transportLease = null
             pending?.let { request ->
                 request.response.completeExceptionally(
                     if (request.transmissionStarted) IOException("Session terminated; unacknowledged line outcome unknown", error) else error,

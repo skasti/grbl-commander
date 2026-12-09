@@ -72,8 +72,9 @@ when it forms part of the same contract and has no independent use.
 
 - **One communication path.** Coordinate all writes through the shared session.
   Realtime commands must stay responsive independently of ordinary line
-  acknowledgments. Keep UI code independent of machine transports. See the
-  [session contract](grbl-session.md#handshake-and-command-acknowledgment).
+  acknowledgments during normal GRBL communication. The session arbitrates
+  [exclusive transport leases](grbl-session.md#exclusive-transport-leases)
+  for infrastructure exchanges. Keep UI code independent of machine transports.
 - **The controller is authoritative.** Check confirmed state before an
   operation. Treat loss of communication as unknown machine state and show
   stale values explicitly. Determine physical completion from controller

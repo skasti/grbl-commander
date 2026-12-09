@@ -72,6 +72,8 @@ One status poller starts after handshake, waits [200 ms](https://github.com/terj
 status write and pauses while reset owns its handshake. Alarms and uncertain
 normal correlation still permit status requests. The session reader parses
 reports and publishes the observations used by Controller and its clients.
+A [transport lease](grbl-session.md#exclusive-transport-leases) makes poll
+requests unavailable at the session and the poller continues at its normal cadence.
 
 `traffic` is a nonblocking stream with 1,024 extra slots. The Controller
 subscribes before the connection handshake and collects the remaining session
