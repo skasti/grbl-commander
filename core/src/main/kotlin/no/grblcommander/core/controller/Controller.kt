@@ -1,19 +1,18 @@
 package no.grblcommander.core.controller
 
-import java.time.Duration
-import java.time.Instant
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import no.grblcommander.core.STATUS_MAX_AGE
 import no.grblcommander.core.STATUS_POLL_INTERVAL
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Exclusive owner of one connection and at most one accepted execution. */
 class Controller(
@@ -362,11 +361,6 @@ class Controller(
         }
     }
 
-}
-
-internal fun MachineSnapshot.isFresh(now: () -> Instant): Boolean {
-    val age = Duration.between(reportedAt ?: return false, now())
-    return !age.isNegative && age <= STATUS_MAX_AGE
 }
 
 internal fun MachineSnapshot.protocolReady() = connection == MachineSnapshot.Connection.CONNECTED &&

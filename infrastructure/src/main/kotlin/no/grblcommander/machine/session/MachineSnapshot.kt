@@ -3,6 +3,9 @@ package no.grblcommander.machine.session
 import java.time.Instant
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.protocol.ControllerAlarm
+import java.time.Duration
+
+internal val STATUS_MAX_AGE = Duration.ofSeconds(3)
 
 data class MachineSnapshot(
     val connection: Connection = Connection.DISCONNECTED,
@@ -29,4 +32,9 @@ data class MachineSnapshot(
     val alarm: ControllerAlarm? get() = alarmCode?.let { ControllerAlarm.fromCode(it, alarmDescription) }
 
     enum class Connection { DISCONNECTED, CONNECTING, CONNECTED, FAILED, CLOSED }
+
+    fun isFresh(now: () -> Instant): Boolean {
+        val age = Duration.between(reportedAt ?: return false, now())
+        return !age.isNegative && age <= STATUS_MAX_AGE
+    }
 }
