@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.firmware.MutableFirmwareInfo
 import no.grblcommander.machine.protocol.*
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.MachineTransport
@@ -64,6 +66,8 @@ class GrblMachineSession(
     private val scope = CoroutineScope(parentScope.coroutineContext + owner + Dispatchers.IO)
     private val mutableState = MutableStateFlow(MachineSnapshot())
     override val state = mutableState.asStateFlow()
+    private val currentFirmwareInfo = MutableFirmwareInfo()
+    override val firmwareInfo: FirmwareInfo get() = synchronized(gate) { currentFirmwareInfo.snapshot() }
     private val traffic = CommunicationEvents(communicationBufferCapacity)
     override val communication = traffic.events
     override val recentCommunication: List<CommunicationEvent> get() = traffic.recent
@@ -504,7 +508,7 @@ class GrblMachineSession(
         val receivedAt = Instant.now()
         val category = when (message) {
             is GrblMessage.Status -> CommunicationEvent.Category.STATUS
-            GrblMessage.Ok -> CommunicationEvent.Category.ACKNOWLEDGMENT
+            is GrblMessage.Ok -> CommunicationEvent.Category.ACKNOWLEDGMENT
             is GrblMessage.Error -> CommunicationEvent.Category.ERROR
             is GrblMessage.Alarm -> CommunicationEvent.Category.ALARM
             is GrblMessage.Startup -> CommunicationEvent.Category.STARTUP
@@ -514,7 +518,7 @@ class GrblMachineSession(
         if (terminal()) return@synchronized
         when (message) {
             is GrblMessage.Status -> handleStatusMessage(message, receivedAt)
-            GrblMessage.Ok -> acknowledge(null)
+            is GrblMessage.Ok -> acknowledge(null)
             is GrblMessage.Error -> acknowledge(message.code)
             is GrblMessage.Alarm -> handleAlarmMessage(line, message)
             is GrblMessage.Startup -> handleStartupMessage(message, line)
@@ -524,6 +528,7 @@ class GrblMachineSession(
     }
 
     private fun handleInformationMessage(line: String) {
+        currentFirmwareInfo.accept(line)
         if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
         if (line == "[MSG:Stop]") {
             stopAttempt?.takeIf { it.writeStarted && it.feedbackSequence == null }?.let {
@@ -649,7 +654,10 @@ class GrblMachineSession(
     }
 
     private fun discardPending(error: Throwable) {
-        pending?.let { it.abandoned = true; it.response.completeExceptionally(error) }
+        pending?.let {
+            it.abandoned = true
+            it.response.completeExceptionally(error)
+        }
         pending = null
     }
 
@@ -729,6 +737,7 @@ class GrblMachineSession(
         synchronized(gate) {
             if (terminal()) return
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
+            currentFirmwareInfo.clear()
             mutableState.value = state.value.copy(
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,

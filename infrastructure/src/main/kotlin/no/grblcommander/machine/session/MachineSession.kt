@@ -3,11 +3,15 @@ package no.grblcommander.machine.session
 import java.io.Closeable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
+import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
 interface MachineSession : Closeable {
     val state: StateFlow<MachineSnapshot>
+
+    /** Current snapshot of observed firmware information. Reading it does not issue commands. */
+    val firmwareInfo: FirmwareInfo
     /** Passive, bounded, non-blocking multicast. Replays a bounded recent buffer. */
     val communication: Flow<CommunicationEvent>
     /** Snapshot of the bounded recent replay tail, including events not yet handled by a collector. */

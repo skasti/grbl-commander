@@ -264,6 +264,75 @@ hardware verification.
 - [grblHAL Core pending reply suppression](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L271-L288)
 - [grblHAL Core reset initialization and banner](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/grbllib.c#L482-L501)
 
+## Firmware information
+
+`MachineSession.firmwareInfo` is the current session's recognized build
+information. Each read returns a snapshot without performing I/O. The session
+passes incoming information lines to `machine.firmware`, which parses the
+recognized tags and updates the observations. This also applies when there
+is no outstanding command. A command failure leaves observed values available,
+and late information lines continue to update them.
+The [configured post-connect query](controller-connection.md#post-connect-policy-and-connection-drafts)
+and queries from Terminal send `$I` or `$I+` as ordinary line commands.
+
+Before any firmware fields are observed, `firmwareInfo` is `NotQueried` with
+null name, version, plugins and auxiliary I/O counts, and empty options and
+axes collections. A `Report` contains the fields observed so far. Each valid
+`PLUGIN` record updates the entry for that name. The plugin list stays unknown
+until a usable entry arrives.
+The session retains these observations through soft reset and startup banners.
+Session termination clears them.
+
+`options` is a set of `FirmwareOption` values. An `OptionKey` identifies an
+option by its source tag and the applicable field index or code. An
+`OptFlag` uses the flag code in field 0 of `OPT`, an `OptField` uses its
+position in `OPT`, and a `NewOpt` uses the code in `NEWOPT`. For example,
+`OptionKey.VariableSpindleRPM` identifies `OptFlag("V")`. Descriptions are
+display metadata. Options with unrecognized codes are included. Flag
+characters in `OPT` and standalone `NEWOPT` tokens have the Boolean value
+`true`. A `NEWOPT` assignment such as `TMC=2209` has the string value `"2209"`
+under `NewOpt("TMC")`.
+
+`FirmwareInfo.enabled(key)` checks for a Boolean `true` value. The Kotlin
+extension `FirmwareInfo.option<T>(key)` returns the observed value as `T`,
+or `null` when the key is missing or its value has a different type.
+
+Known `NEWOPT` codes carry display descriptions. The catalog includes
+`ENUMS`, `RT+`, `HOME`, `ES`, `EXPR`, `ATC`, `SED`, `ETH`, `SD` and `YM`.
+Their keys depend on the code and have no list index. For example, `ATC` and
+`ATC=1` share a key and report `true` and `"1"` respectively.
+[FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L960-L1008)
+· [grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1086-L1093)
+· [Networking plugin `0b650729`](https://github.com/grblHAL/Plugin_networking/blob/0b6507295a67c456f906d5b7d2bc3cde4a2815c5/networking.c#L295-L301)
+· [SD card plugin `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c#L772-L780)
+
+The numeric `OPT` fields provide `Int` values for `OptionKey.PlannerBufferSize`
+in motion blocks and `OptionKey.RxBufferSize` in bytes. Extended grblHAL
+reports can also supply `OptionKey.AxisCount` and `OptionKey.ToolCount`.
+Each numeric option retains its last valid value when a reply omits it or
+reports an invalid value. Each `OPT` replaces the previous `OPT` flags, and
+each `NEWOPT` replaces the previous `NEWOPT` entries. The same code can appear
+under both sources with its own value.
+[grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L929-L1032)
+· [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L858-L960)
+
+`axes` holds the letters from `AXS` as a list in report order when the
+supplied count matches the letters. `auxIO` is `null` until a valid `AUX IO`
+record supplies four non-negative integers. The `AuxIO` fields follow
+the report order of `digitalInputs`, `digitalOutputs`, `analogInputs` and
+`analogOutputs`. An invalid record preserves the last valid counts.
+[grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1187-L1203)
+· [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L1098-L1109)
+
+Both [grblHAL Core at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L910-L923)
+and the [FlexiHAL fork at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L839-L852)
+include an operator-defined build string after the version delimiter. With
+`COMPATIBILITY_LEVEL == 0`, both provide extended output for ordinary `$I`.
+Their extended replies emit `NEWOPT` and invoke plugin report hooks. The
+[2024 SD plugin at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c#L770)
+and the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c#L855)
+illustrate plugin names with and without spaces.
+
 ## Controller compatibility requirements
 
 grblHAL is the primary target. Other GRBL-compatible firmware can use the
@@ -273,7 +342,7 @@ and plugins. Examples include axis and coordinate-system support, tool tables,
 G65 macros and expressions, controller storage, tool changes, probing, tool
 setters and optional report fields.
 
-General capability discovery and streaming are planned. Richer machine models
+Capability-specific interpretation and streaming are planned. Richer machine models
 may expose the active work coordinate system, feed/spindle and overrides,
 tool selection, homing and probe state where the controller reports them.
 The controller remains authoritative. Preserve optional or unknown fields,
