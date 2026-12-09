@@ -2,7 +2,7 @@ package no.grblcommander.machine.session
 
 import java.util.Collections
 
-/** Build information from the current session's correlated command replies. */
+/** A snapshot of build information observed on the current session. */
 sealed interface FirmwareInfo {
     val name: String?
     val version: String?
@@ -16,62 +16,55 @@ sealed interface FirmwareInfo {
         override val plugins: List<FirmwarePlugin>? = null
     }
 
-    data class Unavailable(
-        val reason: String,
-        val partialReport: Report? = null,
-    ) : FirmwareInfo {
-        override val name: String? get() = unavailable()
-        override val version: String? get() = unavailable()
-        override val options: Set<String>? get() = unavailable()
-        override val plugins: List<FirmwarePlugin>? get() = unavailable()
-
-        private fun unavailable(): Nothing = throw IllegalStateException(reason)
-    }
-
-    /** Missing fields are unknown. An empty plugin list means an extended reply contained no plugin records. */
+    /** Missing fields are unknown. The plugin list contains the entries observed so far. */
     data class Report(
         override val name: String?,
         override val version: String?,
         override val options: Set<String>?,
         override val plugins: List<FirmwarePlugin>?,
-    ) : FirmwareInfo {
-        internal val extended: Boolean get() = options != null || plugins != null
-    }
+    ) : FirmwareInfo
 }
 
 data class FirmwarePlugin(val name: String, val version: String)
 
-private val pluginRecord = Regex("""(.+?) v(\S+)""")
+/** Mutable observations owned by the session and accessed under its gate. */
+internal class MutableFirmwareInfo {
+    private var name: String? = null
+    private var version: String? = null
+    private var options: Set<String>? = null
+    private val plugins = linkedMapOf<String, FirmwarePlugin>()
 
-internal fun parseBuildInformation(lines: List<String>): FirmwareInfo.Report? {
-    var name: String? = null
-    var version: String? = null
-    var options: Set<String>? = null
-    val plugins = mutableListOf<FirmwarePlugin>()
-    var sawPluginRecord = false
-    for (line in lines) {
-        val key = line.substringBefore(':').removeSuffix("]")
-        if (key == "[PLUGIN") sawPluginRecord = true
-        if (!line.endsWith(']') || ':' !in line) continue
+    fun accept(line: String) {
+        if (!line.endsWith(']')) return
         val value = line.substringAfter(':').dropLast(1).trim()
-        when (key) {
+        when (line.substringBefore(':')) {
             "[FIRMWARE" -> if (value.isNotEmpty()) name = value
             "[VER" -> value.substringBefore(':').trim().takeIf { it.isNotEmpty() }?.let { version = it }
             "[NEWOPT" -> options = Collections.unmodifiableSet(
                 value.split(',').map(String::trim).filter(String::isNotEmpty).toSet(),
             )
             "[PLUGIN" -> pluginRecord.matchEntire(value)?.destructured?.let { (plugin, pluginVersion) ->
-                plugins += FirmwarePlugin(plugin, pluginVersion)
+                plugins[plugin] = FirmwarePlugin(plugin, pluginVersion)
             }
         }
     }
-    // grblHAL starts its build report with VER. A standalone tag is insufficient
-    // to attribute the surrounding information lines to a build report.
-    if (version == null) return null
-    val reportedPlugins = when {
-        plugins.isNotEmpty() -> Collections.unmodifiableList(plugins)
-        options != null && !sawPluginRecord -> emptyList()
-        else -> null
+
+    fun snapshot(): FirmwareInfo {
+        if (name == null && version == null && options == null && plugins.isEmpty()) return FirmwareInfo.NotQueried
+        return FirmwareInfo.Report(
+            name = name,
+            version = version,
+            options = options,
+            plugins = if (plugins.isEmpty()) null else Collections.unmodifiableList(plugins.values.toList()),
+        )
     }
-    return FirmwareInfo.Report(name, version, options, reportedPlugins)
+
+    fun clear() {
+        name = null
+        version = null
+        options = null
+        plugins.clear()
+    }
 }
+
+private val pluginRecord = Regex("""(.+?) v(\S+)""")

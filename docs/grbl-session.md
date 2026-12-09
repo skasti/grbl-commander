@@ -267,28 +267,20 @@ hardware verification.
 ## Firmware information
 
 `MachineSession.firmwareInfo` is the current session's recognized build
-information. Reading it and its fields performs no I/O. The session recognizes
-a build report by a valid `VER` record in the information lines collected for
-an acknowledged command. It reads the other firmware fields by their tags.
+information. Each read returns a snapshot without performing I/O. The session
+updates the corresponding field as each recognized firmware tag arrives,
+including when there is no outstanding command. A command failure leaves
+observed values available, and late information lines continue to update them.
 The [configured post-connect query](controller-connection.md#post-connect-policy-and-connection-drafts)
-and queries from Terminal use this same path. Replies for abandoned or
-rejected commands leave the cached report untouched.
+and queries from Terminal send `$I` or `$I+` as ordinary line commands.
 
-Before a report is accepted, `firmwareInfo` is `NotQueried` with null fields.
-A `Report` contains the observed firmware name, version, option tokens and
-plugin name/version pairs. Unknown option tokens are preserved. A null plugin
-list means the list is unknown, including when malformed plugin records
-provide no usable entries. An empty list means an acknowledged extended
-report contained no plugin records.
-
-The session recognizes extended reports from `NEWOPT` or valid plugin records.
-Internal acquisition reuses an extended report when available. Otherwise it
-executes `$I+` through normal line admission and awaits its acknowledgment.
-If acquisition fails or yields only partial information, it returns
-`Unavailable` to the caller with the reason and any observed partial report.
-Its field getters throw `IllegalStateException` with that reason. The passive
-property retains any accepted report. A partial report cannot replace a
-cached extended report. Reset and session termination clear the cache.
+Before any firmware fields are observed, `firmwareInfo` is `NotQueried` with
+null fields. A `Report` contains the firmware name, version, option tokens and
+plugin name/version pairs observed so far. Each `NEWOPT` replaces the option
+set, preserving unknown tokens. Each valid `PLUGIN` record updates the entry
+for that name. The plugin list stays unknown until a usable entry arrives.
+The session retains these observations through soft reset and startup banners.
+Session termination clears them.
 
 Both [grblHAL Core at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L910-L923)
 and the [FlexiHAL fork at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L839-L852)

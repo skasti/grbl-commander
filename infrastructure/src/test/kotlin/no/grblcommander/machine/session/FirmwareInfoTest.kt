@@ -1,7 +1,7 @@
 package no.grblcommander.machine.session
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -37,7 +37,7 @@ class FirmwareInfoTest {
         }
     }
 
-    @Test fun `basic information stays partial until an extended reply is acknowledged`() = scenario { session, transport ->
+    @Test fun `extended information is visible as the reply arrives`() = scenario { session, transport ->
         val basic = async { session.executeLine("\$I") }
         assertEquals("\$I\n", transport.writes.receive())
         transport.emit("[VER:1.1f.20241114:local build:comment]\n[OPT:V,35,1024]\nok\n")
@@ -47,36 +47,26 @@ class FirmwareInfoTest {
         assertNull(partial.name)
         assertNull(partial.options)
         assertNull(partial.plugins)
-        assertFalse(partial.extended)
 
-        val extended = async { session.acquireExtendedFirmwareInfo() }
+        val extended = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
-        val concurrent = async(start = CoroutineStart.UNDISPATCHED) { session.acquireExtendedFirmwareInfo() }
         transport.emit(
             "[VER:1.1f.20241114:]\r\n[FIRMWARE:grblHAL]\n[NEWOPT:ENUMS,RT+,SD,FutureFlag]\n" +
                 "[PLUGIN:SDCARD v1.14]\n[PLUGIN:FS stream v1.17]\n",
         )
         session.state.first { it.lastMessage == "[PLUGIN:FS stream v1.17]" }
-        assertEquals(partial, session.firmwareInfo)
-        transport.emit("ok\n")
-        val report = assertIs<FirmwareInfo.Report>(extended.await())
+        val report = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
         assertEquals("grblHAL", report.name)
         assertEquals("1.1f.20241114", report.version)
         assertEquals(setOf("ENUMS", "RT+", "SD", "FutureFlag"), report.options)
         assertEquals(listOf(FirmwarePlugin("SDCARD", "1.14"), FirmwarePlugin("FS stream", "1.17")), report.plugins)
-        assertTrue(report.extended)
-        assertEquals(report, concurrent.await())
-
-        val laterBasic = async { session.executeLine("\$I") }
-        assertEquals("\$I\n", transport.writes.receive())
-        transport.emit("[VER:1.1f.20241114:]\nok\n")
-        assertTrue(laterBasic.await().accepted)
+        assertFalse(extended.isCompleted)
+        transport.emit("ok\n")
+        assertTrue(extended.await().accepted)
         assertEquals(report, session.firmwareInfo)
-        assertEquals(report, session.acquireExtendedFirmwareInfo())
-        assertTrue(transport.writes.tryReceive().isFailure)
     }
 
-    @Test fun `extended content in an ordinary build info reply is reused`() = scenario { session, transport ->
+    @Test fun `ordinary build info replies can contain extended fields`() = scenario { session, transport ->
         val buildInfo = async { session.executeLine("\$I") }
         assertEquals("\$I\n", transport.writes.receive())
         transport.emit("[VER:1.1f.20241114:]\n[NEWOPT:ENUMS,RT+]\n[FIRMWARE:grblHAL]\nok\n")
@@ -86,40 +76,57 @@ class FirmwareInfoTest {
         assertEquals("grblHAL", info.name)
         assertEquals("1.1f.20241114", info.version)
         assertEquals(setOf("ENUMS", "RT+"), info.options)
-        assertEquals(emptyList(), info.plugins)
-        assertEquals(info, session.acquireExtendedFirmwareInfo())
+        assertNull(info.plugins)
         assertTrue(transport.writes.tryReceive().isFailure)
     }
 
-    @Test fun `firmware tags identify an acknowledged report independently of the outgoing line`() = scenario { session, transport ->
-        val command = async { session.executeLine("\$BUILD") }
-        assertEquals("\$BUILD\n", transport.writes.receive())
+    @Test fun `successive build replies update reported fields and retain the rest`() = scenario { session, transport ->
+        val first = async { session.executeLine("\$I+") }
+        assertEquals("\$I+\n", transport.writes.receive())
+        transport.emit("[VER:1.1f:]\n[FIRMWARE:grblHAL]\n[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\nok\n")
+        assertTrue(first.await().accepted)
+        val initial = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
+        val plugins = listOf(FirmwarePlugin("SDCARD", "1.14"))
+        assertEquals(plugins, initial.plugins)
+
+        val basic = async { session.executeLine("\$I") }
+        assertEquals("\$I\n", transport.writes.receive())
+        transport.emit("[VER:1.1g:]\nok\n")
+        assertTrue(basic.await().accepted)
+        assertEquals(initial.copy(version = "1.1g"), session.firmwareInfo)
+
+        val malformedPlugin = async { session.executeLine("\$I+") }
+        assertEquals("\$I+\n", transport.writes.receive())
+        transport.emit("[VER:1.1g:]\n[NEWOPT:RT+]\n[PLUGIN:Missing build number]\nok\n")
+        assertTrue(malformedPlugin.await().accepted)
+        assertEquals(initial.copy(version = "1.1g", options = setOf("RT+")), session.firmwareInfo)
+
+        val update = async { session.executeLine("\$I+") }
+        assertEquals("\$I+\n", transport.writes.receive())
+        transport.emit("[VER:1.1g:]\n[NEWOPT:]\n[PLUGIN:SDCARD v1.15]\n[PLUGIN:SDCARD v1.15]\nok\n")
+        assertTrue(update.await().accepted)
+        assertEquals(
+            initial.copy(version = "1.1g", options = emptySet(), plugins = listOf(FirmwarePlugin("SDCARD", "1.15"))),
+            session.firmwareInfo,
+        )
+        assertEquals(plugins, initial.plugins)
+    }
+
+    @Test fun `firmware tags are observed without an outstanding command`() = scenario { session, transport ->
+        transport.emit("[FIRMWARE:grblHAL]\n")
+        session.state.first { it.lastMessage == "[FIRMWARE:grblHAL]" }
+        val partial = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
+        assertEquals("grblHAL", partial.name)
+        assertNull(partial.version)
         transport.emit("[VER:1.1f:]\n[MSG:Notification]\n[PLUGIN:FS stream v1.17]\n")
         session.state.first { it.lastMessage == "[PLUGIN:FS stream v1.17]" }
-        assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
-        transport.emit("ok\n")
-        assertTrue(command.await().accepted)
-        assertEquals("1.1f", session.firmwareInfo.version)
-        assertEquals(listOf(FirmwarePlugin("FS stream", "1.17")), session.firmwareInfo.plugins)
-    }
-
-    @Test fun `on demand discovery waits for the current line and can report zero plugins`() = scenario { session, transport ->
-        val other = async { session.executeLine("\$G") }
-        assertEquals("\$G\n", transport.writes.receive())
-        val discovery = async(start = CoroutineStart.UNDISPATCHED) { session.acquireExtendedFirmwareInfo() }
-        assertTrue(transport.writes.tryReceive().isFailure)
-        transport.emit("[PLUGIN:Unrelated v8]\nok\n")
-        assertTrue(other.await().accepted)
-        assertEquals("\$I+\n", transport.writes.receive())
-        assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
-        transport.emit("[VER:1.1f:]\n[FIRMWARE:grblHAL]\n[NEWOPT:]\n[MSG:Notification]\nok\n")
-        val report = assertIs<FirmwareInfo.Report>(discovery.await())
-        assertEquals(emptyList(), report.plugins)
-        assertEquals(emptySet(), report.options)
+        val report = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
         assertEquals("1.1f", report.version)
+        assertEquals(listOf(FirmwarePlugin("FS stream", "1.17")), report.plugins)
+        assertTrue(transport.writes.tryReceive().isFailure)
     }
 
-    @Test fun `firmware discovery getters are passive and expose rejection reasons`() = scenario { session, transport ->
+    @Test fun `firmware reads are passive and rejected queries retain observed fields`() = scenario { session, transport ->
         val before = session.firmwareInfo
         assertNull(before.name)
         assertNull(before.version)
@@ -133,73 +140,50 @@ class FirmwareInfoTest {
         assertEquals(20, buildInfo.await().errorCode)
         assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
 
-        val discovery = async { session.acquireExtendedFirmwareInfo() }
+        val extended = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("error:20\n")
-        val failed: FirmwareInfo = discovery.await()
-        val reason = assertIs<FirmwareInfo.Unavailable>(failed).reason
-        assertEquals("Controller rejected build information query: error:20", reason)
-        assertEquals(reason, assertFailsWith<IllegalStateException> { failed.name }.message)
-        assertEquals(reason, assertFailsWith<IllegalStateException> { failed.version }.message)
-        assertEquals(reason, assertFailsWith<IllegalStateException> { failed.options }.message)
-        assertEquals(reason, assertFailsWith<IllegalStateException> { failed.plugins }.message)
-        assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
+        transport.emit("[VER:1.1f:]\nerror:20\n")
+        assertEquals(20, extended.await().errorCode)
+        assertEquals("1.1f", session.firmwareInfo.version)
         assertTrue(transport.writes.tryReceive().isFailure)
     }
 
-    @Test fun `rejected and malformed replies are distinct from a report with no plugins`() = scenario { session, transport ->
-        val partial = async { session.executeLine("\$I") }
-        assertEquals("\$I\n", transport.writes.receive())
-        transport.emit("[VER:1.1f:]\nok\n")
-        partial.await()
-        val basic = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
-        for (reply in listOf(
-            "[VER:wrong:]\n[NEWOPT:SD]\nerror:20\n",
-            "[VER::]\n[PLUGIN:broken]\nok\n",
-            "[VER:1.1f:]\nok\n",
-        )) {
-            val discovery = async { session.acquireExtendedFirmwareInfo() }
-            assertEquals("\$I+\n", transport.writes.receive())
-            transport.emit(reply)
-            val failure = assertIs<FirmwareInfo.Unavailable>(discovery.await())
-            assertEquals(basic, failure.partialReport)
-            assertEquals(basic, session.firmwareInfo)
-        }
-
-        val discovery = async { session.acquireExtendedFirmwareInfo() }
+    @Test fun `malformed firmware tags leave their fields unknown`() = scenario { session, transport ->
+        val extended = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("[VER:1.1f:]\n[NEWOPT:SD]\n[PLUGIN:Missing build number]\nok\n")
-        val report = assertIs<FirmwareInfo.Report>(discovery.await())
+        transport.emit("[VER::]\n[NEWOPT:SD]\n[PLUGIN:Missing build number]\nok\n")
+        assertTrue(extended.await().accepted)
+        val report = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
+        assertNull(report.version)
         assertNull(report.plugins)
         assertEquals(setOf("SD"), report.options)
     }
 
-    @Test fun `timeout reports failure and its late reply cannot publish data`() = scenario(200.milliseconds) { session, transport ->
-        val discovery = async { session.acquireExtendedFirmwareInfo() }
+    @Test fun `timeout reports command failure while firmware observations continue`() = scenario(200.milliseconds) { session, transport ->
+        val command = async { assertFailsWith<TimeoutCancellationException> { session.executeLine("\$I+") } }
         assertEquals("\$I+\n", transport.writes.receive())
         transport.emit("[VER:1.1f:]\n")
-        assertIs<FirmwareInfo.Unavailable>(discovery.await())
-        assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
+        command.await()
+        assertEquals("1.1f", session.firmwareInfo.version)
         transport.emit("[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\nok\n")
         session.state.first { it.normalCommandsSynchronized }
-        assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
+        val report = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
+        assertEquals(setOf("SD"), report.options)
+        assertEquals(listOf(FirmwarePlugin("SDCARD", "1.14")), report.plugins)
+        assertTrue(transport.writes.tryReceive().isFailure)
     }
 
-    @Test fun `reset clears the cached report and the next query uses the same connection`() = scenario { session, transport ->
-        val first = async { session.acquireExtendedFirmwareInfo() }
+    @Test fun `soft reset retains the firmware report on the same connection`() = scenario { session, transport ->
+        val query = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("[VER:old:]\n[NEWOPT:ENUMS]\nok\n")
-        assertEquals("old", assertIs<FirmwareInfo.Report>(first.await()).version)
+        transport.emit("[VER:1.1f:]\n[NEWOPT:ENUMS]\n[PLUGIN:SDCARD v1.14]\nok\n")
+        assertTrue(query.await().accepted)
+        val before = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
 
         assertIs<RealtimeOutcome.Success>(session.reset())
         assertEquals("\u0018", transport.writes.receive())
         assertEquals("?", transport.writes.receive())
-        assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
-
-        val refreshed = async { session.acquireExtendedFirmwareInfo() }
-        assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("[VER:current:]\n[NEWOPT:ENUMS]\nok\n")
-        assertEquals("current", assertIs<FirmwareInfo.Report>(refreshed.await()).version)
+        assertEquals(before, session.firmwareInfo)
         assertEquals(1, transport.connectCount)
     }
 }

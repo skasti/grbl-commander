@@ -9,7 +9,7 @@ import no.grblcommander.machine.protocol.ControllerStatus
 interface MachineSession : Closeable {
     val state: StateFlow<MachineSnapshot>
 
-    /** Last firmware discovery result for this session. Reading it does not issue commands. */
+    /** Current snapshot of observed firmware information. Reading it does not issue commands. */
     val firmwareInfo: FirmwareInfo
     /** Passive, bounded, non-blocking multicast. Replays a bounded recent buffer. */
     val communication: Flow<CommunicationEvent>

@@ -19,7 +19,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 import java.time.Duration as JavaDuration
 
-private const val EXTENDED_BUILD_INFORMATION = "\$I+"
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 private val CYCLE_START_STATUS_MAX_AGE = 3.seconds.toJavaDuration()
 private val STOP_STATUS_MAX_AGE = 3.seconds
@@ -65,8 +64,8 @@ class GrblMachineSession(
     private val scope = CoroutineScope(parentScope.coroutineContext + owner + Dispatchers.IO)
     private val mutableState = MutableStateFlow(MachineSnapshot())
     override val state = mutableState.asStateFlow()
-    @Volatile private var currentFirmwareInfo: FirmwareInfo = FirmwareInfo.NotQueried
-    override val firmwareInfo: FirmwareInfo get() = currentFirmwareInfo
+    private val currentFirmwareInfo = MutableFirmwareInfo()
+    override val firmwareInfo: FirmwareInfo get() = synchronized(gate) { currentFirmwareInfo.snapshot() }
     private val traffic = CommunicationEvents(communicationBufferCapacity)
     override val communication = traffic.events
     override val recentCommunication: List<CommunicationEvent> get() = traffic.recent
@@ -154,28 +153,6 @@ class GrblMachineSession(
             executeSerializedLine(bytes, epoch, onUncertainWrite, onSent)
         }
     }
-
-    internal suspend fun acquireExtendedFirmwareInfo(): FirmwareInfo = normalCommands.withLock {
-        extendedFirmwareInfo()?.let { return@withLock it }
-        try {
-            val reply = executeSerializedLine(GrblProtocol.encodeCommand(EXTENDED_BUILD_INFORMATION), normalCommandEpoch)
-            if (reply.accepted) {
-                extendedFirmwareInfo() ?: firmwareInfoUnavailable("No complete extended build information report received")
-            } else {
-                firmwareInfoUnavailable("Controller rejected build information query: error:${reply.errorCode}")
-            }
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            if (error is CancellationException && error !is TimeoutCancellationException) throw error
-            firmwareInfoUnavailable(error.message ?: error.javaClass.simpleName)
-        }
-    }
-
-    private fun extendedFirmwareInfo(): FirmwareInfo.Report? =
-        (firmwareInfo as? FirmwareInfo.Report)?.takeIf { it.extended }
-
-    private fun firmwareInfoUnavailable(reason: String) =
-        FirmwareInfo.Unavailable(reason, partialReport = firmwareInfo as? FirmwareInfo.Report)
 
     private suspend fun executeSerializedLine(
         bytes: ByteArray,
@@ -458,7 +435,6 @@ class GrblMachineSession(
         if (!attempt.invalidated) {
             attempt.invalidated = true
             invalidateNormalCommands("Controller reset; previous line outcome unknown")
-            currentFirmwareInfo = FirmwareInfo.NotQueried
         }
         refreshSynchronization()
     }
@@ -539,7 +515,7 @@ class GrblMachineSession(
         val receivedAt = Instant.now()
         val category = when (message) {
             is GrblMessage.Status -> CommunicationEvent.Category.STATUS
-            GrblMessage.Ok -> CommunicationEvent.Category.ACKNOWLEDGMENT
+            is GrblMessage.Ok -> CommunicationEvent.Category.ACKNOWLEDGMENT
             is GrblMessage.Error -> CommunicationEvent.Category.ERROR
             is GrblMessage.Alarm -> CommunicationEvent.Category.ALARM
             is GrblMessage.Startup -> CommunicationEvent.Category.STARTUP
@@ -549,7 +525,7 @@ class GrblMachineSession(
         if (terminal()) return@synchronized
         when (message) {
             is GrblMessage.Status -> handleStatusMessage(message, receivedAt)
-            GrblMessage.Ok -> acknowledge(null)
+            is GrblMessage.Ok -> acknowledge(null)
             is GrblMessage.Error -> acknowledge(message.code)
             is GrblMessage.Alarm -> handleAlarmMessage(line, message)
             is GrblMessage.Startup -> handleStartupMessage(message, line)
@@ -559,6 +535,7 @@ class GrblMachineSession(
     }
 
     private fun handleInformationMessage(line: String) {
+        currentFirmwareInfo.accept(line)
         if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
         if (line == "[MSG:Stop]") {
             stopAttempt?.takeIf { it.writeStarted && it.feedbackSequence == null }?.let {
@@ -726,11 +703,6 @@ class GrblMachineSession(
             return
         }
         pending = null
-        if (!request.abandoned && errorCode == null) {
-            parseBuildInformation(request.lines)?.let { report ->
-                if (report.extended || extendedFirmwareInfo() == null) currentFirmwareInfo = report
-            }
-        }
         refreshSynchronization()
         request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList()), state.value.reportSequence))
     }
@@ -772,7 +744,7 @@ class GrblMachineSession(
         synchronized(gate) {
             if (terminal()) return
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
-            currentFirmwareInfo = FirmwareInfo.NotQueried
+            currentFirmwareInfo.clear()
             mutableState.value = state.value.copy(
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,
