@@ -150,45 +150,36 @@ class GrblMachineSession(
             expectedEpoch ?: commandEpoch
         }
         return normalCommands.withLock {
-            executeSerializedLine(bytes, epoch, onUncertainWrite, onSent)
-        }
-    }
-
-    private suspend fun executeSerializedLine(
-        bytes: ByteArray,
-        epoch: Long,
-        onUncertainWrite: () -> Unit = {},
-        onSent: () -> Unit = {},
-    ): CommandAcknowledgment {
-        val request = Pending()
-        var locallyRejected = false
-        try {
-            return withTimeout(commandTimeout) {
-                writes.withLock {
-                    currentCoroutineContext().ensureActive()
-                    synchronized(gate) {
-                        checkNormalCommands()
-                        if (epoch != commandEpoch) {
-                            throw CommandCorrelationException("Line invalidated before transmission")
+            val request = Pending()
+            var locallyRejected = false
+            try {
+                withTimeout(commandTimeout) {
+                    writes.withLock {
+                        currentCoroutineContext().ensureActive()
+                        synchronized(gate) {
+                            checkNormalCommands()
+                            if (epoch != commandEpoch) {
+                                throw CommandCorrelationException("Line invalidated before transmission")
+                            }
+                            pending = request
+                            request.transmissionStarted = true
                         }
-                        pending = request
-                        request.transmissionStarted = true
+                        try {
+                            writeObserved(bytes, CommunicationEvent.Category.COMMAND)
+                        } catch (error: Throwable) {
+                            locallyRejected = error is IllegalArgumentException
+                            if (!locallyRejected) onUncertainWrite()
+                            throw error
+                        }
+                        onSent()
                     }
-                    try {
-                        writeObserved(bytes, CommunicationEvent.Category.COMMAND)
-                    } catch (error: Throwable) {
-                        locallyRejected = error is IllegalArgumentException
-                        if (!locallyRejected) onUncertainWrite()
-                        throw error
-                    }
-                    onSent()
+                    request.response.await()
                 }
-                request.response.await()
+            } catch (error: Throwable) {
+                if (!transport.isConnected) terminate(error)
+                else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
+                throw error
             }
-        } catch (error: Throwable) {
-            if (!transport.isConnected) terminate(error)
-            else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
-            throw error
         }
     }
 
