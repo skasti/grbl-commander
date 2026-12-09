@@ -81,7 +81,6 @@ class GrblMachineSession(
     private var lastRealtimeWriteReportSequence = 0L
     private var transportLease: RenewableTransportLease? = null
     private var leaseReaderPause: CompletableDeferred<Unit>? = null
-    private var leaseGeneration = 0L
     private var leaseRecoveryRequired = false
     private var pending: Pending? = null
     @Volatile private var commandEpoch = 0L
@@ -217,13 +216,8 @@ class GrblMachineSession(
         command: RealtimeCommand,
         checkProtocol: (MachineSnapshot) -> Unit = {},
     ): RealtimeOutcome {
-        val generation = synchronized(gate) {
-            val unavailable = leaseUnavailable()
-            if (unavailable != null) return RealtimeOutcome.Unavailable(unavailable)
-            if (leaseRecoveryRequired && command != RealtimeCommand.STATUS_QUERY &&
-                command != RealtimeCommand.STATUS_QUERY_ALL
-            ) return RealtimeOutcome.Unavailable("Transport lease recovery requires explicit reset")
-            leaseGeneration
+        synchronized(gate) {
+            realtimeUnavailable(command)?.let { return RealtimeOutcome.Unavailable(it) }
         }
         var attempted = false
         try {
@@ -231,7 +225,7 @@ class GrblMachineSession(
                 currentCoroutineContext().ensureActive()
                 synchronized(gate) {
                     checkUsable()
-                    checkLeaseGeneration(generation)
+                    realtimeUnavailable(command)?.let { throw IOException(it) }
                     checkProtocol(state.value)
                     lastRealtimeWriteReportSequence = state.value.reportSequence
                 }
@@ -463,33 +457,28 @@ class GrblMachineSession(
     }
 
     override suspend fun queryStatus(): ControllerStatus {
-        val generation = synchronized(gate) {
-            leaseUnavailable()?.let { throw IOException(it) }
-            leaseGeneration
-        }
-        return statusQueries.withLock { queryStatus(generation) }
-    }
-
-    private suspend fun queryStatus(generation: Long): ControllerStatus {
-        val sequence = synchronized(gate) {
-            checkUsable()
-            checkLeaseGeneration(generation)
-            state.value.reportSequence
-        }
-        try {
-            return withTimeout(commandTimeout) {
-                writeRealtime(RealtimeCommand.STATUS_QUERY) { checkLeaseGeneration(generation) }.getOrThrow()
-                val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
-                synchronized(gate) {
-                    checkUsable()
-                    checkLeaseGeneration(generation)
-                }
-                checkNotNull(observed.status)
+        synchronized(gate) { checkNoActiveLease() }
+        return statusQueries.withLock {
+            val sequence = synchronized(gate) {
+                checkUsable()
+                checkNoActiveLease()
+                state.value.reportSequence
             }
-        } catch (error: Throwable) {
-            if (!transport.isConnected) terminate(error)
-            else recordRealtimeFailure("Status query", error)
-            throw error
+            try {
+                withTimeout(commandTimeout) {
+                    writeRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+                    val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
+                    synchronized(gate) {
+                        checkUsable()
+                        checkNoActiveLease()
+                    }
+                    checkNotNull(observed.status)
+                }
+            } catch (error: Throwable) {
+                if (!transport.isConnected) terminate(error)
+                else recordRealtimeFailure("Status query", error)
+                throw error
+            }
         }
     }
 
@@ -591,7 +580,6 @@ class GrblMachineSession(
         ).also {
             transportLease = it
             leaseReaderPause = CompletableDeferred()
-            leaseGeneration++
             commandEpoch++
             invalidateLeaseObservation()
         }
@@ -628,9 +616,16 @@ class GrblMachineSession(
     private fun leaseUnavailable(): String? =
         if (transportLease != null) "Transport is reserved for a lease" else null
 
-    private fun checkLeaseGeneration(generation: Long) {
+    private fun checkNoActiveLease() {
         leaseUnavailable()?.let { throw IOException(it) }
-        if (generation != leaseGeneration) throw IOException("Request invalidated by a transport lease")
+    }
+
+    private fun realtimeUnavailable(command: RealtimeCommand): String? {
+        leaseUnavailable()?.let { return it }
+        if (leaseRecoveryRequired && command != RealtimeCommand.STATUS_QUERY && command != RealtimeCommand.STATUS_QUERY_ALL) {
+            return "Transport lease recovery requires explicit reset"
+        }
+        return null
     }
 
     private fun invalidateLeaseObservation() {

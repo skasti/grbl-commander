@@ -123,9 +123,10 @@ A lease grants byte reads and writes on the same transport. The borrower
 owns its exchange, including any startup command, response framing and
 termination. The session pauses ordinary parsing and prevents polling,
 ordinary commands and realtime commands from writing during the lease.
-Realtime requests return `Unavailable`. Use the independent physical
-emergency stop in an emergency. Session disposal closes the underlying
-transport and invalidates the view.
+Realtime requests return `Unavailable` while the lease is active. A realtime
+or status request still waiting at clean return can proceed under ordinary
+admission. Use the independent physical emergency stop in an emergency.
+Session disposal closes the underlying transport and invalidates the view.
 
 The acquisition deadline, lease duration and recovery delay are finite
 positive durations. `renew(duration)` replaces the active deadline. The view
