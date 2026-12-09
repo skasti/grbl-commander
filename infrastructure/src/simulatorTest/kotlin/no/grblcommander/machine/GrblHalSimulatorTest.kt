@@ -100,7 +100,7 @@ class GrblHalSimulatorTest {
                 val firmware = connected.firmwareInfo
                 assertEquals("grblHAL", firmware.name)
                 assertNotNull(firmware.version)
-                assertNotNull(firmware.options)
+                assertTrue(firmware.options.isNotEmpty())
                 val status = connected.queryStatus()
                 assertTrue(status.executionState in setOf("Idle", "Alarm"))
                 assertEquals(3, assertNotNull(status.machinePosition).size)

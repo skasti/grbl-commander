@@ -3,6 +3,7 @@ package no.grblcommander.machine.session
 import java.io.Closeable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
+import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */

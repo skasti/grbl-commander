@@ -14,9 +14,11 @@ import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
+import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.firmware.FirmwareOption
+import no.grblcommander.machine.firmware.FirmwarePlugin
+import no.grblcommander.machine.firmware.OptionKey
 import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.session.FirmwareInfo
-import no.grblcommander.machine.session.FirmwarePlugin
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeCommand
@@ -149,7 +151,7 @@ class WorkflowTest {
         val report = session.firmwareInfo
         assertEquals("grblHAL", report.name)
         assertEquals("1.1f.20241114", report.version)
-        assertEquals(setOf("SD"), report.options)
+        assertEquals(setOf(FirmwareOption(OptionKey.NewOpt("SD"), true)), report.options)
         assertEquals(
             listOf(FirmwarePlugin("SDCARD", "1.14")),
             report.plugins?.filter { it.name == "SDCARD" },

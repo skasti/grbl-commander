@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.firmware.MutableFirmwareInfo
 import no.grblcommander.machine.protocol.*
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.MachineTransport

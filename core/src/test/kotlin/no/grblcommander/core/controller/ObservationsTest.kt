@@ -17,7 +17,7 @@ import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.session.FirmwareInfo
+import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand

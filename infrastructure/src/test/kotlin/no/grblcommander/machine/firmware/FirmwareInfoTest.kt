@@ -1,4 +1,4 @@
-package no.grblcommander.machine.session
+package no.grblcommander.machine.firmware
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
@@ -6,6 +6,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import no.grblcommander.machine.firmware.OptionKey.NewOpt
+import no.grblcommander.machine.firmware.OptionKey.OptField
+import no.grblcommander.machine.firmware.OptionKey.OptFlag
+import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.InMemoryTransport
+import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.machine.session.SESSION_TEST_TIMEOUT
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,68 +52,136 @@ class FirmwareInfoTest {
         val partial = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
         assertEquals("1.1f.20241114", partial.version)
         assertNull(partial.name)
-        assertNull(partial.options)
+        assertEquals(
+            mapOf<OptionKey, Any?>(OptFlag("V") to true, OptField(1) to 35, OptField(2) to 1024),
+            partial.optionValues(),
+        )
+        assertEquals(
+            "Spindle supports variable RPM",
+            partial.options.single { it.key == OptFlag("V") }.key.description,
+        )
         assertNull(partial.plugins)
+        assertTrue(partial.axes.isEmpty())
+        assertTrue(partial.auxIO.isEmpty())
 
         val extended = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
         transport.emit(
-            "[VER:1.1f.20241114:]\r\n[FIRMWARE:grblHAL]\n[NEWOPT:ENUMS,RT+,SD,FutureFlag]\n" +
+            "[VER:1.1f.20241114:]\r\n[OPT:VN+02,35,1024,4,0]\n[AXS:4:XYZA]\n" +
+                "[NEWOPT:ENUMS,RT+,SD,ATC=0,FutureFlag,TMC=2209,V=plugin]\n[FIRMWARE:grblHAL]\n[AUX IO:4,2,0,1]\n" +
                 "[PLUGIN:SDCARD v1.14]\n[PLUGIN:FS stream v1.17]\n",
         )
         session.state.first { it.lastMessage == "[PLUGIN:FS stream v1.17]" }
         val report = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
         assertEquals("grblHAL", report.name)
         assertEquals("1.1f.20241114", report.version)
-        assertEquals(setOf("ENUMS", "RT+", "SD", "FutureFlag"), report.options)
+        assertEquals(
+            mapOf<OptionKey, Any?>(
+                OptFlag("V") to true, OptFlag("N") to true, OptFlag("+") to true, OptFlag("0") to true, OptFlag("2") to true,
+                NewOpt("ENUMS") to true, NewOpt("RT+") to true, NewOpt("SD") to true,
+                OptionKey.AutomaticToolChanger to "0", NewOpt("FutureFlag") to true,
+                NewOpt("TMC") to "2209", NewOpt("V") to "plugin",
+                OptionKey.PlannerBufferSize to 35, OptionKey.RxBufferSize to 1024,
+                OptionKey.AxisCount to 4, OptionKey.ToolCount to 0,
+            ),
+            report.optionValues(),
+        )
+        assertEquals(1, report.options.count { it.key == OptionKey.VariableSpindleRPM })
+        assertTrue(report.enabled(OptFlag("V")))
+        assertEquals("plugin", report.option<String>(NewOpt("V")))
+        assertEquals(0, report.option<Int>(OptionKey.ToolCount))
+        assertNull(report.option<String>(OptionKey.ToolCount))
+        assertFalse(report.enabled(OptionKey.ToolCount))
+        assertEquals("0", report.option<String>(OptionKey.AutomaticToolChanger))
+        assertFalse(report.enabled(OptionKey.AutomaticToolChanger))
+        assertEquals(
+            OptionKey.AutomaticToolChanger.description,
+            report.options.single { it.key == NewOpt("ATC") }.key.description,
+        )
         assertEquals(listOf(FirmwarePlugin("SDCARD", "1.14"), FirmwarePlugin("FS stream", "1.17")), report.plugins)
+        assertEquals(setOf("X", "Y", "Z", "A"), report.axes)
+        assertEquals(listOf("4", "2", "0", "1"), report.auxIO)
         assertFalse(extended.isCompleted)
         transport.emit("ok\n")
         assertTrue(extended.await().accepted)
         assertEquals(report, session.firmwareInfo)
     }
 
-    @Test fun `ordinary build info replies can contain extended fields`() = scenario { session, transport ->
+    @Test fun `known extended options carry descriptions regardless of report order`() = scenario { session, transport ->
         val buildInfo = async { session.executeLine("\$I") }
         assertEquals("\$I\n", transport.writes.receive())
-        transport.emit("[VER:1.1f.20241114:]\n[NEWOPT:ENUMS,RT+]\n[FIRMWARE:grblHAL]\nok\n")
+        val codes = "ENUMS,RT+,HOME,ES,EXPR,ATC,SED,ETH,SD,YM"
+        transport.emit("[VER:1.1f.20241114:]\n[NEWOPT:$codes]\n[FIRMWARE:grblHAL]\nok\n")
         assertTrue(buildInfo.await().accepted)
 
         val info: FirmwareInfo = session.firmwareInfo
         assertEquals("grblHAL", info.name)
         assertEquals("1.1f.20241114", info.version)
-        assertEquals(setOf("ENUMS", "RT+"), info.options)
+        val knownKeys = setOf(
+            OptionKey.EnumerationCommands, OptionKey.LegacyRealtimeCommandsEnabled, OptionKey.HomingEnabled,
+            OptionKey.EmergencyStopInput, OptionKey.GCodeExpressions, OptionKey.AutomaticToolChanger,
+            OptionKey.SettingDescriptions, OptionKey.Ethernet, OptionKey.SDCard, OptionKey.YModem,
+        )
+        assertEquals(knownKeys, info.options.map { assertIs<NewOpt>(it.key) }.toSet())
+        assertTrue(info.options.all { it.key.description != null && it.key.index == null && it.value == true })
+        assertTrue(info.enabled(OptionKey.AutomaticToolChanger))
         assertNull(info.plugins)
+
+        val reordered = "[NEWOPT:${codes.split(',').reversed().joinToString(",")}]"
+        transport.emit("$reordered\n")
+        session.state.first { it.lastMessage == reordered }
+        assertEquals(info.options, session.firmwareInfo.options)
         assertTrue(transport.writes.tryReceive().isFailure)
     }
 
     @Test fun `successive build replies update reported fields and retain the rest`() = scenario { session, transport ->
         val first = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("[VER:1.1f:]\n[FIRMWARE:grblHAL]\n[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\nok\n")
+        transport.emit("[VER:1.1f:]\n[OPT:VN,35,1024,3,12]\n[FIRMWARE:grblHAL]\n[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\nok\n")
         assertTrue(first.await().accepted)
         val initial = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
         val plugins = listOf(FirmwarePlugin("SDCARD", "1.14"))
         assertEquals(plugins, initial.plugins)
+        assertEquals(
+            mapOf<OptionKey, Any?>(
+                OptFlag("V") to true, OptFlag("N") to true, NewOpt("SD") to true,
+                OptField(1) to 35, OptField(2) to 1024, OptField(3) to 3, OptField(4) to 12,
+            ),
+            initial.optionValues(),
+        )
 
         val basic = async { session.executeLine("\$I") }
         assertEquals("\$I\n", transport.writes.receive())
-        transport.emit("[VER:1.1g:]\nok\n")
+        transport.emit("[VER:1.1g:]\n[OPT:N,40,2048]\nok\n")
         assertTrue(basic.await().accepted)
-        assertEquals(initial.copy(version = "1.1g"), session.firmwareInfo)
+        val retainedOptions = setOf<FirmwareOption<*>>(
+            FirmwareOption(OptionKey.LineNumbers, true),
+            FirmwareOption(OptionKey.PlannerBufferSize, 40),
+            FirmwareOption(OptionKey.RxBufferSize, 2048),
+            FirmwareOption(OptionKey.AxisCount, 3),
+            FirmwareOption(OptionKey.ToolCount, 12),
+        )
+        val updatedBuffers = initial.copy(
+            version = "1.1g",
+            options = retainedOptions + FirmwareOption(NewOpt("SD"), true),
+        )
+        assertEquals(updatedBuffers, session.firmwareInfo)
 
         val malformedPlugin = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
         transport.emit("[VER:1.1g:]\n[NEWOPT:RT+]\n[PLUGIN:Missing build number]\nok\n")
         assertTrue(malformedPlugin.await().accepted)
-        assertEquals(initial.copy(version = "1.1g", options = setOf("RT+")), session.firmwareInfo)
+        assertEquals(
+            updatedBuffers.copy(options = retainedOptions + FirmwareOption(NewOpt("RT+"), true)),
+            session.firmwareInfo,
+        )
 
         val update = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
         transport.emit("[VER:1.1g:]\n[NEWOPT:]\n[PLUGIN:SDCARD v1.15]\n[PLUGIN:SDCARD v1.15]\nok\n")
         assertTrue(update.await().accepted)
         assertEquals(
-            initial.copy(version = "1.1g", options = emptySet(), plugins = listOf(FirmwarePlugin("SDCARD", "1.15"))),
+            updatedBuffers.copy(options = retainedOptions, plugins = listOf(FirmwarePlugin("SDCARD", "1.15"))),
             session.firmwareInfo,
         )
         assertEquals(plugins, initial.plugins)
@@ -130,8 +205,12 @@ class FirmwareInfoTest {
         val before = session.firmwareInfo
         assertNull(before.name)
         assertNull(before.version)
-        assertNull(before.options)
+        assertTrue(before.options.isEmpty())
+        assertFalse(before.enabled(OptionKey.SDCard))
+        assertNull(before.option<Int>(OptionKey.ToolCount))
         assertNull(before.plugins)
+        assertTrue(before.axes.isEmpty())
+        assertTrue(before.auxIO.isEmpty())
         assertTrue(transport.writes.tryReceive().isFailure)
 
         val buildInfo = async { session.executeLine("\$I") }
@@ -151,12 +230,17 @@ class FirmwareInfoTest {
     @Test fun `malformed firmware tags leave their fields unknown`() = scenario { session, transport ->
         val extended = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("[VER::]\n[NEWOPT:SD]\n[PLUGIN:Missing build number]\nok\n")
+        transport.emit(
+            "[VER::]\n[OPT:,bad,256,-1,2147483648]\n[AXS:4:XYZ]\n[NEWOPT:SD]\n" +
+                "[AUX IO:2,,0,1]\n[PLUGIN:Missing build number]\nok\n",
+        )
         assertTrue(extended.await().accepted)
         val report = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
         assertNull(report.version)
         assertNull(report.plugins)
-        assertEquals(setOf("SD"), report.options)
+        assertEquals(mapOf<OptionKey, Any?>(NewOpt("SD") to true, OptField(2) to 256), report.optionValues())
+        assertTrue(report.axes.isEmpty())
+        assertTrue(report.auxIO.isEmpty())
     }
 
     @Test fun `timeout reports command failure while firmware observations continue`() = scenario(200.milliseconds) { session, transport ->
@@ -168,7 +252,7 @@ class FirmwareInfoTest {
         transport.emit("[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\nok\n")
         session.state.first { it.normalCommandsSynchronized }
         val report = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
-        assertEquals(setOf("SD"), report.options)
+        assertEquals(mapOf<OptionKey, Any?>(NewOpt("SD") to true), report.optionValues())
         assertEquals(listOf(FirmwarePlugin("SDCARD", "1.14")), report.plugins)
         assertTrue(transport.writes.tryReceive().isFailure)
     }
@@ -176,7 +260,7 @@ class FirmwareInfoTest {
     @Test fun `soft reset retains the firmware report on the same connection`() = scenario { session, transport ->
         val query = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
-        transport.emit("[VER:1.1f:]\n[NEWOPT:ENUMS]\n[PLUGIN:SDCARD v1.14]\nok\n")
+        transport.emit("[VER:1.1f:]\n[AXS:3:XYZ]\n[NEWOPT:ENUMS]\n[AUX IO:2,1,0,0]\n[PLUGIN:SDCARD v1.14]\nok\n")
         assertTrue(query.await().accepted)
         val before = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
 
@@ -187,3 +271,5 @@ class FirmwareInfoTest {
         assertEquals(1, transport.connectCount)
     }
 }
+
+private fun FirmwareInfo.optionValues(): Map<OptionKey, Any?> = options.associate { it.key to it.value }
