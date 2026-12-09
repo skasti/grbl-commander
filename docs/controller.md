@@ -24,8 +24,9 @@ permanently retire the buffer, and local disposal sends no realtime control.
 
 The public `Controller` owns one machine session. `state` publishes the
 session's `MachineSnapshot`, including connection health and the timestamp of
-the last observation. `statusIsFresh()` checks connectivity and observation
-age. `sessionIdentity` identifies the last attempted session and
+the last observation. `statusIsFresh()` requires a connected snapshot with a
+[fresh observation](grbl-session.md#status-freshness).
+`sessionIdentity` identifies the last attempted session and
 `selectedEndpoint` tracks the selected endpoint. `disconnect()` closes the
 connection and retains its endpoint. `reconfigure(endpoint)` selects an
 endpoint without connecting. A replacement begins after the old handshake,

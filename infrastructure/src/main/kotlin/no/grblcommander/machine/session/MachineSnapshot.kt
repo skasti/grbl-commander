@@ -9,7 +9,7 @@ internal val STATUS_MAX_AGE = Duration.ofSeconds(3)
 
 data class MachineSnapshot(
     val connection: Connection = Connection.DISCONNECTED,
-    /** Last observation only. Check connection AND reportedAt before treating it as live. */
+    /** Last observation. Check [connection] and [isFresh] before treating it as live. */
     val status: ControllerStatus? = null,
     val reportedAt: Instant? = null,
     val reportSequence: Long = 0,
@@ -33,6 +33,7 @@ data class MachineSnapshot(
 
     enum class Connection { DISCONNECTED, CONNECTING, CONNECTED, FAILED, CLOSED }
 
+    /** Checks whether [reportedAt] is within the last three seconds, including both endpoints. */
     fun isFresh(now: () -> Instant = { Instant.now() }): Boolean {
         val age = Duration.between(reportedAt ?: return false, now())
         return !age.isNegative && age <= STATUS_MAX_AGE

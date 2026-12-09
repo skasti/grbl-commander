@@ -61,6 +61,13 @@ type `ALARM` and codes `3` and `5`. The raw `executionState` retains the full
 token, including suffixes that are not numeric. Unknown mode names remain
 available in the raw token and map to type `UNKNOWN`.
 
+### Status freshness
+
+`MachineSnapshot.isFresh()` requires a `reportedAt` timestamp from three
+seconds before the current time through the current time, inclusive.
+Consumers combine freshness with connection health before treating an
+observation as live.
+
 ## Handshake and command acknowledgment
 
 `GrblMachineSession` accepts finite, positive `kotlin.time.Duration` values for
@@ -106,9 +113,10 @@ deadline and revocation. The session owns admission, handover and recovery. It
 reserves admission, waits for any outstanding
 line response and writer, then reserves realtime admission for a fresh report.
 Realtime remains available while the previous line response is outstanding.
-The report must show Idle and the reader must have finished decoding at a line boundary before raw
-I/O starts. Acquisition is bounded by the caller's deadline. The handover
-invalidates the previous command epoch and the published status observation.
+The report must be [fresh](#status-freshness) and show Idle. The reader must
+finish decoding at a line boundary before raw I/O starts. Acquisition is
+bounded by the caller's deadline. The handover invalidates the previous
+command epoch and the published status observation.
 
 A lease grants byte reads and writes on the same transport. The borrower
 owns its exchange, including any startup command, response framing and
@@ -233,9 +241,9 @@ Status and real-time writes bypass normal admission and acknowledgment waits
 when the transport is available to the ordinary protocol.
 The session serializes each realtime byte and checks the connection at its
 writer. For `cycleStart()`, it also checks the latest status and
-command synchronization. The report must be no more than three seconds old,
-with completed Hold:0 or Idle. An alarm or
-unresolved Stop or Reset blocks Cycle Start.
+command synchronization. The report must be [fresh](#status-freshness) and
+show completed Hold:0 or Idle. An alarm or unresolved Stop or Reset blocks
+Cycle Start.
 
 `sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
 `RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
@@ -253,8 +261,7 @@ Hold, Cycle Start or overrides normally. No real-time error is retried.
 Recoverable/local errors and cancellation preserve a usable transport and are
 reported separately in `lastRealtimeFailure`. Actual I/O loss and reader/framing
 failure mark the connection FAILED. A missed status response alone does not
-close a usable transport. Consumers must check `reportedAt` and connection health
-before treating retained observations as live. Close cancels owned coroutines.
+close a usable transport. Close cancels owned coroutines.
 `awaitClosed()` joins them. Parent cancellation closes the owned session.
 
 There is no generic resynchronization guarantee from a status report, delay, empty line or
@@ -266,11 +273,12 @@ pinned source findings and simulator versus in-memory verification coverage.
 ## Firmware Stop
 
 `stop()` uses grblHAL's experimental Ctrl+Y (`0x19`). The attempt requires
-identified grblHAL and a recent Idle, Run, Hold or Door report. The session
-installs its command barrier before waiting for the writer. Unsent requests
-from the old epoch cannot write once the writer becomes available. A known
-unsent rejection reports an unavailable Stop. An ambiguous write or missing
-confirmation keeps ordinary dispatch restricted on that session.
+identified grblHAL and a [fresh](#status-freshness) Idle, Run, Hold or Door
+report. The session installs its command barrier before waiting for the
+writer. Unsent requests from the old epoch cannot write once the writer
+becomes available. A known unsent rejection reports an unavailable Stop.
+An ambiguous write or missing confirmation keeps ordinary dispatch restricted
+on that session.
 
 At grblHAL Core revision `a53a16a`, the realtime byte handler clears the
 input line and cancels buffered input. The foreground Stop handler sets
