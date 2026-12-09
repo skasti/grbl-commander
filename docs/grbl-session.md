@@ -110,13 +110,14 @@ The session timestamps the first report of each valid `Ln` value with that repor
 Infrastructure consumers may acquire a `TransportLease` from the current
 `MachineSession`. The byte view in `machine.transport` enforces its lease
 deadline and revocation. The session owns admission, handover and recovery. It
-reserves admission, waits for any outstanding
-line response and writer, then reserves realtime admission for a fresh report.
-Realtime remains available while the previous line response is outstanding.
-The report must be [fresh](#status-freshness) and show Idle. The reader must
-finish decoding at a line boundary before raw I/O starts. Acquisition is
-bounded by the caller's deadline. The handover invalidates the previous
-command epoch and the published status observation.
+reserves normal command admission, lets any outstanding line response drain,
+then waits for a [fresh](#status-freshness) Idle report using the ordinary
+status polling. Polling and realtime writes remain available until handover.
+The session checks the report again while holding the writer and reader. Its
+sequence must be newer than the observations at the line boundary and the last
+realtime write, and the reader must finish decoding at a line boundary.
+Acquisition is bounded by the caller's deadline. The handover invalidates the
+previous command epoch and the published status observation.
 
 A lease grants byte reads and writes on the same transport. The borrower
 owns its exchange, including any startup command, response framing and

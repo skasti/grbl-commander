@@ -73,8 +73,8 @@ interface MachineSession : Closeable {
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
     /**
-     * Borrow the connected byte stream after a fresh Idle report. All durations must
-     * be finite and positive. Closing without confirming return triggers recovery.
+     * Borrow the connected byte stream after observing a fresh Idle report from ongoing polling.
+     * All durations must be finite and positive. Closing without confirming return triggers recovery.
      */
     suspend fun acquireTransportLease(
         acquisitionTimeout: Duration,

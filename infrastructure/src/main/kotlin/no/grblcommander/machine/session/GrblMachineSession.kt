@@ -77,7 +77,8 @@ class GrblMachineSession(
     private val decoder = GrblLineDecoder()
     // All lease state is guarded by gate. A normal read owns reads through decoding.
     private var acquiringLease = false
-    private var probingLease = false
+    // A candidate report must be newer than the observation at the last realtime write.
+    private var lastRealtimeWriteReportSequence = 0L
     private var transportLease: RenewableTransportLease? = null
     private var leaseReaderPause: CompletableDeferred<Unit>? = null
     private var leaseGeneration = 0L
@@ -232,6 +233,7 @@ class GrblMachineSession(
                     checkUsable()
                     checkLeaseGeneration(generation)
                     checkProtocol(state.value)
+                    lastRealtimeWriteReportSequence = state.value.reportSequence
                 }
                 attempted = true
                 writeObserved(byteArrayOf(command.byte), if (command == RealtimeCommand.STATUS_QUERY ||
@@ -538,48 +540,61 @@ class GrblMachineSession(
         try {
             return withTimeoutOrNull(acquisitionTimeout) {
                 awaitLeaseCommandBoundary()
-                val baseline = sendLeaseStatusProbe {
+                var baseline = synchronized(gate) {
                     checkLeaseAdmission()
-                    probingLease = true
+                    state.value.reportSequence
                 }
-                state.first { it.reportSequence > baseline || isTerminal(it.connection) }
-                reads.withLock {
-                    currentCoroutineContext().ensureActive()
-                    synchronized(gate) {
-                        checkLeaseAdmission()
-                        val snapshot = state.value
-                        if (pending != null || !decoder.atLineBoundary ||
-                            snapshot.reportSequence <= baseline || snapshot.status?.state?.type != ControllerStateType.IDLE ||
-                            !snapshot.isFresh()
-                        ) throw IOException("Transport lease requires a fresh Idle report at a synchronized line boundary")
-                        RenewableTransportLease(
-                            transport, scope, gate, reads, writes, duration,
-                            onTransportFailure = { terminate(it) },
-                            onReturn = { clean, writeAttempted ->
-                                returnTransportLease(clean, writeAttempted, recoveryDelay)
-                            },
-                        ).also {
-                            granted = it
-                            transportLease = it
-                            leaseReaderPause = CompletableDeferred()
-                            leaseGeneration++
-                            commandEpoch++
-                            invalidateLeaseObservation()
+                while (granted == null) {
+                    state.first { snapshot ->
+                        synchronized(gate) {
+                            checkLeaseAdmission()
+                            snapshot.reportSequence > baseline && snapshot.isFreshIdle()
+                        }
+                    }
+                    writes.withLock {
+                        reads.withLock {
+                            currentCoroutineContext().ensureActive()
+                            synchronized(gate) {
+                                checkLeaseAdmission()
+                                val snapshot = state.value
+                                if (snapshot.reportSequence > maxOf(baseline, lastRealtimeWriteReportSequence) &&
+                                    snapshot.isFreshIdle() && pending == null && decoder.atLineBoundary
+                                ) {
+                                    granted = grantTransportLease(duration, recoveryDelay)
+                                } else {
+                                    baseline = snapshot.reportSequence
+                                }
+                            }
                         }
                     }
                 }
+                granted
             } ?: throw IOException("Timed out waiting to acquire transport lease")
         } catch (error: Throwable) {
             granted?.close()
             if (!transport.isConnected) terminate(error)
             throw error
         } finally {
-            synchronized(gate) {
-                probingLease = false
-                acquiringLease = false
-            }
+            synchronized(gate) { acquiringLease = false }
         }
     }
+
+    private fun MachineSnapshot.isFreshIdle(): Boolean =
+        status?.state?.type == ControllerStateType.IDLE && isFresh()
+
+    /** Called with the protocol reader, writer and gate held. */
+    private fun grantTransportLease(duration: Duration, recoveryDelay: Duration): TransportLease =
+        RenewableTransportLease(
+            transport, scope, gate, reads, writes, duration,
+            onTransportFailure = { terminate(it) },
+            onReturn = { clean, writeAttempted -> returnTransportLease(clean, writeAttempted, recoveryDelay) },
+        ).also {
+            transportLease = it
+            leaseReaderPause = CompletableDeferred()
+            leaseGeneration++
+            commandEpoch++
+            invalidateLeaseObservation()
+        }
 
     private fun checkLeaseAdmission() {
         checkUsable()
@@ -600,11 +615,10 @@ class GrblMachineSession(
         }
     }
 
-    private suspend fun sendLeaseStatusProbe(admit: () -> Unit = {}): Long = writes.withLock {
+    private suspend fun sendLeaseStatusProbe(): Long = writes.withLock {
         currentCoroutineContext().ensureActive()
         val sequence = synchronized(gate) {
             checkUsable()
-            admit()
             state.value.reportSequence
         }
         writeObserved(byteArrayOf(RealtimeCommand.STATUS_QUERY.byte), CommunicationEvent.Category.STATUS)
@@ -612,7 +626,7 @@ class GrblMachineSession(
     }
 
     private fun leaseUnavailable(): String? =
-        if (probingLease || transportLease != null) "Transport is reserved for a lease" else null
+        if (transportLease != null) "Transport is reserved for a lease" else null
 
     private fun checkLeaseGeneration(generation: Long) {
         leaseUnavailable()?.let { throw IOException(it) }
