@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.transport.TransportLease
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
 interface MachineSession : Closeable {

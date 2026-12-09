@@ -101,7 +101,9 @@ The session timestamps the first report of each valid `Ln` value with that repor
 ## Exclusive transport leases
 
 Infrastructure consumers may acquire a `TransportLease` from the current
-`MachineSession`. The session reserves admission, waits for any outstanding
+`MachineSession`. The byte view in `machine.transport` enforces its lease
+deadline and revocation. The session owns admission, handover and recovery. It
+reserves admission, waits for any outstanding
 line response and writer, then reserves realtime admission for a fresh report.
 Realtime remains available while the previous line response is outstanding.
 The report must show Idle and the reader must have finished decoding at a line boundary before raw
@@ -117,9 +119,9 @@ emergency stop in an emergency. Session disposal closes the underlying
 transport and invalidates the view.
 
 The acquisition deadline, lease duration and recovery delay are finite
-positive durations. `renew(duration)` replaces the active deadline. The
-session revokes the view at expiry or when the borrower closes it. The
-borrower calls `releaseCleanly()` after all its I/O has finished, its replies
+positive durations. `renew(duration)` replaces the active deadline. The view
+revokes access at expiry or when the borrower closes it. The borrower calls
+`releaseCleanly()` after all its I/O has finished, its replies
 have been consumed, and it has confirmed restoration of ordinary framing.
 Polling and command admission can then resume.
 

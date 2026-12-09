@@ -1,4 +1,4 @@
-package no.grblcommander.machine.session
+package no.grblcommander.machine.transport
 
 import java.io.Closeable
 import kotlin.time.Duration
