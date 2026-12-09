@@ -33,7 +33,7 @@ data class MachineSnapshot(
 
     enum class Connection { DISCONNECTED, CONNECTING, CONNECTED, FAILED, CLOSED }
 
-    fun isFresh(now: () -> Instant): Boolean {
+    fun isFresh(now: () -> Instant = { Instant.now() }): Boolean {
         val age = Duration.between(reportedAt ?: return false, now())
         return !age.isNegative && age <= STATUS_MAX_AGE
     }
