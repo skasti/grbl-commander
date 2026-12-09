@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -99,7 +100,7 @@ class FirmwareInfoTest {
             report.options.single { it.key == NewOpt("ATC") }.key.description,
         )
         assertEquals(listOf(FirmwarePlugin("SDCARD", "1.14"), FirmwarePlugin("FS stream", "1.17")), report.plugins)
-        assertEquals(setOf("X", "Y", "Z", "A"), report.axes)
+        assertEquals(listOf("X", "Y", "Z", "A"), report.axes)
         assertEquals(listOf("4", "2", "0", "1"), report.auxIO)
         assertFalse(extended.isCompleted)
         transport.emit("ok\n")
@@ -225,6 +226,20 @@ class FirmwareInfoTest {
         assertEquals(20, extended.await().errorCode)
         assertEquals("1.1f", session.firmwareInfo.version)
         assertTrue(transport.writes.tryReceive().isFailure)
+    }
+
+    @Test fun `firmware snapshots distinguish changes in reported axis order`() = scenario { session, transport ->
+        transport.emit("[AXS:3:XYZ]\n")
+        session.state.first { it.lastMessage == "[AXS:3:XYZ]" }
+        val original = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
+
+        transport.emit("[AXS:3:XZY]\n")
+        session.state.first { it.lastMessage == "[AXS:3:XZY]" }
+        val reordered = assertIs<FirmwareInfo.Report>(session.firmwareInfo)
+
+        assertEquals(listOf("X", "Y", "Z"), original.axes)
+        assertEquals(listOf("X", "Z", "Y"), reordered.axes)
+        assertNotEquals(original, reordered)
     }
 
     @Test fun `malformed firmware tags leave their fields unknown`() = scenario { session, transport ->

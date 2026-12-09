@@ -8,7 +8,7 @@ sealed interface FirmwareInfo {
     val version: String?
     val options: Set<FirmwareOption<*>>
     val plugins: List<FirmwarePlugin>?
-    val axes: Set<String>
+    val axes: List<String>
     val auxIO: List<String>
 
     /** Returns whether [option] has the Boolean value `true`. */
@@ -19,7 +19,7 @@ sealed interface FirmwareInfo {
         override val version: String? = null
         override val options: Set<FirmwareOption<*>> = emptySet()
         override val plugins: List<FirmwarePlugin>? = null
-        override val axes: Set<String> = emptySet()
+        override val axes: List<String> = emptyList()
         override val auxIO: List<String> = emptyList()
     }
 
@@ -29,7 +29,7 @@ sealed interface FirmwareInfo {
         override val version: String?,
         override val options: Set<FirmwareOption<*>>,
         override val plugins: List<FirmwarePlugin>?,
-        override val axes: Set<String> = emptySet(),
+        override val axes: List<String> = emptyList(),
         override val auxIO: List<String> = emptyList(),
     ) : FirmwareInfo
 }
@@ -45,7 +45,7 @@ internal class MutableFirmwareInfo {
     private var name: String? = null
     private var version: String? = null
     private var options: MutableMap<OptionKey, FirmwareOption<*>>? = null
-    private var axes: Set<String> = emptySet()
+    private var axes: List<String> = emptyList()
     private var auxIO: List<String> = emptyList()
     private val plugins = linkedMapOf<String, FirmwarePlugin>()
 
@@ -83,9 +83,10 @@ internal class MutableFirmwareInfo {
             "[AXS" -> {
                 val count = value.substringBefore(':').trim().toIntOrNull()
                 val letters = value.substringAfter(':', "").trim()
-                if (letters.isNotEmpty() && letters.length == count && letters.all { it in 'A'..'Z' }) {
-                    val reportedAxes = letters.map(Char::toString).toSet()
-                    if (reportedAxes.size == count) axes = Collections.unmodifiableSet(reportedAxes)
+                if (letters.isNotEmpty() && letters.length == count && letters.all { it in 'A'..'Z' } &&
+                    letters.toSet().size == count
+                ) {
+                    axes = Collections.unmodifiableList(letters.map(Char::toString))
                 }
             }
             "[AUX IO" -> {
@@ -119,7 +120,7 @@ internal class MutableFirmwareInfo {
         name = null
         version = null
         options = null
-        axes = emptySet()
+        axes = emptyList()
         auxIO = emptyList()
         plugins.clear()
     }

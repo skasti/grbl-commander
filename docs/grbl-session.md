@@ -316,11 +316,11 @@ under both sources with its own value.
 [grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L929-L1032)
 · [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L858-L960)
 
-`axes` contains the letters from `AXS` when the supplied count matches the
-letters. `auxIO` holds the comma-separated `AUX IO` values as strings in
-report order. grblHAL reports digital inputs, digital outputs, analog inputs
-and analog outputs in that order. Both collections stay empty until the
-controller supplies usable data.
+`axes` holds the letters from `AXS` as a list in report order when the
+supplied count matches the letters. `auxIO` holds the comma-separated
+`AUX IO` values as strings in report order. grblHAL reports digital inputs,
+digital outputs, analog inputs and analog outputs in that order. Both
+collections stay empty until the controller supplies usable data.
 [grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1187-L1203)
 · [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L1098-L1109)
 
