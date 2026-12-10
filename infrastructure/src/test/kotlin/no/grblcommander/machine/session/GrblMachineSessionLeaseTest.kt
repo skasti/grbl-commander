@@ -20,6 +20,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -211,20 +212,30 @@ class GrblMachineSessionLeaseTest {
         }
 
     @Test fun `closing a read only lease drains trailing bytes and restores service`() = withSession { session, transport ->
-        val lease = session.lease(recoveryDelay = 400.milliseconds)
+        val recoveryDelay = 50.milliseconds
+        val lease = session.lease(recoveryDelay = recoveryDelay)
+        val drainStarted = CompletableDeferred<Unit>()
+        val allowRead = CompletableDeferred<Unit>()
+        transport.onRead = {
+            drainStarted.complete(Unit)
+            allowRead.await()
+        }
         val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
 
-        assertIs<RealtimeOutcome.Unavailable>(session.feedHold())
-        assertFalse(released.isCompleted)
         lease.close()
-        transport.emit(ByteArray(4_097) { 0x15 })
-        delay(260.milliseconds)
-        transport.emit("ok\r\n")
-        delay(230.milliseconds)
+        drainStarted.await()
+        // Let the initial quiet period elapse while the first drain read is held.
+        delay(recoveryDelay)
         assertFalse(released.isCompleted)
         assertIs<RealtimeOutcome.Unavailable>(session.feedHold())
 
+        val trailingInput = TimeSource.Monotonic.markNow()
+        transport.emit(ByteArray(4_097) { 0x15 })
+        transport.emit("ok\r\n")
+        allowRead.complete(Unit)
+
         released.await()
+        assertTrue(trailingInput.elapsedNow() >= recoveryDelay)
         assertTrue(session.state.value.normalCommandsSynchronized)
         assertIs<RealtimeOutcome.Success>(session.feedHold())
         assertEquals("!", transport.writes.receive())

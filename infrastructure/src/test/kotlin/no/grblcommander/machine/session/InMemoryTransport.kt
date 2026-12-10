@@ -18,11 +18,13 @@ internal class InMemoryTransport(private val readPollTimeout: Duration? = null) 
     var connectCount = 0
     var statusReport = "<Idle|MPos:0,0,0|FS:0,0>"
     var localWriteFailure: Throwable? = null
+    var onRead: (suspend () -> Unit)? = null
     var onWrite: (suspend (String) -> Unit)? = null
     var writeFailure = false
     private var remaining = byteArrayOf()
     override suspend fun connect() { check(!closed); connected = true; connectCount++ }
     override suspend fun read(buffer: ByteArray): Int {
+        onRead?.invoke()
         if (remaining.isEmpty()) {
             val result = if (readPollTimeout == null) input.receiveCatching() else {
                 withTimeoutOrNull(readPollTimeout) { input.receiveCatching() } ?: return 0
