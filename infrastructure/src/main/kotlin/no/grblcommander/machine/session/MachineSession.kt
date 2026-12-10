@@ -2,6 +2,7 @@ package no.grblcommander.machine.session
 
 import java.io.Closeable
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import no.grblcommander.machine.firmware.FirmwareInfo
@@ -75,12 +76,13 @@ interface MachineSession : Closeable {
     /**
      * Borrow the connected byte stream if the synchronized session has a fresh Idle observation
      * at handover. [acquisitionTimeout] bounds waiting for command and I/O access.
-     * The timeout must be finite and positive. Closing runs optional [cleanup] once with
-     * exclusive access to the lease after started I/O settles. The caller owns protocol
+     * The timeout defaults to one second and must be finite and positive. Closing runs
+     * optional [cleanup] once with exclusive access to the lease after started I/O settles.
+     * The caller owns protocol
      * cleanup, including its timeout and error handling.
      */
     suspend fun acquireTransportLease(
-        acquisitionTimeout: Duration,
+        acquisitionTimeout: Duration = 1.seconds,
         cleanup: (suspend (TransportLease) -> Unit)? = null,
     ): TransportLease = throw UnsupportedOperationException("Transport leasing is unavailable for this session")
 

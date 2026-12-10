@@ -293,7 +293,7 @@ class GrblMachineSessionLeaseTest {
     }
 
     @Test fun `close returns the lease without a cleanup callback`() = withSession { session, transport ->
-        val lease = session.acquireTransportLease(acquisitionTimeout = 1.seconds)
+        val lease = session.acquireTransportLease()
 
         lease.close()
         lease.awaitReleased()

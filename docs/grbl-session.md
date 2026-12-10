@@ -129,7 +129,8 @@ connection state can remain stale until ordinary I/O resumes. Use the independen
 physical emergency stop in an emergency. Session disposal closes the underlying
 transport, invalidates the view and cancels any running cleanup.
 
-The acquisition timeout must be finite and positive. The borrower calls
+The acquisition timeout defaults to one second and must be finite and positive.
+The borrower calls
 `close()` to start returning the lease. Closing waits for started I/O and
 runs the optional `cleanup` callback once, with the lease still
 valid and ordinary session I/O paused. After calling `close()`, the borrower
