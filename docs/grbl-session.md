@@ -125,19 +125,22 @@ termination. The borrower restores ordinary GRBL framing and allows for any
 trailing output from the exchange when choosing the recovery delay. The
 session pauses ordinary parsing and prevents polling, ordinary commands and
 realtime commands from writing while the lease holds the stream. Realtime
-requests return `Unavailable` during that time. Use the independent physical
-emergency stop in an emergency. Session disposal closes the underlying transport
-and invalidates the view.
+requests return `Unavailable` during that time. Admitted raw reads and writes
+report transport results and exceptions directly to the borrower. The session's
+connection state can remain stale until ordinary I/O resumes. Use the independent
+physical emergency stop in an emergency. Session disposal closes the underlying
+transport and invalidates the view.
 
 The acquisition timeout and recovery delay are finite positive durations.
 The lease stays active until the borrower calls `close()` or the session
 ends. Closing revokes raw access, waits for started I/O to finish and drains
 incoming bytes until the stream has been quiet for `recoveryDelay`, which
 defaults to one second. Each batch of bytes restarts the quiet period.
-The session resumes parsing and admits polling and commands under its usual
-checks once the drain returns the stream. The next ordinary status report
-repopulates the machine observation. `awaitReleased()` completes when the
-session has accepted the stream or the session ends.
+An I/O failure during the drain also returns the stream. The session resumes
+parsing and admits polling and commands under its usual checks, and ordinary
+I/O detects connection loss. The next ordinary status report repopulates the
+machine observation. `awaitReleased()` completes when the session has accepted
+the stream or the session ends.
 
 ## Alarms and command correlation
 

@@ -547,7 +547,6 @@ class GrblMachineSession(
     private fun grantTransportLease(recoveryDelay: Duration): TransportLease =
         ExclusiveTransportLease(
             transport, scope, gate, reads, writes, recoveryQuietPeriod = recoveryDelay,
-            onTransportFailure = { terminate(it) },
             onRelease = {
                 transportLease = null
                 refreshSynchronization()

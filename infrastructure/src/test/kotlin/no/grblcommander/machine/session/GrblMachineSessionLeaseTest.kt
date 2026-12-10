@@ -187,7 +187,7 @@ class GrblMachineSessionLeaseTest {
             val finishWrite = CompletableDeferred<Unit>()
             transport.onWrite = { if (it == "\u0001") finishWrite.await() }
             val rawWrite = async(start = CoroutineStart.UNDISPATCHED) {
-                assertFailsWith<IOException> { lease.write(byteArrayOf(1)) }
+                lease.write(byteArrayOf(1))
             }
             assertEquals("\u0001", transport.writes.receive())
             val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
@@ -229,6 +229,20 @@ class GrblMachineSessionLeaseTest {
         assertIs<RealtimeOutcome.Success>(session.feedHold())
         assertEquals("!", transport.writes.receive())
     }
+
+    @Test fun `closing a disconnected lease returns the stream and the session detects failure`() =
+        withSession { session, transport ->
+            val lease = session.lease()
+            transport.disconnect()
+            assertEquals(-1, lease.read(ByteArray(1)))
+            assertEquals(MachineSnapshot.Connection.CONNECTED, session.state.value.connection)
+
+            lease.close()
+            lease.awaitReleased()
+            session.state.first { it.connection == MachineSnapshot.Connection.FAILED }
+            session.awaitClosed()
+            assertTrue(transport.closed)
+        }
 
     @Test fun `disposing a live lease revokes its view`() = withSession { session, transport ->
         val lease = session.lease()

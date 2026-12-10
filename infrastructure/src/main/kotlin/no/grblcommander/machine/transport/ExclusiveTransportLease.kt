@@ -3,7 +3,6 @@ package no.grblcommander.machine.transport
 import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,7 +23,6 @@ internal class ExclusiveTransportLease(
     private val reads: Mutex,
     private val writes: Mutex,
     private val recoveryQuietPeriod: Duration,
-    private val onTransportFailure: (Throwable) -> Unit,
     private val onRelease: () -> Unit,
 ) : TransportLease {
     private val released = CompletableDeferred<Unit>()
@@ -34,21 +32,10 @@ internal class ExclusiveTransportLease(
 
     private fun checkActive() {
         if (revoked) throw IOException("Transport lease is revoked")
-        if (!transport.isConnected) {
-            val error = IOException("Controller disconnected")
-            onTransportFailure(error)
-            throw error
-        }
     }
 
     override suspend fun read(buffer: ByteArray): Int = withTransport(reads) {
-        val count = transport.read(buffer)
-        if (count < 0) {
-            val error = IOException("Controller disconnected")
-            onTransportFailure(error)
-            throw error
-        }
-        count
+        transport.read(buffer)
     }
 
     override suspend fun write(bytes: ByteArray) = withTransport(writes) {
@@ -60,14 +47,7 @@ internal class ExclusiveTransportLease(
         return lock.withLock {
             currentCoroutineContext().ensureActive()
             synchronized(gate) { checkActive() }
-            try {
-                val result = io()
-                synchronized(gate) { checkActive() }
-                result
-            } catch (error: Throwable) {
-                if (!transport.isConnected) onTransportFailure(error)
-                throw error
-            }
+            io()
         }
     }
 
@@ -88,11 +68,10 @@ internal class ExclusiveTransportLease(
             // Let any started borrower I/O finish before measuring silence.
             writes.withLock {}
             reads.withLock { drainUntilQuiet() }
+        } catch (_: IOException) {
+            // The session detects connection loss when it resumes ordinary I/O.
+        } finally {
             synchronized(gate) { finishReturn() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            onTransportFailure(error)
         }
     }
 
