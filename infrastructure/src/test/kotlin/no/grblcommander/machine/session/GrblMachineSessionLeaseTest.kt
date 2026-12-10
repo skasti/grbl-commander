@@ -2,6 +2,7 @@ package no.grblcommander.machine.session
 
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CoroutineScope
@@ -291,6 +292,23 @@ class GrblMachineSessionLeaseTest {
         assertEquals("Idle", session.queryStatus().executionState)
         assertEquals("?", transport.writes.receive())
     }
+
+    @Test fun `cleanup throwing cancellation still returns the lease to an active session`() =
+        withSession { session, transport ->
+            val cleanupStarted = CompletableDeferred<Unit>()
+            val lease = session.lease {
+                cleanupStarted.complete(Unit)
+                throw CancellationException("cleanup cancelled")
+            }
+
+            lease.close()
+            lease.awaitReleased()
+
+            assertTrue(cleanupStarted.isCompleted)
+            assertFailsWith<IOException> { lease.write(byteArrayOf(0)) }
+            assertEquals("Idle", session.queryStatus().executionState)
+            assertEquals("?", transport.writes.receive())
+        }
 
     @Test fun `close returns the lease without a cleanup callback`() = withSession { session, transport ->
         val lease = session.acquireTransportLease()

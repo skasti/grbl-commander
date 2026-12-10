@@ -4,13 +4,12 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * An exclusive view that keeps the byte stream reserved during consumer cleanup.
@@ -76,12 +75,10 @@ internal class ExclusiveTransportLease(
             // The borrower owns cleanup errors. Handover still runs below.
         } finally {
             synchronized(gate) { revoked = true }
-            if (!released.isCompleted) {
-                // A cancelled cleanup must still wait for admitted I/O before handover.
-                withContext(NonCancellable) {
-                    awaitInFlightIo()
-                    synchronized(gate) { finishReturn() }
-                }
+            if (currentCoroutineContext().isActive && !released.isCompleted) {
+                awaitInFlightIo()
+                currentCoroutineContext().ensureActive()
+                synchronized(gate) { finishReturn() }
             }
         }
     }
