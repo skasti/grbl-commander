@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
 /**
  * An exclusive view that drains the byte stream when closed.
  * The owner coordinates admission and disposal. [gate]
- * protects lease state and the owner's synchronous [onReturn] handover.
+ * protects lease state and the owner's synchronous [onRelease] handover.
  */
 internal class ExclusiveTransportLease(
     private val transport: MachineTransport,
@@ -25,7 +25,7 @@ internal class ExclusiveTransportLease(
     private val writes: Mutex,
     private val recoveryQuietPeriod: Duration,
     private val onTransportFailure: (Throwable) -> Unit,
-    private val onReturn: () -> Unit,
+    private val onRelease: () -> Unit,
 ) : TransportLease {
     private val released = CompletableDeferred<Unit>()
     private var revoked = false
@@ -39,7 +39,6 @@ internal class ExclusiveTransportLease(
             onTransportFailure(error)
             throw error
         }
-
     }
 
     override suspend fun read(buffer: ByteArray): Int = withTransport(reads) {
@@ -114,7 +113,7 @@ internal class ExclusiveTransportLease(
 
     private fun finishReturn() {
         if (released.isCompleted) return
-        onReturn()
+        onRelease()
         released.complete(Unit)
     }
 }

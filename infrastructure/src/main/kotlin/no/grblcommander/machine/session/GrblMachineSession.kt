@@ -570,7 +570,7 @@ class GrblMachineSession(
         ExclusiveTransportLease(
             transport, scope, gate, reads, writes, recoveryQuietPeriod = recoveryDelay,
             onTransportFailure = { terminate(it) },
-            onReturn = {
+            onRelease = {
                 transportLease = null
                 refreshSynchronization()
             },
