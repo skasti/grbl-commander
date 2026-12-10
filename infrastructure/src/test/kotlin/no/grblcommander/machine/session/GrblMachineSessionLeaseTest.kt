@@ -203,9 +203,11 @@ class GrblMachineSessionLeaseTest {
                 lease.write(byteArrayOf(1))
             }
             assertEquals("\u0001", transport.writes.receive())
+            val realtime = async(start = CoroutineStart.UNDISPATCHED) { session.feedHold() }
             val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
             lease.close()
             try {
+                assertFalse(realtime.isCompleted)
                 assertFailsWith<IOException> { session.executeLine("\$G") }
                 assertNull(withTimeoutOrNull(200.milliseconds) { transport.writes.receive() })
                 assertFalse(cleanupStarted.isCompleted)
@@ -214,6 +216,7 @@ class GrblMachineSessionLeaseTest {
                 finishWrite.complete(Unit)
             }
             rawWrite.await()
+            assertIs<RealtimeOutcome.Unavailable>(realtime.await())
             cleanupStarted.await()
             released.await()
             assertFailsWith<IOException> { lease.write(byteArrayOf(2)) }
@@ -274,7 +277,7 @@ class GrblMachineSessionLeaseTest {
         assertEquals("\u0006", transport.writes.receive())
         cleanupFinished.await()
         try {
-            assertIs<RealtimeOutcome.Unavailable>(session.feedHold())
+            assertIs<RealtimeOutcome.Unavailable>(session.reset())
             assertNull(withTimeoutOrNull(100.milliseconds) { released.await() })
         } finally {
             finishWrite.complete(Unit)

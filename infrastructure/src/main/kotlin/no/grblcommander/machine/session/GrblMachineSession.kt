@@ -212,12 +212,6 @@ class GrblMachineSession(
         checkProtocol: (MachineSnapshot) -> Unit = {},
     ): RealtimeOutcome {
         currentCoroutineContext().ensureActive()
-        synchronized(gate) {
-            unavailableReason()?.let { reason ->
-                val cause = state.value.failure?.let { IOException(reason, IOException(it)) }
-                return RealtimeOutcome.Unavailable(reason, cause)
-            }
-        }
         var attempted = false
         try {
             return writes.withLock {

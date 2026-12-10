@@ -123,7 +123,8 @@ A lease grants byte reads and writes on the same transport. The borrower
 owns its exchange and restores ordinary GRBL framing. The session pauses
 ordinary parsing and checks connection and lease availability together before
 admitting polling, ordinary commands or realtime commands. Realtime requests
-return `Unavailable` while the lease holds the stream. Admitted raw reads and writes
+return `Unavailable` if the lease holds the stream at admission. Realtime byte
+writes check availability after acquiring the writer mutex. Admitted raw reads and writes
 report transport results and exceptions directly to the borrower. The session's
 connection state can remain stale until ordinary I/O resumes. Use the independent
 physical emergency stop in an emergency. Session disposal closes the underlying
