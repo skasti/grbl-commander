@@ -1,13 +1,16 @@
 package no.grblcommander.machine.session
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,11 +21,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
-import kotlin.time.TimeSource
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import no.grblcommander.machine.transport.TransportLease
 
 class GrblMachineSessionLeaseTest {
     @Test fun `exclusive byte access retires queued lines and returns the stream on close`() = withSession { session, transport ->
@@ -182,9 +186,10 @@ class GrblMachineSessionLeaseTest {
         assertEquals("?", transport.writes.receive())
     }
 
-    @Test fun `close waits for an in flight write before ordinary commands resume`() =
+    @Test fun `close waits for an in flight write before cleanup and ordinary commands resume`() =
         withSession { session, transport ->
-            val lease = session.lease(recoveryDelay = 100.milliseconds)
+            val cleanupStarted = CompletableDeferred<Unit>()
+            val lease = session.lease { cleanupStarted.complete(Unit) }
             val finishWrite = CompletableDeferred<Unit>()
             transport.onWrite = { if (it == "\u0001") finishWrite.await() }
             val rawWrite = async(start = CoroutineStart.UNDISPATCHED) {
@@ -194,15 +199,17 @@ class GrblMachineSessionLeaseTest {
             val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
             lease.close()
             try {
-                assertFailsWith<IOException> { lease.write(byteArrayOf(2)) }
                 assertFailsWith<IOException> { session.executeLine("\$G") }
                 assertNull(withTimeoutOrNull(200.milliseconds) { transport.writes.receive() })
+                assertFalse(cleanupStarted.isCompleted)
                 assertFalse(released.isCompleted)
             } finally {
                 finishWrite.complete(Unit)
             }
             rawWrite.await()
+            cleanupStarted.await()
             released.await()
+            assertFailsWith<IOException> { lease.write(byteArrayOf(2)) }
             val ordinary = async(start = CoroutineStart.UNDISPATCHED) {
                 session.executeLine("\$G")
             }
@@ -211,35 +218,115 @@ class GrblMachineSessionLeaseTest {
             assertTrue(ordinary.await().accepted)
         }
 
-    @Test fun `closing a read only lease drains trailing bytes and restores service`() = withSession { session, transport ->
-        val recoveryDelay = 50.milliseconds
-        val lease = session.lease(recoveryDelay = recoveryDelay)
-        val drainStarted = CompletableDeferred<Unit>()
-        val allowRead = CompletableDeferred<Unit>()
-        transport.onRead = {
-            drainStarted.complete(Unit)
-            allowRead.await()
+    @Test fun `cleanup can use the same exclusive lease and repeated close runs it once`() =
+        withSession { session, transport ->
+            val cleanupLease = CompletableDeferred<TransportLease>()
+            val allowCleanup = CompletableDeferred<Unit>()
+            val calls = AtomicInteger()
+            val input = ByteArray(1)
+            val bytesRead = CompletableDeferred<Int>()
+            val lease = session.lease { activeLease ->
+                calls.incrementAndGet()
+                cleanupLease.complete(activeLease)
+                allowCleanup.await()
+                activeLease.write(byteArrayOf(6))
+                bytesRead.complete(activeLease.read(input))
+            }
+            val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
+
+            lease.close()
+            assertSame(lease, cleanupLease.await())
+            lease.close()
+            assertFalse(released.isCompleted)
+            assertIs<RealtimeOutcome.Unavailable>(session.feedHold())
+            transport.emit(byteArrayOf(0x15))
+            allowCleanup.complete(Unit)
+
+            assertEquals("\u0006", transport.writes.receive())
+            assertEquals(1, bytesRead.await())
+            assertContentEquals(byteArrayOf(0x15), input)
+            released.await()
+            lease.close()
+            assertEquals(1, calls.get())
+            assertFailsWith<IOException> { lease.read(ByteArray(1)) }
+            assertEquals("Idle", session.queryStatus().executionState)
+            assertEquals("?", transport.writes.receive())
+        }
+
+    @Test fun `return waits for lease I O still in flight after cleanup`() = withSession { session, transport ->
+        val finishWrite = CompletableDeferred<Unit>()
+        val cleanupFinished = CompletableDeferred<Unit>()
+        transport.onWrite = { if (it == "\u0006") finishWrite.await() }
+        val lease = session.lease { activeLease ->
+            launch(start = CoroutineStart.UNDISPATCHED) { activeLease.write(byteArrayOf(6)) }
+            cleanupFinished.complete(Unit)
         }
         val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
 
         lease.close()
-        drainStarted.await()
-        // Let the initial quiet period elapse while the first drain read is held.
-        delay(recoveryDelay)
-        assertFalse(released.isCompleted)
-        assertIs<RealtimeOutcome.Unavailable>(session.feedHold())
-
-        val trailingInput = TimeSource.Monotonic.markNow()
-        transport.emit(ByteArray(4_097) { 0x15 })
-        transport.emit("ok\r\n")
-        allowRead.complete(Unit)
-
+        assertEquals("\u0006", transport.writes.receive())
+        cleanupFinished.await()
+        try {
+            assertIs<RealtimeOutcome.Unavailable>(session.feedHold())
+            assertNull(withTimeoutOrNull(100.milliseconds) { released.await() })
+        } finally {
+            finishWrite.complete(Unit)
+        }
         released.await()
-        assertTrue(trailingInput.elapsedNow() >= recoveryDelay)
-        assertTrue(session.state.value.normalCommandsSynchronized)
-        assertIs<RealtimeOutcome.Success>(session.feedHold())
-        assertEquals("!", transport.writes.receive())
+        assertEquals("Idle", session.queryStatus().executionState)
+        assertEquals("?", transport.writes.receive())
     }
+
+    @Test fun `cleanup failure still revokes and returns the lease`() = withSession { session, transport ->
+        val cleanupStarted = CompletableDeferred<Unit>()
+        val lease = session.lease {
+            cleanupStarted.complete(Unit)
+            throw IllegalStateException("cleanup failed")
+        }
+
+        lease.close()
+        lease.awaitReleased()
+        assertTrue(cleanupStarted.isCompleted)
+        assertFailsWith<IOException> { lease.write(byteArrayOf(0)) }
+        assertEquals("Idle", session.queryStatus().executionState)
+        assertEquals("?", transport.writes.receive())
+    }
+
+    @Test fun `close returns the lease without a cleanup callback`() = withSession { session, transport ->
+        val lease = session.acquireTransportLease(acquisitionTimeout = 1.seconds)
+
+        lease.close()
+        lease.awaitReleased()
+
+        assertFailsWith<IOException> { lease.write(byteArrayOf(0)) }
+        assertNull(transport.writes.tryReceive().getOrNull())
+        assertEquals("Idle", session.queryStatus().executionState)
+        assertEquals("?", transport.writes.receive())
+    }
+
+    @Test fun `session disposal cancels active cleanup and revokes the lease`() =
+        withSession { session, transport ->
+            val cleanupStarted = CompletableDeferred<Unit>()
+            val cleanupStopped = CompletableDeferred<Unit>()
+            val lease = session.lease {
+                try {
+                    cleanupStarted.complete(Unit)
+                    awaitCancellation()
+                } finally {
+                    cleanupStopped.complete(Unit)
+                }
+            }
+            lease.close()
+            cleanupStarted.await()
+
+            session.close()
+            lease.awaitReleased()
+            session.awaitClosed()
+
+            assertTrue(transport.closed)
+            assertTrue(cleanupStopped.isCompleted)
+            assertFailsWith<IOException> { lease.read(ByteArray(1)) }
+        }
 
     @Test fun `closing a disconnected lease returns the stream and the session detects failure`() =
         withSession { session, transport ->
@@ -285,7 +372,7 @@ class GrblMachineSessionLeaseTest {
 
     private suspend fun GrblMachineSession.lease(
         acquisitionTimeout: Duration = 1.seconds,
-        recoveryDelay: Duration = 50.milliseconds,
-    ) = acquireTransportLease(acquisitionTimeout, recoveryDelay)
+        cleanup: (suspend (TransportLease) -> Unit)? = null,
+    ) = acquireTransportLease(acquisitionTimeout, cleanup)
 
 }

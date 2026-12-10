@@ -1,18 +1,19 @@
 package no.grblcommander.machine.transport
 
 import java.io.IOException
-import kotlin.time.Duration
-import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
- * An exclusive view that drains the byte stream when closed.
+ * An exclusive view that keeps the byte stream reserved during consumer cleanup.
  * The owner coordinates admission and disposal. [gate]
  * protects lease state and the owner's synchronous [onRelease] handover.
  */
@@ -22,10 +23,11 @@ internal class ExclusiveTransportLease(
     private val gate: Any,
     private val reads: Mutex,
     private val writes: Mutex,
-    private val recoveryQuietPeriod: Duration,
+    private val cleanup: (suspend (TransportLease) -> Unit)?,
     private val onRelease: () -> Unit,
 ) : TransportLease {
     private val released = CompletableDeferred<Unit>()
+    private var closing = false
     private var revoked = false
 
     override suspend fun awaitReleased() = released.await()
@@ -52,9 +54,9 @@ internal class ExclusiveTransportLease(
     }
 
     override fun close(): Unit = synchronized(gate) {
-        if (revoked) return
-        revoked = true
-        scope.launch { drainAndReturn() }
+        if (closing || revoked) return
+        closing = true
+        scope.launch { cleanupAndReturn() }
     }
 
     /** Called during owner disposal, when there is no handover to perform. */
@@ -63,31 +65,30 @@ internal class ExclusiveTransportLease(
         released.complete(Unit)
     }
 
-    private suspend fun drainAndReturn() {
+    private suspend fun cleanupAndReturn() {
         try {
-            // Let any started borrower I/O finish before measuring silence.
-            writes.withLock {}
-            reads.withLock { drainUntilQuiet() }
-        } catch (_: IOException) {
-            // The session detects connection loss when it resumes ordinary I/O.
+            awaitInFlightIo()
+            currentCoroutineContext().ensureActive()
+            if (synchronized(gate) { !revoked }) cleanup?.invoke(this)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The borrower owns cleanup errors. Handover still runs below.
         } finally {
-            synchronized(gate) { finishReturn() }
+            synchronized(gate) { revoked = true }
+            if (!released.isCompleted) {
+                // A cancelled cleanup must still wait for admitted I/O before handover.
+                withContext(NonCancellable) {
+                    awaitInFlightIo()
+                    synchronized(gate) { finishReturn() }
+                }
+            }
         }
     }
 
-    private suspend fun drainUntilQuiet() {
-        val buffer = ByteArray(1_024)
-        var quietUntil = TimeSource.Monotonic.markNow() + recoveryQuietPeriod
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            // Confirm the quiet period with an empty poll started after it elapsed.
-            val quietPeriodElapsed = quietUntil.hasPassedNow()
-            when (transport.read(buffer)) {
-                -1 -> throw IOException("Controller disconnected while draining a transport lease")
-                0 -> if (quietPeriodElapsed) return
-                else -> quietUntil = TimeSource.Monotonic.markNow() + recoveryQuietPeriod
-            }
-        }
+    private suspend fun awaitInFlightIo() {
+        writes.withLock {}
+        reads.withLock {}
     }
 
     private fun finishReturn() {

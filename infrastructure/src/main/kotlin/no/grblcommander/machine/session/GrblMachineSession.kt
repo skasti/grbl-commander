@@ -506,10 +506,9 @@ class GrblMachineSession(
 
     override suspend fun acquireTransportLease(
         acquisitionTimeout: Duration,
-        recoveryDelay: Duration,
+        cleanup: (suspend (TransportLease) -> Unit)?,
     ): TransportLease {
         require(acquisitionTimeout.isFinite() && acquisitionTimeout.isPositive())
-        require(recoveryDelay.isFinite() && recoveryDelay.isPositive())
         var granted: TransportLease? = null
         try {
             return withTimeoutOrNull(acquisitionTimeout) {
@@ -530,7 +529,7 @@ class GrblMachineSession(
                                 ) {
                                     throw IOException("Transport lease requires a fresh Idle report and a decoder line boundary")
                                 }
-                                grantTransportLease(recoveryDelay).also { granted = it }
+                                grantTransportLease(cleanup).also { granted = it }
                             }
                         }
                     }
@@ -544,9 +543,9 @@ class GrblMachineSession(
     }
 
     /** Called with the protocol reader, writer and gate held. */
-    private fun grantTransportLease(recoveryDelay: Duration): TransportLease =
+    private fun grantTransportLease(cleanup: (suspend (TransportLease) -> Unit)?): TransportLease =
         ExclusiveTransportLease(
-            transport, scope, gate, reads, writes, recoveryQuietPeriod = recoveryDelay,
+            transport, scope, gate, reads, writes, cleanup,
             onRelease = {
                 transportLease = null
                 refreshSynchronization()

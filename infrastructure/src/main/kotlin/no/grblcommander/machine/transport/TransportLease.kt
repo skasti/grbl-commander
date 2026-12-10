@@ -13,6 +13,9 @@ interface TransportLease : Closeable {
     /** Wait until the stream returns to the session reader or the session ends. */
     suspend fun awaitReleased()
 
-    /** Revoke access and start draining trailing bytes. Safe to call repeatedly. */
+    /**
+     * Start asynchronous cleanup and return. After calling this, use the lease
+     * only from its cleanup callback. Safe to call repeatedly.
+     */
     override fun close()
 }

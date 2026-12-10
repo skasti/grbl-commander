@@ -109,9 +109,9 @@ The session timestamps the first report of each valid `Ln` value with that repor
 
 Infrastructure consumers may acquire a `TransportLease` from the current
 `MachineSession`. The byte view in `machine.transport` enforces revocation and
-recovers the byte stream by draining trailing bytes on close. The session owns
-admission and handover. Acquisition waits for the normal command exchange,
-writer and reader within the caller's deadline. With those resources held,
+coordinates I/O during release. The session owns admission and handover.
+Acquisition waits for the normal command exchange, writer and reader within the
+caller's deadline. With those resources held,
 the session checks that it is connected and synchronized, with no pending
 acknowledgment, recovery or active lease. The decoder must be at a line boundary
 and the existing snapshot must show [fresh](#status-freshness) Idle.
@@ -120,27 +120,28 @@ request or wait for a status report. The handover invalidates the previous
 command epoch and the published status observation.
 
 A lease grants byte reads and writes on the same transport. The borrower
-owns its exchange, including any startup command, response framing and
-termination. The borrower restores ordinary GRBL framing and allows for any
-trailing output from the exchange when choosing the recovery delay. The
-session pauses ordinary parsing and prevents polling, ordinary commands and
-realtime commands from writing while the lease holds the stream. Realtime
+owns its exchange and restores ordinary GRBL framing. The session pauses
+ordinary parsing and prevents polling, ordinary commands and realtime
+commands from writing while the lease holds the stream. Realtime
 requests return `Unavailable` during that time. Admitted raw reads and writes
 report transport results and exceptions directly to the borrower. The session's
 connection state can remain stale until ordinary I/O resumes. Use the independent
 physical emergency stop in an emergency. Session disposal closes the underlying
-transport and invalidates the view.
+transport, invalidates the view and cancels any running cleanup.
 
-The acquisition timeout and recovery delay are finite positive durations.
-The lease stays active until the borrower calls `close()` or the session
-ends. Closing revokes raw access, waits for started I/O to finish and drains
-incoming bytes until the stream has been quiet for `recoveryDelay`, which
-defaults to one second. Each batch of bytes restarts the quiet period.
-An I/O failure during the drain also returns the stream. The session resumes
-parsing and admits polling and commands under its usual checks, and ordinary
-I/O detects connection loss. The next ordinary status report repopulates the
-machine observation. `awaitReleased()` completes when the session has accepted
-the stream or the session ends.
+The acquisition timeout must be finite and positive. The borrower calls
+`close()` to start returning the lease. Closing waits for started I/O and
+runs the optional `cleanup` callback once, with the lease still
+valid and ordinary session I/O paused. After calling `close()`, the borrower
+uses the lease only inside the callback. The borrower owns any protocol-specific
+cleanup, including trailing bytes, timeouts and error handling.
+
+When the callback finishes or fails, or when no callback was supplied, the
+lease revokes access, waits for remaining I/O and returns the stream. The
+session resumes ordinary parsing and handles any connection loss through its
+usual I/O checks. The next ordinary status report repopulates the machine
+observation. `awaitReleased()` waits for handover or session disposal. It
+does not report the outcome of the borrower’s protocol cleanup.
 
 ## Alarms and command correlation
 
