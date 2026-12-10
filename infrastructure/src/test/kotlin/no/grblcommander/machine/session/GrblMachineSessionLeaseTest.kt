@@ -44,11 +44,17 @@ class GrblMachineSessionLeaseTest {
         assertTrue(active.await().accepted)
         val lease = acquisition.await()
         queued.await()
-        assertFailsWith<IOException> { session.lease() }
-        assertFailsWith<IOException> { session.executeLine("\$I") }
-        assertFailsWith<IOException> { session.queryStatus() }
-        for (command in RealtimeCommand.entries) assertIs<RealtimeOutcome.Unavailable>(session.sendRealtime(command))
-        assertIs<RealtimeOutcome.Unavailable>(session.stop())
+        val leasedSnapshot = session.state.value
+        val reason = "Transport is reserved for a lease"
+        assertEquals(reason, assertFailsWith<IOException> { session.lease() }.message)
+        assertEquals(reason, assertFailsWith<IOException> { session.executeLine("\$I") }.message)
+        assertEquals(reason, assertFailsWith<IOException> { session.queryStatus() }.message)
+        for (command in RealtimeCommand.entries) {
+            assertEquals(reason, assertIs<RealtimeOutcome.Unavailable>(session.sendRealtime(command)).reason)
+        }
+        val stop = session.stop { error("Stop must not reserve the session during a lease") }
+        assertEquals(reason, assertIs<RealtimeOutcome.Unavailable>(stop).reason)
+        assertEquals(leasedSnapshot, session.state.value)
         assertNull(transport.writes.tryReceive().getOrNull())
 
         transport.emit(byteArrayOf(0, 1, 2, 3))
@@ -355,9 +361,15 @@ class GrblMachineSessionLeaseTest {
 
             lease.close()
             lease.awaitReleased()
-            session.state.first { it.connection == MachineSnapshot.Connection.FAILED }
+            val failed = session.state.first { it.connection == MachineSnapshot.Connection.FAILED }
             session.awaitClosed()
             assertTrue(transport.closed)
+            val commandFailure = assertFailsWith<IOException> { session.executeLine("\$G") }
+            assertEquals("Session is FAILED", commandFailure.message)
+            assertEquals(failed.failure, commandFailure.cause?.message)
+            val status = assertIs<RealtimeOutcome.Unavailable>(session.sendRealtime(RealtimeCommand.STATUS_QUERY))
+            assertEquals(commandFailure.message, status.reason)
+            assertEquals(failed.failure, assertFailsWith<IOException> { status.getOrThrow() }.cause?.message)
         }
 
     @Test fun `disposing a live lease revokes its view`() = withSession { session, transport ->

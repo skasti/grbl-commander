@@ -121,9 +121,9 @@ command epoch and the published status observation.
 
 A lease grants byte reads and writes on the same transport. The borrower
 owns its exchange and restores ordinary GRBL framing. The session pauses
-ordinary parsing and prevents polling, ordinary commands and realtime
-commands from writing while the lease holds the stream. Realtime
-requests return `Unavailable` during that time. Admitted raw reads and writes
+ordinary parsing and checks connection and lease availability together before
+admitting polling, ordinary commands or realtime commands. Realtime requests
+return `Unavailable` while the lease holds the stream. Admitted raw reads and writes
 report transport results and exceptions directly to the borrower. The session's
 connection state can remain stale until ordinary I/O resumes. Use the independent
 physical emergency stop in an emergency. Session disposal closes the underlying

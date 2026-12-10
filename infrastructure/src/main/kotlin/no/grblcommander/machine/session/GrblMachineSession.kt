@@ -211,8 +211,12 @@ class GrblMachineSession(
         command: RealtimeCommand,
         checkProtocol: (MachineSnapshot) -> Unit = {},
     ): RealtimeOutcome {
+        currentCoroutineContext().ensureActive()
         synchronized(gate) {
-            leaseUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
+            unavailableReason()?.let { reason ->
+                val cause = state.value.failure?.let { IOException(reason, IOException(it)) }
+                return RealtimeOutcome.Unavailable(reason, cause)
+            }
         }
         var attempted = false
         try {
@@ -220,7 +224,6 @@ class GrblMachineSession(
                 currentCoroutineContext().ensureActive()
                 synchronized(gate) {
                     checkUsable()
-                    checkNoActiveLease()
                     checkProtocol(state.value)
                 }
                 attempted = true
@@ -255,9 +258,7 @@ class GrblMachineSession(
     override suspend fun reset(): RealtimeOutcome {
         currentCoroutineContext().ensureActive()
         val (attempt, previous) = synchronized(gate) {
-            val connection = state.value.connection
-            if (connection != Connection.CONNECTED) return RealtimeOutcome.Unavailable("Session is $connection")
-            leaseUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
+            unavailableReason()?.let { return RealtimeOutcome.Unavailable(it) }
             if (stopAttempt != null) return RealtimeOutcome.Unavailable("Stop is in progress")
             if (resetAttempt?.abandoned == false) return RealtimeOutcome.Unavailable("Reset already in progress")
             val previous = resetAttempt
@@ -319,9 +320,7 @@ class GrblMachineSession(
     override suspend fun stop(reserve: (() -> Unit) -> Unit): RealtimeOutcome {
         currentCoroutineContext().ensureActive()
         val attempt = synchronized(gate) {
-            val connection = state.value.connection
-            if (connection != Connection.CONNECTED) return RealtimeOutcome.Unavailable("Session is $connection")
-            leaseUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
+            unavailableReason()?.let { return RealtimeOutcome.Unavailable(it) }
             if (stopAttempt != null || resetAttempt?.abandoned == false) {
                 return RealtimeOutcome.Unavailable("Controller is already recovering")
             }
@@ -449,11 +448,10 @@ class GrblMachineSession(
     }
 
     override suspend fun queryStatus(): ControllerStatus {
-        synchronized(gate) { checkNoActiveLease() }
+        synchronized(gate) { checkUsable() }
         return statusQueries.withLock {
             val sequence = synchronized(gate) {
                 checkUsable()
-                checkNoActiveLease()
                 state.value.reportSequence
             }
             try {
@@ -462,7 +460,6 @@ class GrblMachineSession(
                     val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
                     synchronized(gate) {
                         checkUsable()
-                        checkNoActiveLease()
                     }
                     checkNotNull(observed.status)
                 }
@@ -518,7 +515,6 @@ class GrblMachineSession(
                             currentCoroutineContext().ensureActive()
                             synchronized(gate) {
                                 checkUsable()
-                                checkNoActiveLease()
                                 if (!transport.isConnected) throw IOException("Controller disconnected")
                                 val snapshot = state.value
                                 if (!snapshot.normalCommandsSynchronized || pending != null) {
@@ -555,13 +551,6 @@ class GrblMachineSession(
             commandEpoch++
             refreshSynchronization(state.value.copy(status = null, reportedAt = null, executingLineChangedAt = null))
         }
-
-    private fun leaseUnavailable(): String? =
-        if (transportLease != null) "Transport is reserved for a lease" else null
-
-    private fun checkNoActiveLease() {
-        leaseUnavailable()?.let { throw IOException(it) }
-    }
 
     private suspend fun readLoop() {
         try {
@@ -796,7 +785,6 @@ class GrblMachineSession(
 
     private fun checkNormalCommands() {
         checkUsable()
-        checkNoActiveLease()
         if (!state.value.normalCommandsSynchronized) {
             throw CommandCorrelationException(
                 if (state.value.resetRequired) "Explicit reset required; transport and status remain available"
@@ -805,10 +793,20 @@ class GrblMachineSession(
         }
     }
 
-    private fun checkUsable(allowConnecting: Boolean = false) {
+    /** Called with [gate] held before admitting an ordinary session operation. */
+    private fun unavailableReason(allowConnecting: Boolean = false): String? {
         val connection = state.value.connection
-        if (connection != Connection.CONNECTED && !(allowConnecting && connection == Connection.CONNECTING)) {
-            throw IOException("Session is $connection", state.value.failure?.let(::IOException))
+        return when {
+            connection != Connection.CONNECTED && !(allowConnecting && connection == Connection.CONNECTING) ->
+                "Session is $connection"
+            transportLease != null -> "Transport is reserved for a lease"
+            else -> null
+        }
+    }
+
+    private fun checkUsable(allowConnecting: Boolean = false) {
+        unavailableReason(allowConnecting)?.let { reason ->
+            throw IOException(reason, state.value.failure?.let(::IOException))
         }
     }
 
