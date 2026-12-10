@@ -6,10 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -29,25 +27,16 @@ class GrblMachineSessionLeaseTest {
     @Test fun `exclusive byte access retires queued lines and returns the stream on close`() = withSession { session, transport ->
         val active = async(start = CoroutineStart.UNDISPATCHED) { session.executeLine("G4 P0") }
         assertEquals("G4 P0\n", transport.writes.receive())
+        val acquisition = async(start = CoroutineStart.UNDISPATCHED) { session.lease() }
         val queued = async(start = CoroutineStart.UNDISPATCHED) {
             assertFailsWith<IOException> { session.executeLine("\$G") }
         }
-        val acquisition = async(start = CoroutineStart.UNDISPATCHED) { session.lease() }
         assertNull(transport.writes.tryReceive().getOrNull())
         assertIs<RealtimeOutcome.Success>(session.feedHold())
         assertEquals("!", transport.writes.receive())
         transport.emit("ok\r\n")
         assertTrue(active.await().accepted)
-        val poller = launch {
-            while (!acquisition.isCompleted) {
-                if (session.sendRealtime(RealtimeCommand.STATUS_QUERY) is RealtimeOutcome.Success) {
-                    assertEquals("?", transport.writes.receive())
-                }
-                delay(20.milliseconds)
-            }
-        }
         val lease = acquisition.await()
-        poller.join()
         queued.await()
         assertFailsWith<IOException> { session.lease() }
         assertFailsWith<IOException> { session.executeLine("\$I") }
@@ -76,31 +65,80 @@ class GrblMachineSessionLeaseTest {
         assertEquals(1, transport.connectCount)
     }
 
-    @Test fun `acquisition without a later report times out without sending a status request`() = withSession { session, transport ->
-        assertFailsWith<IOException> { session.lease(acquisitionTimeout = 100.milliseconds) }
+    @Test fun `acquisition reuses fresh Idle without requesting or waiting for another report`() =
+        withSession { session, transport ->
+            transport.autoStatus = false
+            assertIs<RealtimeOutcome.Success>(session.sendRealtime(RealtimeCommand.STATUS_QUERY))
+            assertEquals("?", transport.writes.receive())
+
+            val lease = session.lease()
+            assertNull(transport.writes.tryReceive().getOrNull())
+            lease.close()
+        }
+
+    @Test fun `acquisition refuses non Idle without waiting for a later report`() = withSession { session, transport ->
+        transport.emit("<Run>\r\n")
+        session.state.first { it.status?.executionState == "Run" }
+
+        withTimeout(250.milliseconds) {
+            assertFailsWith<IOException> { session.lease() }
+        }
         assertNull(transport.writes.tryReceive().getOrNull())
         assertTrue(session.state.value.normalCommandsSynchronized)
     }
 
-    @Test fun `acquisition waits through non Idle reports until ordinary polling observes Idle`() = withSession { session, transport ->
-        transport.autoStatus = false
-        val acquisition = async(start = CoroutineStart.UNDISPATCHED) { session.lease() }
-        assertNull(transport.writes.tryReceive().getOrNull())
-        assertFalse(acquisition.isCompleted)
+    @Test fun `acquisition refuses stale Idle`() = withSession { session, transport ->
+        delay(STATUS_MAX_AGE.toMillis().milliseconds + 20.milliseconds)
+        assertFalse(session.state.value.isFresh())
 
-        assertIs<RealtimeOutcome.Success>(session.sendRealtime(RealtimeCommand.STATUS_QUERY))
-        assertEquals("?", transport.writes.receive())
-        transport.emit("<Run>\r\n")
-        session.state.first { it.status?.executionState == "Run" }
-        assertFalse(acquisition.isCompleted)
-        assertNull(transport.writes.tryReceive().getOrNull())
-
-        assertIs<RealtimeOutcome.Success>(session.sendRealtime(RealtimeCommand.STATUS_QUERY))
-        assertEquals("?", transport.writes.receive())
-        transport.emit("<Idle>\r\n")
-        acquisition.await().close()
+        withTimeout(250.milliseconds) {
+            assertFailsWith<IOException> { session.lease() }
+        }
         assertNull(transport.writes.tryReceive().getOrNull())
     }
+
+    @Test fun `acquisition times out behind an ongoing command exchange`() = withSession { session, transport ->
+        val active = async(start = CoroutineStart.UNDISPATCHED) { session.executeLine("\$G") }
+        assertEquals("\$G\n", transport.writes.receive())
+
+        assertFailsWith<IOException> { session.lease(acquisitionTimeout = 100.milliseconds) }
+        assertFalse(active.isCompleted)
+        assertNull(transport.writes.tryReceive().getOrNull())
+        transport.emit("ok\r\n")
+        assertTrue(active.await().accepted)
+
+        session.lease().close()
+    }
+
+    @Test fun `acquisition refuses an abandoned response until its acknowledgment is consumed`() =
+        withSession { session, transport ->
+            val active = async(start = CoroutineStart.UNDISPATCHED) { session.executeLine("\$G") }
+            assertEquals("\$G\n", transport.writes.receive())
+            active.cancelAndJoin()
+            assertFalse(session.state.value.normalCommandsSynchronized)
+
+            withTimeout(250.milliseconds) {
+                assertFailsWith<IOException> { session.lease() }
+            }
+            assertNull(transport.writes.tryReceive().getOrNull())
+            transport.emit("ok\r\n")
+            session.state.first { it.normalCommandsSynchronized }
+            session.lease().close()
+        }
+
+    @Test fun `acquisition refuses a partial line and lets the protocol reader finish it`() =
+        withSession { session, transport ->
+            val sequence = session.state.value.reportSequence
+            transport.emit("<Idle>\r\n[partial")
+            session.state.first { it.reportSequence > sequence }
+
+            withTimeout(250.milliseconds) {
+                assertFailsWith<IOException> { session.lease() }
+            }
+            transport.emit(" line]\r\n")
+            session.state.first { it.lastMessage == "[partial line]" }
+            session.lease().close()
+        }
 
     @Test fun `acquisition waits for the whole read and preserves bytes on both sides`() = withSession { session, transport ->
         val writerEntered = CompletableDeferred<Unit>()
@@ -145,8 +183,7 @@ class GrblMachineSessionLeaseTest {
 
     @Test fun `close waits for an in flight write before ordinary commands resume`() =
         withSession { session, transport ->
-            val lease = session.leaseAfterStatusPoll(recoveryDelay = 100.milliseconds)
-            assertEquals("?", transport.writes.receive())
+            val lease = session.lease(recoveryDelay = 100.milliseconds)
             val finishWrite = CompletableDeferred<Unit>()
             transport.onWrite = { if (it == "\u0001") finishWrite.await() }
             val rawWrite = async(start = CoroutineStart.UNDISPATCHED) {
@@ -174,8 +211,7 @@ class GrblMachineSessionLeaseTest {
         }
 
     @Test fun `closing a read only lease drains trailing bytes and restores service`() = withSession { session, transport ->
-        val lease = session.leaseAfterStatusPoll(recoveryDelay = 400.milliseconds)
-        assertEquals("?", transport.writes.receive())
+        val lease = session.lease(recoveryDelay = 400.milliseconds)
         val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
 
         assertIs<RealtimeOutcome.Unavailable>(session.feedHold())
@@ -195,7 +231,7 @@ class GrblMachineSessionLeaseTest {
     }
 
     @Test fun `disposing a live lease revokes its view`() = withSession { session, transport ->
-        val lease = session.leaseAfterStatusPoll()
+        val lease = session.lease()
         val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
         session.close()
         released.await()
@@ -227,11 +263,4 @@ class GrblMachineSessionLeaseTest {
         recoveryDelay: Duration = 50.milliseconds,
     ) = acquireTransportLease(acquisitionTimeout, recoveryDelay)
 
-    private suspend fun GrblMachineSession.leaseAfterStatusPoll(
-        recoveryDelay: Duration = 50.milliseconds,
-    ) = coroutineScope {
-        val acquisition = async(start = CoroutineStart.UNDISPATCHED) { lease(recoveryDelay = recoveryDelay) }
-        assertIs<RealtimeOutcome.Success>(sendRealtime(RealtimeCommand.STATUS_QUERY))
-        acquisition.await()
-    }
 }

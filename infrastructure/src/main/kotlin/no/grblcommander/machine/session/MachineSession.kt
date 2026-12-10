@@ -74,7 +74,8 @@ interface MachineSession : Closeable {
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
     /**
-     * Borrow the connected byte stream after observing a fresh Idle report from ongoing polling.
+     * Borrow the connected byte stream if the synchronized session has a fresh Idle observation
+     * at handover. [acquisitionTimeout] bounds waiting for command and I/O access.
      * The lease stays active until closed or the session ends. Closing it drains bytes until
      * the stream has been quiet for [recoveryDelay]. Both durations must be finite and positive.
      */

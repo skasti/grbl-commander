@@ -76,9 +76,6 @@ class GrblMachineSession(
     private val reads = Mutex()
     private val decoder = GrblLineDecoder()
     // All lease state is guarded by gate. A normal read owns reads through decoding.
-    private var acquiringLease = false
-    // A candidate report must be newer than the observation at the last realtime write.
-    private var lastRealtimeWriteReportSequence = 0L
     private var transportLease: ExclusiveTransportLease? = null
     private var pending: Pending? = null
     @Volatile private var commandEpoch = 0L
@@ -225,7 +222,6 @@ class GrblMachineSession(
                     checkUsable()
                     checkNoActiveLease()
                     checkProtocol(state.value)
-                    lastRealtimeWriteReportSequence = state.value.reportSequence
                 }
                 attempted = true
                 writeObserved(byteArrayOf(command.byte), if (command == RealtimeCommand.STATUS_QUERY ||
@@ -514,56 +510,38 @@ class GrblMachineSession(
     ): TransportLease {
         require(acquisitionTimeout.isFinite() && acquisitionTimeout.isPositive())
         require(recoveryDelay.isFinite() && recoveryDelay.isPositive())
-        synchronized(gate) {
-            checkLeaseAdmission()
-            if (acquiringLease || transportLease != null) throw IOException("Transport is reserved for a lease")
-            acquiringLease = true
-        }
         var granted: TransportLease? = null
         try {
             return withTimeoutOrNull(acquisitionTimeout) {
-                awaitLeaseCommandBoundary()
-                var baseline = synchronized(gate) {
-                    checkLeaseAdmission()
-                    state.value.reportSequence
-                }
-                while (granted == null) {
-                    state.first { snapshot ->
-                        synchronized(gate) {
-                            checkLeaseAdmission()
-                            snapshot.reportSequence > baseline && snapshot.isFreshIdle()
-                        }
-                    }
+                normalCommands.withLock {
                     writes.withLock {
                         reads.withLock {
                             currentCoroutineContext().ensureActive()
                             synchronized(gate) {
-                                checkLeaseAdmission()
+                                checkUsable()
+                                checkNoActiveLease()
+                                if (!transport.isConnected) throw IOException("Controller disconnected")
                                 val snapshot = state.value
-                                if (snapshot.reportSequence > maxOf(baseline, lastRealtimeWriteReportSequence) &&
-                                    snapshot.isFreshIdle() && pending == null && decoder.atLineBoundary
-                                ) {
-                                    granted = grantTransportLease(recoveryDelay)
-                                } else {
-                                    baseline = snapshot.reportSequence
+                                if (!snapshot.normalCommandsSynchronized || pending != null) {
+                                    throw IOException("Transport lease requires synchronized command responses")
                                 }
+                                if (!decoder.atLineBoundary ||
+                                    snapshot.status?.state?.type != ControllerStateType.IDLE || !snapshot.isFresh()
+                                ) {
+                                    throw IOException("Transport lease requires a fresh Idle report and a decoder line boundary")
+                                }
+                                grantTransportLease(recoveryDelay).also { granted = it }
                             }
                         }
                     }
                 }
-                granted
             } ?: throw IOException("Timed out waiting to acquire transport lease")
         } catch (error: Throwable) {
+            // The deadline or caller can cancel before the granted lease is returned.
             granted?.close()
-            if (!transport.isConnected) terminate(error)
             throw error
-        } finally {
-            synchronized(gate) { acquiringLease = false }
         }
     }
-
-    private fun MachineSnapshot.isFreshIdle(): Boolean =
-        status?.state?.type == ControllerStateType.IDLE && isFresh()
 
     /** Called with the protocol reader, writer and gate held. */
     private fun grantTransportLease(recoveryDelay: Duration): TransportLease =
@@ -579,25 +557,6 @@ class GrblMachineSession(
             commandEpoch++
             refreshSynchronization(state.value.copy(status = null, reportedAt = null, executingLineChangedAt = null))
         }
-
-    private fun checkLeaseAdmission() {
-        checkUsable()
-        if (resetAttempt != null || stopAttempt != null || state.value.resetRequired) {
-            throw IOException("Controller recovery prevents transport leasing")
-        }
-    }
-
-    private suspend fun awaitLeaseCommandBoundary() {
-        while (true) {
-            val request = synchronized(gate) {
-                checkLeaseAdmission()
-                pending ?: return
-            }
-            request.response.join()
-            // Cancellation or a timeout leaves a slot until its late response drains.
-            state.first { it.normalCommandsSynchronized || it.resetRequired || isTerminal(it.connection) }
-        }
-    }
 
     private fun leaseUnavailable(): String? =
         if (transportLease != null) "Transport is reserved for a lease" else null
@@ -839,7 +798,7 @@ class GrblMachineSession(
 
     private fun checkNormalCommands() {
         checkUsable()
-        if (acquiringLease || transportLease != null) throw IOException("Transport is reserved for a lease")
+        checkNoActiveLease()
         if (!state.value.normalCommandsSynchronized) {
             throw CommandCorrelationException(
                 if (state.value.resetRequired) "Explicit reset required; transport and status remain available"
