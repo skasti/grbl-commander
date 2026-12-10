@@ -108,11 +108,12 @@ The session timestamps the first report of each valid `Ln` value with that repor
 ## Exclusive transport leases
 
 Infrastructure consumers may acquire a `TransportLease` from the current
-`MachineSession`. The byte view in `machine.transport` enforces its lease
-deadline and revocation. The session owns admission, handover and recovery. It
-reserves normal command admission, lets any outstanding line response drain,
-then waits for a [fresh](#status-freshness) Idle report using the ordinary
-status polling. Polling and realtime writes remain available until handover.
+`MachineSession`. The byte view in `machine.transport` enforces revocation and
+recovers the byte stream by draining trailing bytes on close. The session owns
+admission and handover. It reserves normal command admission, lets any
+outstanding line response drain, then waits for a [fresh](#status-freshness)
+Idle report using ordinary status polling. Polling and realtime writes remain
+available until handover.
 The session checks the report again while holding the writer and reader. Its
 sequence must be newer than the observations at the line boundary and the last
 realtime write, and the reader must finish decoding at a line boundary.
@@ -121,32 +122,23 @@ previous command epoch and the published status observation.
 
 A lease grants byte reads and writes on the same transport. The borrower
 owns its exchange, including any startup command, response framing and
-termination. The session pauses ordinary parsing and prevents polling,
-ordinary commands and realtime commands from writing during the lease.
-Realtime requests return `Unavailable` while the lease is active. A realtime
-or status request still waiting at clean return can proceed under ordinary
-admission. Use the independent physical emergency stop in an emergency.
-Session disposal closes the underlying transport and invalidates the view.
+termination. The borrower restores ordinary GRBL framing and allows for any
+trailing output from the exchange when choosing the recovery delay. The
+session pauses ordinary parsing and prevents polling, ordinary commands and
+realtime commands from writing while the lease holds the stream. Realtime
+requests return `Unavailable` during that time. Use the independent physical
+emergency stop in an emergency. Session disposal closes the underlying transport
+and invalidates the view.
 
-The acquisition deadline, lease duration and recovery delay are finite
-positive durations. `renew(duration)` replaces the active deadline. The view
-revokes access at expiry or when the borrower closes it. The borrower calls
-`releaseCleanly()` after all its I/O has finished, its replies
-have been consumed, and it has confirmed restoration of ordinary framing.
-The protocol reader waits on `awaitReleased()`, which completes when the
-lease returns the byte stream or the session closes. A clean return permits
-polling and command admission to resume immediately.
-
-On expiry or ordinary close, the lease waits for started I/O to finish and
-drains incoming bytes until the stream has been quiet for `recoveryDelay`,
-which defaults to one second. Each batch of bytes restarts the quiet period.
-After return, the session resumes parsing and sends a status request for
-GRBL recovery. A fresh status restores service when the borrower never
-attempted a write and ordinary correlation remains intact. After a raw write,
-the session cannot know whether the exchange left a normal response pending.
-A report can restore the observation, but ordinary dispatch requires the
-existing explicit Reset handshake. A missing probe response also requires
-explicit recovery. The session never sends Reset or replays commands on its own.
+The acquisition timeout and recovery delay are finite positive durations.
+The lease stays active until the borrower calls `close()` or the session
+ends. Closing revokes raw access, waits for started I/O to finish and drains
+incoming bytes until the stream has been quiet for `recoveryDelay`, which
+defaults to one second. Each batch of bytes restarts the quiet period.
+The session resumes parsing and admits polling and commands under its usual
+checks once the drain returns the stream. The next ordinary status report
+repopulates the machine observation. `awaitReleased()` completes when the
+session has accepted the stream or the session ends.
 
 ## Alarms and command correlation
 

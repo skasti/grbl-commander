@@ -75,12 +75,11 @@ interface MachineSession : Closeable {
     suspend fun queryStatus(): ControllerStatus
     /**
      * Borrow the connected byte stream after observing a fresh Idle report from ongoing polling.
-     * All durations must be finite and positive. An unconfirmed return drains bytes until
-     * the stream has been quiet for [recoveryDelay].
+     * The lease stays active until closed or the session ends. Closing it drains bytes until
+     * the stream has been quiet for [recoveryDelay]. Both durations must be finite and positive.
      */
     suspend fun acquireTransportLease(
         acquisitionTimeout: Duration,
-        duration: Duration,
         recoveryDelay: Duration = 1.seconds,
     ): TransportLease = throw UnsupportedOperationException("Transport leasing is unavailable for this session")
 
