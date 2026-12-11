@@ -1,13 +1,13 @@
 package no.grblcommander.machine.session
 
-import java.io.Closeable
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.transport.TransportLease
+import java.io.Closeable
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
 interface MachineSession : Closeable {

@@ -1,11 +1,11 @@
 package no.grblcommander.machine.session
 
-import java.time.Instant
-import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.protocol.ControllerAlarm
 import no.grblcommander.machine.protocol.ControllerState
 import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.protocol.ControllerStatus
 import java.time.Duration
+import java.time.Instant
 
 internal val STATUS_MAX_AGE = Duration.ofSeconds(3)
 

@@ -1,16 +1,15 @@
 package no.grblcommander.core.controller
 
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import no.grblcommander.machine.protocol.ControllerState
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
+import java.util.concurrent.atomic.AtomicReference
 
 /** A single-use reservation of the Controller's ordinary command stream. */
 abstract class Operation internal constructor() {

@@ -1,10 +1,10 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration
 import no.grblcommander.machine.transport.MachineTransport
+import java.io.IOException
+import kotlin.time.Duration
 
 internal class InMemoryTransport(private val readPollTimeout: Duration? = null) : MachineTransport {
     private val input = Channel<ByteArray>(Channel.UNLIMITED)
