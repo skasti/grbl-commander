@@ -77,6 +77,25 @@ class GrblMachineSessionLeaseTest {
         assertEquals(1, transport.connectCount)
     }
 
+    @Test fun `queued status query checks lease availability after the preceding query`() =
+        withSession { session, transport ->
+            transport.autoStatus = false
+            val active = async(start = CoroutineStart.UNDISPATCHED) { session.queryStatus() }
+            assertEquals("?", transport.writes.receive())
+            val lease = session.lease()
+
+            val queued = async(start = CoroutineStart.UNDISPATCHED) {
+                assertFailsWith<IOException> { session.queryStatus() }
+            }
+            assertFalse(queued.isCompleted)
+            active.cancelAndJoin()
+
+            assertEquals("Transport is reserved for a lease", queued.await().message)
+            assertNull(transport.writes.tryReceive().getOrNull())
+            lease.close()
+            lease.awaitReleased()
+        }
+
     @Test fun `acquisition reuses fresh Idle without requesting or waiting for another report`() =
         withSession { session, transport ->
             transport.autoStatus = false

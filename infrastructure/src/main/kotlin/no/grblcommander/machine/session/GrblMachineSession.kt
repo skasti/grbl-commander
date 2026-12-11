@@ -442,7 +442,6 @@ class GrblMachineSession(
     }
 
     override suspend fun queryStatus(): ControllerStatus {
-        synchronized(gate) { checkUsable() }
         return statusQueries.withLock {
             val sequence = synchronized(gate) {
                 checkUsable()
