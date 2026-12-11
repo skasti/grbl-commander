@@ -713,11 +713,7 @@ class GrblMachineSession(
 
     private fun collectInformation(line: String) {
         mutableState.value = state.value.copy(lastMessage = line)
-        pending?.takeUnless { it.abandoned }?.let {
-            if (it.lines.size >= 256) {
-                abandon(it, CommandCorrelationException("Response line limit exceeded; acknowledgment unresolved"))
-            } else it.lines.add(line)
-        }
+        pending?.takeUnless { it.abandoned }?.lines?.add(line)
     }
 
     private fun discardPending(error: Throwable) {

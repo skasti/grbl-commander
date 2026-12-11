@@ -84,8 +84,10 @@ handshake are retained as diagnostics, not correlated with commands. A reported
 Alarm state can complete the connection handshake. Motion remains subject to
 the controller state and application admission. Normal lines are
 serialized with one acknowledgment outstanding. `CommandAcknowledgment` reports
-acceptance or an error code, plus information lines observed during that request.
-These lines may include unsolicited controller notifications. It is not an
+acceptance or an error code, plus all information lines observed during that
+request in receipt order. Response collection has no aggregate line or size
+limit. The command timeout and per-line decoder limit still apply. These lines
+may include unsolicited controller notifications. The acknowledgment is not an
 operation-completion result. Real-time writes bypass normal admission and its
 acknowledgment wait. Writes are serialized per bounded line/real-time byte,
 without holding the write lock during the acknowledgment wait. A caller
@@ -169,8 +171,8 @@ with no known code blocks normal writes until identified or explicitly reset.
 Non-critical alarms interrupt an active line and invalidate already queued lines.
 A transmitted line retains its response slot: `normalCommandsSynchronized` is
 false until that line's late `ok`/`error` is consumed. The same applies to a
-normal-command timeout, cancellation, response-collection overflow or uncertain
-write. If no response arrives, `reset()` provides an explicit recovery path.
+normal-command timeout, cancellation or uncertain write. If no response arrives,
+`reset()` provides an explicit recovery path.
 An alarm with no outstanding line creates no response expectation. A
 non-critical alarm such as homing-required (11) permits explicitly requested
 `$H` through the normal API. Repeated reports of the same Alarm state do not

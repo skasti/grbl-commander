@@ -1,6 +1,5 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -14,6 +13,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -413,27 +413,6 @@ class GrblMachineSessionRecoveryTest {
                 session.sendRealtime(RealtimeCommand.FEED_HOLD)
                 assertEquals("!", transport.writes.receive())
             } finally { session.close(); session.awaitClosed() }
-        }
-    }
-
-    @Test fun `response collection limit interrupts only the line and continues reading`() = runBlocking<Unit> {
-        withTimeout(SESSION_TEST_TIMEOUT) {
-            supervisorScope {
-                val transport = InMemoryTransport()
-                val session = connected(this, transport)
-                try {
-                    val line = async { session.executeLine("\$I") }
-                    assertEquals("\$I\n", transport.writes.receive())
-                    transport.emit("[MSG:notification]\n".repeat(300))
-                    assertFailsWith<CommandCorrelationException> { line.await() }
-                    assertEquals(Connection.CONNECTED, session.state.value.connection)
-                    session.sendRealtime(RealtimeCommand.FEED_HOLD)
-                    assertEquals("!", transport.writes.receive())
-                    transport.emit("ok\n")
-                    session.state.first { it.normalCommandsSynchronized }
-                    assertEquals("Idle", session.queryStatus().executionState)
-                } finally { session.close(); session.awaitClosed() }
-            }
         }
     }
 
