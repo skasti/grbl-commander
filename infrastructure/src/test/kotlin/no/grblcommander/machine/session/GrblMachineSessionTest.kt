@@ -1,9 +1,9 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -13,15 +13,19 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+private val fileListingLines = List(300) { index -> "[FILE:/program-$index.nc|SIZE:42]" }
 
 class GrblMachineSessionTest {
     @Test fun `session timeouts must be finite and positive`() = runBlocking {
@@ -93,6 +97,32 @@ class GrblMachineSessionTest {
                 assertNotNull(session.state.value.reportedAt)
                 // Acknowledgment does not infer Run, Idle or execution completion.
                 assertEquals("Idle", session.state.value.status?.executionState)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
+    @Test fun `large file listing completes in order and keeps normal commands synchronized`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                val epoch = session.normalCommandEpoch
+                val listing = async { session.executeLine("\$F+") }
+                assertEquals("\$F+\n", transport.writes.receive())
+                transport.emit(fileListingLines.joinToString("\n", postfix = "\nok\n"))
+
+                val acknowledgment = listing.await()
+                assertTrue(acknowledgment.accepted)
+                assertEquals(fileListingLines, acknowledgment.responseLines)
+                assertTrue(session.state.value.normalCommandsSynchronized)
+                assertEquals(epoch, session.normalCommandEpoch)
+
+                val next = async { session.executeLine("\$G") }
+                assertEquals("\$G\n", transport.writes.receive())
+                transport.emit("[GC:G0 G54]\nok\n")
+                val nextAcknowledgment = next.await()
+                assertTrue(nextAcknowledgment.accepted)
+                assertEquals(listOf("[GC:G0 G54]"), nextAcknowledgment.responseLines)
             } finally { session.close(); session.awaitClosed() }
         }
     }
@@ -182,21 +212,25 @@ class GrblMachineSessionTest {
         }
     }
 
-    @Test fun `missing acknowledgment blocks normal lines but keeps status and realtime access`() = runBlocking<Unit> {
+    @Test fun `large file listing without acknowledgment times out and drains a late error`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
-            val session = GrblMachineSession(transport, this, commandTimeout = 30.milliseconds)
-            session.connect()
+            val session = connected(this, transport)
             try {
-                assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { session.executeLine("\$I") }
-                assertEquals("?", transport.writes.receive())
-                assertEquals("\$I\n", transport.writes.receive())
+                transport.onWrite = { command ->
+                    if (command == "\$F+\n") transport.emit(fileListingLines.joinToString("\n", postfix = "\n"))
+                }
+                assertFailsWith<TimeoutCancellationException> { session.executeLine("\$F+") }
+                assertEquals("\$F+\n", transport.writes.receive())
+                assertEquals(fileListingLines.last(), session.state.value.lastMessage)
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertFalse(session.state.value.normalCommandsSynchronized)
                 assertFailsWith<CommandCorrelationException> { session.executeLine("\$G") }
                 assertEquals("Idle", session.queryStatus().executionState)
                 assertFalse(session.state.value.normalCommandsSynchronized) // status is not an acknowledgment
                 assertEquals("?", transport.writes.receive())
+                assertIs<RealtimeOutcome.Success>(session.feedHold())
+                assertEquals("!", transport.writes.receive())
                 transport.emit("error:9\n")
                 session.state.first { it.normalCommandsSynchronized }
             } finally { session.close(); session.awaitClosed() }
@@ -207,7 +241,7 @@ class GrblMachineSessionTest {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { autoStatus = false }
             val session = GrblMachineSession(transport, this, handshakeTimeout = 30.milliseconds)
-            assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { session.connect() }
+            assertFailsWith<TimeoutCancellationException> { session.connect() }
             session.awaitClosed()
             assertTrue(transport.closed)
         }
