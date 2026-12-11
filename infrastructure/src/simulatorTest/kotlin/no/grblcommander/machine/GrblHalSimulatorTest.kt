@@ -1,35 +1,35 @@
 package no.grblcommander.machine
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import no.grblcommander.machine.session.CommandCorrelationException
+import no.grblcommander.machine.session.CommunicationEvent
+import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.MachineSnapshot.Connection
+import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.machine.transport.tcp.TcpTransport
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.net.ConnectException
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.yield
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import no.grblcommander.machine.session.GrblMachineSession
-import no.grblcommander.machine.session.CommandCorrelationException
-import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.session.RealtimeOutcome
-import no.grblcommander.machine.session.RealtimeCommand
-import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.transport.tcp.TcpTransport
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -48,7 +48,7 @@ class GrblHalSimulatorTest {
             .redirectOutput(log.toFile())
             .start()
 
-        suspend fun connect(scope: CoroutineScope): GrblMachineSession = withTimeout(10_000) {
+        suspend fun connect(scope: CoroutineScope): GrblMachineSession = withTimeout(10_000.milliseconds) {
             while (true) {
                 check(process.isAlive) { "Simulator exited with ${process.exitValue()}" }
                 val session = GrblMachineSession(
@@ -89,7 +89,7 @@ class GrblHalSimulatorTest {
         val simulator = Simulator(directory)
         var session: GrblMachineSession? = null
         try {
-            withTimeout(20_000) {
+            withTimeout(20_000.milliseconds) {
                 val connected = simulator.connect(this)
                 session = connected
                 assertEquals(Connection.CONNECTED, connected.state.value.connection)
@@ -123,7 +123,7 @@ class GrblHalSimulatorTest {
             withContext(NonCancellable) {
                 try {
                     session?.close()
-                    withTimeout(3_000) { session?.awaitClosed() }
+                    withTimeout(3_000.milliseconds) { session?.awaitClosed() }
                 } finally { simulator.close() }
             }
             assertFalse(simulator.process.isAlive)
@@ -135,7 +135,7 @@ class GrblHalSimulatorTest {
         val simulator = Simulator(directory)
         var session: GrblMachineSession? = null
         try {
-            withTimeout(30_000) {
+            withTimeout(30_000.milliseconds) {
                 supervisorScope {
                     val connected = simulator.connect(sessionScope)
                     session = connected
@@ -157,7 +157,7 @@ class GrblHalSimulatorTest {
                     assertEquals(1, blocking.status?.alarmCode)
                     simulator.process.outputStream.write('x'.code) // explicitly remove the simulated cause
                     simulator.process.outputStream.flush()
-                    withTimeout(5_000) {
+                    withTimeout(5_000.milliseconds) {
                         while (connected.queryStatus().fields["Pn"]?.contains('X') == true) delay(SIMULATOR_POLL_INTERVAL)
                     }
                     assertIs<RealtimeOutcome.Success>(connected.reset()) // same transport; no reconnect, replay, unlock or homing
@@ -183,7 +183,7 @@ class GrblHalSimulatorTest {
             withContext(NonCancellable) {
                 try {
                     session?.close()
-                    withTimeout(3_000) { session?.awaitClosed() }
+                    withTimeout(3_000.milliseconds) { session?.awaitClosed() }
                 } finally { simulator.close() }
             }
             assertFalse(simulator.process.isAlive)

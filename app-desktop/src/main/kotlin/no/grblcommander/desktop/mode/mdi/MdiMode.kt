@@ -9,29 +9,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
-import no.grblcommander.machine.session.MachineSnapshot
-import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
-import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
+import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.navigation.*
+import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
+import java.time.Instant
 
 class MdiMode(
     private val controller: Controller,
@@ -70,11 +70,11 @@ class MdiMode(
         ),
     )
     private val requestsRealtimeCycleStart get() =
-        dispatchPaused || connectionState.status?.state?.type == ControllerStateType.HOLD
+        dispatchPaused || connectionState.inState(ControllerStateType.HOLD)
 
     private fun canCycleStart(): Boolean =
         if (requestsRealtimeCycleStart) {
-            connected && !cycleStartPending && connectionState.status?.state?.type != ControllerStateType.RUN
+            connected && !cycleStartPending && !connectionState.inState(ControllerStateType.RUN)
         } else {
             !controlsBusy && startBlockReason(connectionState) == null
         }
@@ -86,7 +86,7 @@ class MdiMode(
         state.resetRequired -> "Controller reset is required before sending commands."
         !state.normalCommandsSynchronized -> "Waiting for command responses to synchronize."
         state.alarmCode != null -> "Controller alarm blocks Cycle Start."
-        state.status?.state?.type != ControllerStateType.IDLE -> "Cycle Start requires the controller to be Idle."
+        !state.inState(ControllerStateType.IDLE) -> "Cycle Start requires the controller to be Idle."
         editor.source.isEmpty() -> "Press Enter to add a line before starting."
         else -> null
     }
@@ -170,7 +170,7 @@ class MdiMode(
                             Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!editingLocked && currentConnection.status?.state?.type != ControllerStateType.HOLD) {
+                        if (!editingLocked && !currentConnection.inState(ControllerStateType.HOLD)) {
                             startBlockReason(currentConnection)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }
@@ -217,7 +217,7 @@ class MdiMode(
         return when (progress.phase) {
             GCodeOperation.Phase.READY -> "Starting MDI"
             GCodeOperation.Phase.RUNNING -> {
-                val label = if (connectionState.status?.state?.type == ControllerStateType.HOLD) "Held" else "Running"
+                val label = if (connectionState.inState(ControllerStateType.HOLD)) "Held" else "Running"
                 "$label · $position$dispatch"
             }
             GCodeOperation.Phase.COMPLETED -> "Completed"

@@ -24,8 +24,9 @@ permanently retire the buffer, and local disposal sends no realtime control.
 
 The public `Controller` owns one machine session. `state` publishes the
 session's `MachineSnapshot`, including connection health and the timestamp of
-the last observation. `statusIsFresh()` checks connectivity and observation
-age. `sessionIdentity` identifies the last attempted session and
+the last observation. `statusIsFresh()` requires a connected snapshot with a
+[fresh observation](grbl-session.md#status-freshness).
+`sessionIdentity` identifies the last attempted session and
 `selectedEndpoint` tracks the selected endpoint. `disconnect()` closes the
 connection and retains its endpoint. `reconfigure(endpoint)` selects an
 endpoint without connecting. A replacement begins after the old handshake,
@@ -72,6 +73,8 @@ One status poller starts after handshake, waits [200 ms](https://github.com/terj
 status write and pauses while reset owns its handshake. Alarms and uncertain
 normal correlation still permit status requests. The session reader parses
 reports and publishes the observations used by Controller and its clients.
+A [transport lease](grbl-session.md#exclusive-transport-leases) makes poll
+requests unavailable at the session and the poller continues at its normal cadence.
 
 `traffic` is a nonblocking stream with 1,024 extra slots. The Controller
 subscribes before the connection handshake and collects the remaining session

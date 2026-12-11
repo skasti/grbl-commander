@@ -2,8 +2,10 @@
 
 ## Prerequisites
 
-Install JDK 21 and Gradle 9.8.2. Run the commands below from the repository root.
-The repository uses a system Gradle installation.
+Install JDK 21 and run the commands below from the repository root. The commands
+use a local Gradle 9.8.2 installation. To use the wrapper, replace `gradle` with
+`./gradlew` on Linux or `.\gradlew.bat` on Windows. The wrapper downloads Gradle
+9.8.2 as needed.
 
 ## Build and test
 

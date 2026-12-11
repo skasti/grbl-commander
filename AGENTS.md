@@ -236,6 +236,9 @@ for screen placement, shared UI dependencies, names and source files.
 - Use the first line of the commit message to state the main purpose as a
   concise, imperative sentence. Add a body when the reason for the change or
   other context would help a reviewer.
+- Before each commit, optimize imports in every changed Kotlin file included in
+  the commit. Use the IDE's Optimize Imports action or an equivalent import-only
+  tool to remove unused imports and order the remaining imports.
 - Prefixes such as `fix:`, `feat:` and `chore:` are optional.
 
 For example, `Migrate serial-communication-related components to transport.serial`

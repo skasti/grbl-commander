@@ -15,21 +15,21 @@ import no.grblcommander.machine.session.MachineSnapshot
 class WorkflowOperation<T> internal constructor(
     private val admission: (MachineSnapshot) -> Boolean = ::manualReady,
     private val allowsCycleStart: Boolean = true,
-    internal override val needsFreshReportAfterRetirement: Boolean = true,
+    override val needsFreshReportAfterRetirement: Boolean = true,
     private val work: suspend CoroutineScope.(MachineSession, Long, (T) -> Unit) -> T,
 ) : Operation() {
     private val result = CompletableDeferred<T>()
     private val latest = MutableStateFlow<T?>(null)
     val results = latest.asStateFlow()
 
-    internal override fun canStart(snapshot: MachineSnapshot) = admission(snapshot)
+    override fun canStart(snapshot: MachineSnapshot) = admission(snapshot)
 
-    internal override fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit {
+    override fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit {
         check(allowsCycleStart) { "Cycle Start is unavailable during this operation" }
         return super.prepareCycleStart(snapshot)
     }
 
-    internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
+    override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
         try {
             val completed = work(scope, session, epoch) { latest.value = it }
             latest.value = completed
@@ -40,7 +40,7 @@ class WorkflowOperation<T> internal constructor(
         }
     }
 
-    internal override fun retired(cause: Throwable?) {
+    override fun retired(cause: Throwable?) {
         if (cause != null) result.completeExceptionally(cause)
     }
 
@@ -60,4 +60,4 @@ internal suspend fun <T> CoroutineScope.withCommands(
 }
 
 private fun manualReady(snapshot: MachineSnapshot) = snapshot.protocolReady() &&
-    snapshot.status?.state?.type in setOf(ControllerStateType.IDLE, ControllerStateType.ALARM, ControllerStateType.CHECK)
+    snapshot.inState(ControllerStateType.IDLE, ControllerStateType.ALARM, ControllerStateType.CHECK)

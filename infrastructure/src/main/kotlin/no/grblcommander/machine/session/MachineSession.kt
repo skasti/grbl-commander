@@ -1,10 +1,13 @@
 package no.grblcommander.machine.session
 
-import java.io.Closeable
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.transport.TransportLease
+import java.io.Closeable
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
 interface MachineSession : Closeable {
@@ -70,6 +73,19 @@ interface MachineSession : Closeable {
         RealtimeOutcome.Unavailable("Firmware Stop is unavailable for this session")
     /** Request and await a subsequent controller report, independently of normal commands. */
     suspend fun queryStatus(): ControllerStatus
+    /**
+     * Borrow the connected byte stream if the synchronized session has a fresh Idle observation
+     * at handover. [acquisitionTimeout] bounds waiting for command and I/O access.
+     * The timeout defaults to one second and must be finite and positive. Closing runs
+     * optional [cleanup] once with exclusive access to the lease after started I/O settles.
+     * The caller owns protocol
+     * cleanup, including its timeout and error handling.
+     */
+    suspend fun acquireTransportLease(
+        acquisitionTimeout: Duration = 1.seconds,
+        cleanup: (suspend (TransportLease) -> Unit)? = null,
+    ): TransportLease = throw UnsupportedOperationException("Transport leasing is unavailable for this session")
+
     /** Close is idempotent; wait for owned coroutines after closing when disposing a service. */
     suspend fun awaitClosed()
 }

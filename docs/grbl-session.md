@@ -61,6 +61,13 @@ type `ALARM` and codes `3` and `5`. The raw `executionState` retains the full
 token, including suffixes that are not numeric. Unknown mode names remain
 available in the raw token and map to type `UNKNOWN`.
 
+### Status freshness
+
+`MachineSnapshot.isFresh()` requires a `reportedAt` timestamp from three
+seconds before the current time through the current time, inclusive.
+Consumers combine freshness with connection health before treating an
+observation as live.
+
 ## Handshake and command acknowledgment
 
 `GrblMachineSession` accepts finite, positive `kotlin.time.Duration` values for
@@ -97,6 +104,48 @@ The correlated acknowledgment carries the status-report sequence at receipt. A
 consumer can distinguish a later report even when both lines arrive in one read.
 
 The session timestamps the first report of each valid `Ln` value with that report’s observation time. Repeated values retain the timestamp. Missing or invalid values and invalidated status observations clear it.
+
+## Exclusive transport leases
+
+Infrastructure consumers may acquire a `TransportLease` from the current
+`MachineSession`. The byte view in `machine.transport` enforces revocation and
+coordinates I/O during release. The session owns admission and handover.
+Acquisition waits for the normal command exchange, writer and reader within the
+caller's deadline. With those resources held,
+the session checks that it is connected and synchronized, with no pending
+acknowledgment, recovery or active lease. The decoder must be at a line boundary
+and the existing snapshot must show [fresh](#status-freshness) Idle.
+Acquisition rejects an ineligible state immediately at that check. It does not
+request or wait for a status report. The handover invalidates the previous
+command epoch and the published status observation.
+
+A lease grants byte reads and writes on the same transport. The borrower
+owns its exchange and restores ordinary GRBL framing. The session pauses
+ordinary parsing and checks connection and lease availability together before
+admitting polling, ordinary commands or realtime commands. Realtime requests
+return `Unavailable` if the lease holds the stream at admission. Realtime byte
+writes check availability after acquiring the writer mutex. Explicit status queries
+also check availability after acquiring the status query mutex and after receiving
+a report. Admitted raw reads and writes
+report transport results and exceptions directly to the borrower. The session's
+connection state can remain stale until ordinary I/O resumes. Use the independent
+physical emergency stop in an emergency. Session disposal closes the underlying
+transport, invalidates the view and cancels any running cleanup.
+
+The acquisition timeout defaults to one second and must be finite and positive.
+The borrower calls
+`close()` to start returning the lease. Closing waits for started I/O and
+runs the optional `cleanup` callback once, with the lease still
+valid and ordinary session I/O paused. After calling `close()`, the borrower
+uses the lease only inside the callback. The borrower owns any protocol-specific
+cleanup, including trailing bytes, timeouts and error handling.
+
+When the callback finishes or fails, or when no callback was supplied, the
+lease revokes access, waits for remaining I/O and returns the stream. The
+session resumes ordinary parsing and handles any connection loss through its
+usual I/O checks. The next ordinary status report repopulates the machine
+observation. `awaitReleased()` waits for handover or session disposal. It
+does not report the outcome of the borrower’s protocol cleanup.
 
 ## Alarms and command correlation
 
@@ -193,12 +242,13 @@ Ordinary `?` remains available on controllers without that extension.
 
 ## Realtime control and connection loss
 
-Status and real-time writes bypass normal admission and acknowledgment waits.
+Status and real-time writes bypass normal admission and acknowledgment waits
+when the transport is available to the ordinary protocol.
 The session serializes each realtime byte and checks the connection at its
 writer. For `cycleStart()`, it also checks the latest status and
-command synchronization. The report must be no more than three seconds old,
-with completed Hold:0 or Idle. An alarm or
-unresolved Stop or Reset blocks Cycle Start.
+command synchronization. The report must be [fresh](#status-freshness) and
+show completed Hold:0 or Idle. An alarm or unresolved Stop or Reset blocks
+Cycle Start.
 
 `sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
 `RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
@@ -216,8 +266,7 @@ Hold, Cycle Start or overrides normally. No real-time error is retried.
 Recoverable/local errors and cancellation preserve a usable transport and are
 reported separately in `lastRealtimeFailure`. Actual I/O loss and reader/framing
 failure mark the connection FAILED. A missed status response alone does not
-close a usable transport. Consumers must check `reportedAt` and connection health
-before treating retained observations as live. Close cancels owned coroutines.
+close a usable transport. Close cancels owned coroutines.
 `awaitClosed()` joins them. Parent cancellation closes the owned session.
 
 There is no generic resynchronization guarantee from a status report, delay, empty line or
@@ -229,11 +278,12 @@ pinned source findings and simulator versus in-memory verification coverage.
 ## Firmware Stop
 
 `stop()` uses grblHAL's experimental Ctrl+Y (`0x19`). The attempt requires
-identified grblHAL and a recent Idle, Run, Hold or Door report. The session
-installs its command barrier before waiting for the writer. Unsent requests
-from the old epoch cannot write once the writer becomes available. A known
-unsent rejection reports an unavailable Stop. An ambiguous write or missing
-confirmation keeps ordinary dispatch restricted on that session.
+identified grblHAL and a [fresh](#status-freshness) Idle, Run, Hold or Door
+report. The session installs its command barrier before waiting for the
+writer. Unsent requests from the old epoch cannot write once the writer
+becomes available. A known unsent rejection reports an unavailable Stop.
+An ambiguous write or missing confirmation keeps ordinary dispatch restricted
+on that session.
 
 At grblHAL Core revision `a53a16a`, the realtime byte handler clears the
 input line and cancels buffered input. The foreground Stop handler sets

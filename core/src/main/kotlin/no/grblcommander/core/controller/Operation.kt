@@ -1,6 +1,5 @@
 package no.grblcommander.core.controller
 
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +9,7 @@ import kotlinx.coroutines.launch
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
+import java.util.concurrent.atomic.AtomicReference
 
 /** A single-use reservation of the Controller's ordinary command stream. */
 abstract class Operation internal constructor() {
@@ -24,7 +24,7 @@ abstract class Operation internal constructor() {
 
     /** Validate Cycle Start for this operation and return its reaction to a successful write. */
     internal open fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit {
-        check(snapshot.status?.state?.type == ControllerStateType.HOLD) { "Active operation does not permit Cycle Start from Idle" }
+        check(snapshot.inState(ControllerStateType.HOLD)) { "Active operation does not permit Cycle Start from Idle" }
         return {}
     }
     internal open fun started() {}
