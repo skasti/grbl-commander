@@ -3,6 +3,8 @@ package no.grblcommander.filesystem.grbl
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.FileExtension
@@ -16,26 +18,6 @@ import no.grblcommander.machine.firmware.OptionKey
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.MachineSession
-
-/**
- * Called under the application's ordinary command reservation. Each later list request must use
- * the same session under a fresh reservation, which supplies that operation's command epoch.
- */
-suspend fun discoverGrblRoots(
-    session: MachineSession,
-    epoch: Long,
-    listInSession: suspend (suspend (Long) -> List<FileSystemEntry>) -> List<FileSystemEntry>,
-): List<Folder> {
-    val protocol = storageProtocol(session.firmwareInfo)
-    val paths = when (protocol) {
-        StorageProtocol.VFS -> GrblStorageReports.mounts(session.request("\$FI", epoch))
-        StorageProtocol.LEGACY_SD -> {
-            session.legacyEntries(epoch) // Verify the command even when the card reports no files.
-            listOf("/")
-        }
-    }
-    return GrblFileSystem(session, protocol, "/" in paths, listInSession).roots(paths)
-}
 
 private enum class StorageProtocol { VFS, LEGACY_SD }
 
@@ -54,13 +36,23 @@ private fun storageProtocol(info: FirmwareInfo): StorageProtocol {
     )
 }
 
-private class GrblFileSystem(
-    private val session: MachineSession,
-    private val protocol: StorageProtocol,
-    private val hasMountedRoot: Boolean,
-    private val listInSession: suspend (suspend (Long) -> List<FileSystemEntry>) -> List<FileSystemEntry>,
-) {
-    fun roots(paths: List<String>): List<Folder> = paths.map { GrblFolder(it, it, null) }
+/** Filesystem handles and directory navigation for a single machine session. */
+class GrblFileSystem(private val session: MachineSession) {
+    private val directoryAccess = Mutex()
+
+    suspend fun discoverRoots(): List<Folder> {
+        val epoch = session.normalCommandEpoch
+        val protocol = storageProtocol(session.firmwareInfo)
+        val paths = when (protocol) {
+            StorageProtocol.VFS -> GrblStorageReports.mounts(session.request("\$FI", epoch))
+            StorageProtocol.LEGACY_SD -> {
+                session.legacyEntries(epoch) // Verify the command even when the card reports no files.
+                listOf("/")
+            }
+        }
+        val hasMountedRoot = "/" in paths
+        return paths.map { GrblFolder(it, it, null, protocol, hasMountedRoot) }
+    }
 
     private suspend fun readEntries(epoch: Long) = GrblStorageReports.entries(session.request("\$F+", epoch))
 
@@ -73,14 +65,14 @@ private class GrblFileSystem(
         val restore = directoryCommand(original)
         // On current VFS builds "/" can be a hidden placeholder which rejects $CWD.
         // Confirm that it can be restored before leaving it when no mount at "/" was reported.
-        if (original == "/" && !hasMountedRoot) session.request(restore, epoch)
+        if (original == "/" && !folder.hasMountedRoot) session.request(restore, epoch)
         currentCoroutineContext().ensureActive()
 
         var restoreRequired = false
         var failure: Throwable? = null
         try {
             // Settle each admitted exchange without abandoning its acknowledgment. Cancellation
-            // can then restore CWD with the same reservation and epoch before they are released.
+            // can then restore CWD in the same epoch before another listing enters.
             withContext(NonCancellable) {
                 val reply = session.executeLine(
                     change, epoch,
@@ -141,8 +133,11 @@ private class GrblFileSystem(
             val parts = GrblStorageReports.segments(path.removePrefix(prefix))
             val name = parts.first()
             if (name !in children) {
-                children[name] = if (parts.size > 1 || size == null) GrblFolder(prefix + name, name, folder)
-                else GrblFile(name, size, folder)
+                children[name] = if (parts.size > 1 || size == null) {
+                    GrblFolder(prefix + name, name, folder, folder.protocol, folder.hasMountedRoot)
+                } else {
+                    GrblFile(name, size, folder)
+                }
             }
         }
         return children.values.toList()
@@ -155,17 +150,21 @@ private class GrblFileSystem(
     private fun directoryPathSupported(path: String): Boolean =
         '\\' !in path && GrblProtocol.commandValidationError("\$CWD=$path") == null
 
-    private inner class GrblFolder(val path: String, override val name: String, override val folder: Folder?) : Folder {
+    private inner class GrblFolder(
+        val path: String,
+        override val name: String,
+        override val folder: Folder?,
+        val protocol: StorageProtocol,
+        val hasMountedRoot: Boolean,
+    ) : Folder {
         override val modifiedAt = null
         override val permissions = Permissions(
             read = protocol == StorageProtocol.LEGACY_SD || directoryPathSupported(path), write = false, delete = false,
         )
 
-        override suspend fun list(): List<FileSystemEntry> = listInSession { epoch ->
-            when (protocol) {
-                StorageProtocol.VFS -> listCurrent(this, epoch)
-                StorageProtocol.LEGACY_SD -> listLegacy(this, epoch)
-            }
+        override suspend fun list(): List<FileSystemEntry> = when (protocol) {
+            StorageProtocol.VFS -> directoryAccess.withLock { listCurrent(this, session.normalCommandEpoch) }
+            StorageProtocol.LEGACY_SD -> listLegacy(this, session.normalCommandEpoch)
         }
 
         override suspend fun createFile(name: String, content: ByteArray): File =

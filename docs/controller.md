@@ -39,8 +39,8 @@ completion policies. `run(operation)` verifies a fresh report and exclusive
 ownership before it starts the supplied operation under the session lifetime.
 `executeLine(command)` uses a single-command workflow. See
 [operation behavior](machine-operations.md#source-owned-controller-operations).
-[Storage discovery and listing](filesystem.md#grblhal-controller-storage)
-use this same reservation and bind returned handles to the owning session.
+The Controller creates one [grblHAL filesystem](filesystem.md#grblhal-controller-storage)
+for each session and delegates storage discovery to that instance.
 
 `connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
 post-connect choices and per-attempt reset consent. Startup reserves setup

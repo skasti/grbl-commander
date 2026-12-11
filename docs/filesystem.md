@@ -86,15 +86,15 @@ when its VFS supplies no open-directory error. Such a reply cannot establish
 whether the card is empty or unavailable. An explicit command rejection,
 malformed report, or unavailable session fails the request.
 
-The [Controller reservation](controller.md#session-and-execution-ownership)
-covers the entire browse request, including restoration of a working
-directory changed by the request. Browsing requires fresh synchronized Idle
-without a reported SD job. Status polling uses the usual session path.
-Navigation requires a working directory that the firmware can restore, which
-can exclude the VFS placeholder `/` on builds with only non-root mounts.
-Paths that cannot be encoded as a single ordinary command are unavailable for
-navigation. Reset, transport loss or loss of command correlation can prevent
-restoration. Independent firmware clients can change the shared working directory.
+The backend uses the bound session's ordinary command admission and response
+correlation. Status polling uses the usual session path. The filesystem
+coordinates its own requests that share firmware CWD through navigation,
+listing and restoration. Terminal commands and independent clients can still
+change the working directory. Navigation requires a directory that the
+firmware can restore, which can exclude the VFS placeholder `/` on builds
+with only non-root mounts. Paths that cannot be encoded as a single ordinary
+command are unavailable for navigation. Reset, transport loss or loss of
+command correlation can prevent restoration.
 
 Folder read permission describes the ability to list. File reads, writes,
 deletes and child creation are unavailable and raise `NotImplementedError`.

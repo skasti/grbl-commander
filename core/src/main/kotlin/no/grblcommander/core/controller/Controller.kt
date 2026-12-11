@@ -10,8 +10,7 @@ import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
 import no.grblcommander.filesystem.Folder
-import no.grblcommander.filesystem.grbl.discoverGrblRoots
-import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.filesystem.grbl.GrblFileSystem
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
 import java.time.Instant
@@ -39,6 +38,7 @@ class Controller(
     private enum class ConnectionPhase { HANDSHAKE, READY, CLOSING }
 
     private class Connection(val session: MachineSession, val traffic: ControllerTrafficHistory.Source) {
+        val fileSystem = GrblFileSystem(session)
         var phase = ConnectionPhase.HANDSHAKE
         var readyAfter = -1L
         lateinit var handshake: Deferred<Unit>
@@ -177,13 +177,8 @@ class Controller(
         }
     }
 
-    fun run(operation: Operation) = run(operation, expectedConnection = null)
-
-    private fun run(operation: Operation, expectedConnection: Connection?) = synchronized(gate) {
+    fun run(operation: Operation) = synchronized(gate) {
         val entry = readyConnection()
-        check(expectedConnection == null || expectedConnection === entry) {
-            "Controller session changed"
-        }
         check(active.value == null) { "Controller is busy" }
         val epoch = entry.session.normalCommandEpoch
         val snapshot = entry.session.state.value
@@ -213,47 +208,20 @@ class Controller(
             withCommands(session, epoch) { execute(command) }
         }
         run(operation)
-        return awaitWorkflow(operation, "Manual command caller cancelled")
-    }
-
-    /** Discover listing-only filesystem roots on the current controller session. */
-    suspend fun discoverStorage(): List<Folder> {
-        val entry = synchronized(gate) { readyConnection() }
-        return browseStorage(entry) { session, epoch ->
-            discoverGrblRoots(session, epoch) { list ->
-                browseStorage(entry) { _, listEpoch -> list(listEpoch) }
-            }
-        }
-    }
-
-    private suspend fun <T> browseStorage(
-        entry: Connection,
-        work: suspend (MachineSession, Long) -> T,
-    ): T {
-        currentCoroutineContext().ensureActive()
-        val operation = WorkflowOperation(
-            admission = { snapshot ->
-                snapshot.usable() && snapshot.inState(ControllerStateType.IDLE) &&
-                    snapshot.status?.fields?.containsKey("SD") == false
-            },
-            allowsCycleStart = false,
-            needsFreshReportAfterRetirement = false,
-        ) { session, epoch, _ -> work(session, epoch) }
-        run(operation, expectedConnection = entry)
-        return awaitWorkflow(operation, "Controller storage caller cancelled")
-    }
-
-    private suspend fun <T> awaitWorkflow(operation: WorkflowOperation<T>, cancellationReason: String): T {
         try {
             return operation.awaitResult()
         } catch (cancelled: CancellationException) {
             if (!currentCoroutineContext().isActive) {
-                operation.interrupt(cancellationReason)
+                operation.interrupt("Manual command caller cancelled")
                 withContext(NonCancellable) { operation.awaitFinished() }
             }
             throw cancelled
         }
     }
+
+    /** Discover listing-only filesystem roots on the current controller session. */
+    suspend fun discoverStorage(): List<Folder> =
+        synchronized(gate) { readyConnection().fileSystem }.discoverRoots()
 
     private suspend fun pollStatus(observedSession: MachineSession) {
         while (currentCoroutineContext().isActive) {

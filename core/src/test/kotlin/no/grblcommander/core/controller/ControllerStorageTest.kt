@@ -1,6 +1,8 @@
 package no.grblcommander.core.controller
 
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -128,12 +130,12 @@ class ControllerStorageTest {
     }
 
     @Test
-    fun longRecursiveListingKeepsPollingAndNormalCommandOwnership() = scenario(currentPlugin) { controller, transport ->
+    fun longRecursiveListingKeepsPolling() = scenario(currentPlugin) { controller, transport ->
         val root = discoverCurrent(controller, transport, "[FS:LittleFS@/littlefs]", "[FS:fatfs@/]")
         val listing = async { root.list() }
         transport.reply("\$PWD", "[CWD:/]")
         assertEquals("\$CWD=/littlefs\n", transport.nextNonStatusWrite())
-        assertFailsWith<IllegalStateException> { controller.executeLine("\$G") }
+        assertNull(controller.activeOperation.value)
         transport.emit("ok\n")
         transport.reply("\$PWD", "[CWD:/littlefs]")
         assertEquals("\$F+\n", transport.nextNonStatusWrite())
@@ -146,7 +148,7 @@ class ControllerStorageTest {
         transport.emit("$reports\n[FILE:/littlefs/tool-table.txt|SIZE:8]\nok\n")
 
         assertEquals("\$CWD=/\n", transport.nextNonStatusWrite())
-        assertFailsWith<IllegalStateException> { controller.executeLine("\$G") }
+        assertNull(controller.activeOperation.value)
         transport.emit("ok\n")
         assertEquals(listOf("parts", "tool-table.txt"), listing.await().map { it.name })
 
@@ -163,7 +165,42 @@ class ControllerStorageTest {
     }
 
     @Test
-    fun callerCancellationSettlesListingAndRestoresBeforeRetirement() = scenario(currentPlugin) { controller, transport ->
+    fun listingsFromSeparateDiscoveriesShareDirectoryCoordination() = scenario(currentPlugin) { controller, transport ->
+        val firstRoot = discoverCurrent(controller, transport, "[FS:LittleFS@/littlefs]", "[FS:fatfs@/]")
+        val secondRoot = discoverCurrent(controller, transport, "[FS:fatfs@/]")
+        val first = async { firstRoot.list() }
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$CWD=/littlefs")
+        transport.reply("\$PWD", "[CWD:/littlefs]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+
+        val second = async(start = CoroutineStart.UNDISPATCHED) { secondRoot.list() }
+        transport.emit("ok\n")
+        transport.reply("\$CWD=/")
+        assertTrue(first.await().isEmpty())
+
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$F+")
+        assertTrue(second.await().isEmpty())
+    }
+
+    @Test
+    fun discoveryUsesSessionAdmissionWhileApplicationWorkIsActive() = scenario(currentPlugin) { controller, transport ->
+        val terminal = async { controller.executeLine("\$G") }
+        assertEquals("\$G\n", transport.nextNonStatusWrite())
+        transport.statusReport = "<Run>"
+        transport.emit("<Run>\n")
+        controller.state.first { it.status?.executionState == "Run" }
+
+        val discovery = async(start = CoroutineStart.UNDISPATCHED) { controller.discoverStorage() }
+        transport.emit("ok\n")
+        transport.reply("\$FI", "[FS:fatfs@/]")
+        assertTrue(terminal.await().accepted)
+        assertEquals("/", discovery.await().single().name)
+    }
+
+    @Test
+    fun callerCancellationSettlesListingAndRestoresBeforeNextListing() = scenario(currentPlugin) { controller, transport ->
         val root = discoverCurrent(controller, transport, "[FS:fatfs@/]")
         val listing = launch { root.list() }
         transport.reply("\$PWD", "[CWD:/other]")
@@ -171,11 +208,17 @@ class ControllerStorageTest {
         transport.reply("\$PWD", "[CWD:/]")
         assertEquals("\$F+\n", transport.nextNonStatusWrite())
         listing.cancel()
-        assertFailsWith<IllegalStateException> { controller.executeLine("\$G") }
+        val next = async(start = CoroutineStart.UNDISPATCHED) { root.list() }
         transport.emit("ok\n")
         transport.reply("\$CWD=/other")
         listing.cancelAndJoin()
-        assertNull(controller.activeOperation.value)
+
+        transport.reply("\$PWD", "[CWD:/other]")
+        transport.reply("\$CWD=/")
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$F+")
+        transport.reply("\$CWD=/other")
+        assertTrue(next.await().isEmpty())
     }
 
     @Test
@@ -187,9 +230,13 @@ class ControllerStorageTest {
         transport.reply("\$PWD", "[CWD:/]")
         assertEquals("\$F+\n", transport.nextNonStatusWrite())
         val replacement = ConnectionTestTransport()
+        replacement.onWrite = { command ->
+            if (command == "?") replacement.emit(currentPlugin)
+        }
         controller.connect(GrblMachineSession(replacement, this))
         assertTrue(listing.await().isFailure)
-        assertFailsWith<IllegalStateException> { root.list() }
+        assertEquals("/", discoverCurrent(controller, replacement, "[FS:fatfs@/]").name)
+        assertFailsWith<IOException> { root.list() }
         assertTrue(transport.drainWrites().all { it == "?" })
         assertTrue(replacement.drainWrites().all { it == "?" })
     }

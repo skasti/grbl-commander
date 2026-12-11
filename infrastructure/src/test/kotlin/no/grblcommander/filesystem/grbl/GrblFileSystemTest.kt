@@ -24,9 +24,7 @@ class GrblFileSystemTest {
             val session = GrblMachineSession(transport, this)
             try {
                 session.connect()
-                val root = discoverGrblRoots(session, session.normalCommandEpoch) { list ->
-                    list(session.normalCommandEpoch)
-                }.single()
+                val root = GrblFileSystem(session).discoverRoots().single()
                 val file = assertProgramListing(root, 42)
                 assertFalse(file.permissions.read)
             } finally {

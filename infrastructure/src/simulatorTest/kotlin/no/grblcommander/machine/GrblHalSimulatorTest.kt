@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import no.grblcommander.filesystem.File
-import no.grblcommander.filesystem.grbl.discoverGrblRoots
+import no.grblcommander.filesystem.grbl.GrblFileSystem
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
@@ -239,9 +239,7 @@ class GrblHalSimulatorTest {
                 try {
                     assertTrue(session.executeLine("\$I+").accepted)
                     assertTrue(session.executeLine("\$CWD=/jobs").accepted)
-                    val roots = discoverGrblRoots(session, session.normalCommandEpoch) { list ->
-                        list(session.normalCommandEpoch)
-                    }
+                    val roots = GrblFileSystem(session).discoverRoots()
                     val root = roots.single { it.name == "/" }
                     val notes = assertIs<File>(root.list().single())
                     assertEquals("notes.dat", notes.name)
