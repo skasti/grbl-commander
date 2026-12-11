@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import no.grblcommander.machine.protocol.ControllerState
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
@@ -24,7 +25,7 @@ abstract class Operation internal constructor() {
 
     /** Validate Cycle Start for this operation and return its reaction to a successful write. */
     internal open fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit {
-        check(snapshot.status?.state?.type == ControllerStateType.HOLD) { "Active operation does not permit Cycle Start from Idle" }
+        check(snapshot.inState(ControllerState.HOLD_0)) { "Active operation does not permit Cycle Start from Idle" }
         return {}
     }
     internal open fun started() {}

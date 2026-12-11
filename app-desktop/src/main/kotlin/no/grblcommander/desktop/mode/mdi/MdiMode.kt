@@ -70,11 +70,11 @@ class MdiMode(
         ),
     )
     private val requestsRealtimeCycleStart get() =
-        dispatchPaused || connectionState.status?.state?.type == ControllerStateType.HOLD
+        dispatchPaused || connectionState.inState(ControllerStateType.HOLD)
 
     private fun canCycleStart(): Boolean =
         if (requestsRealtimeCycleStart) {
-            connected && !cycleStartPending && connectionState.status?.state?.type != ControllerStateType.RUN
+            connected && !cycleStartPending && !connectionState.inState(ControllerStateType.RUN)
         } else {
             !controlsBusy && startBlockReason(connectionState) == null
         }
@@ -86,7 +86,7 @@ class MdiMode(
         state.resetRequired -> "Controller reset is required before sending commands."
         !state.normalCommandsSynchronized -> "Waiting for command responses to synchronize."
         state.alarmCode != null -> "Controller alarm blocks Cycle Start."
-        state.status?.state?.type != ControllerStateType.IDLE -> "Cycle Start requires the controller to be Idle."
+        !state.inState(ControllerStateType.IDLE) -> "Cycle Start requires the controller to be Idle."
         editor.source.isEmpty() -> "Press Enter to add a line before starting."
         else -> null
     }
@@ -170,7 +170,7 @@ class MdiMode(
                             Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!editingLocked && currentConnection.status?.state?.type != ControllerStateType.HOLD) {
+                        if (!editingLocked && !currentConnection.inState(ControllerStateType.HOLD)) {
                             startBlockReason(currentConnection)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }
@@ -217,7 +217,7 @@ class MdiMode(
         return when (progress.phase) {
             GCodeOperation.Phase.READY -> "Starting MDI"
             GCodeOperation.Phase.RUNNING -> {
-                val label = if (connectionState.status?.state?.type == ControllerStateType.HOLD) "Held" else "Running"
+                val label = if (connectionState.inState(ControllerStateType.HOLD)) "Held" else "Running"
                 "$label · $position$dispatch"
             }
             GCodeOperation.Phase.COMPLETED -> "Completed"

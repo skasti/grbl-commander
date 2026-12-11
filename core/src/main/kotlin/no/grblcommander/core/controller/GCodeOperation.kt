@@ -64,7 +64,7 @@ class GCodeOperation internal constructor(
     private var holdRequest = 0L
     private var resumeAfter: Long? = null
 
-    internal override fun requestHold(sequence: Long) = synchronized(gate) {
+    override fun requestHold(sequence: Long) = synchronized(gate) {
         holdRequest++
         heldAfter = sequence
         resumeAfter = null
@@ -72,8 +72,8 @@ class GCodeOperation internal constructor(
         state.update { it.copy(dispatchPaused = it.phase == Phase.RUNNING) }
     }
 
-    internal override fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit = synchronized(gate) {
-        check(snapshot.status?.state?.type == ControllerStateType.HOLD || heldAfter?.let { snapshot.reportSequence > it } == true) {
+    override fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit = synchronized(gate) {
+        check(snapshot.inState(ControllerStateType.HOLD) || heldAfter?.let { snapshot.reportSequence > it } == true) {
             "Cycle Start requires Hold:0 or an Idle report newer than the requested Hold"
         }
         val request = holdRequest
@@ -84,12 +84,12 @@ class GCodeOperation internal constructor(
         }
     }
 
-    internal override val needsFreshReportAfterRetirement get() = progress.value.phase != Phase.COMPLETED
+    override val needsFreshReportAfterRetirement get() = progress.value.phase != Phase.COMPLETED
 
-    internal override fun canStart(snapshot: MachineSnapshot) =
-        snapshot.usable() && snapshot.status?.state?.type == ControllerStateType.IDLE
+    override fun canStart(snapshot: MachineSnapshot) =
+        snapshot.usable() && snapshot.inState(ControllerStateType.IDLE)
 
-    internal override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
+    override suspend fun execute(scope: CoroutineScope, session: MachineSession, epoch: Long) {
         CommandBuffer(session, bufferCapacity, epoch).use { buffer ->
             buffer.bindReport { command, outcome, snapshot -> record(command, outcome, snapshot, epoch) }
             synchronized(gate) {
@@ -132,11 +132,11 @@ class GCodeOperation internal constructor(
         }
     }
 
-    internal override fun started() {
+    override fun started() {
         state.value = Progress(Phase.RUNNING)
     }
 
-    internal override fun retired(cause: Throwable?) {
+    override fun retired(cause: Throwable?) {
         synchronized(gate) {
             currentBuffer = null
             state.update {
@@ -187,7 +187,6 @@ class GCodeOperation internal constructor(
         if (interruptionReason != null) return true
         if (snapshot.commandEpoch != epoch || !snapshot.usable()) return false
 
-        val controllerState = snapshot.status?.state?.type
         val sequence = snapshot.reportSequence
 
         if (!snapshot.isFresh(now)) {
@@ -196,9 +195,7 @@ class GCodeOperation internal constructor(
 
         val newObservation = sequence > observedSequence
         if (newObservation) observedSequence = sequence
-        if (resumeAfter?.let { sequence > it } == true &&
-            (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.IDLE)
-        ) {
+        if (resumeAfter?.let { sequence > it } == true && snapshot.inState(ControllerStateType.RUN, ControllerStateType.IDLE)){
             heldAfter = null
             resumeAfter = null
             currentBuffer?.resume()
@@ -207,13 +204,13 @@ class GCodeOperation internal constructor(
         state.update {
             val executing = program.lineNumbers[snapshot.status?.executingLineNumber]?.takeIf { line ->
                 val acknowledged = it.acknowledged ?: 0
-                newObservation && (controllerState == ControllerStateType.RUN || controllerState == ControllerStateType.HOLD) &&
+                newObservation && (snapshot.inState(ControllerStateType.RUN, ControllerStateType.HOLD)) &&
                     (line < acknowledged || (line == acknowledged && sequence > lastAckSequence)) &&
                     line > (it.executing ?: -1)
             } ?: it.executing
 
             val phase = if (it.phase == Phase.RUNNING
-                && controllerState == ControllerStateType.IDLE
+                && snapshot.inState(ControllerStateType.IDLE)
                 && sequence > finalAckSequence
             ) Phase.COMPLETED else it.phase
             it.copy(
