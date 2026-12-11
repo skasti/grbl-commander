@@ -9,7 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
 import no.grblcommander.configuration.ControllerEndpointPreferences
-import no.grblcommander.machine.transport.SerialConfiguration
+import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 class ControllerEndpointSettingsTest {
     private fun preferences(test: (Preferences) -> Unit) {

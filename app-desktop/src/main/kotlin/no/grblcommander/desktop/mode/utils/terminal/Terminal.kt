@@ -39,13 +39,15 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.onSubscription
 import androidx.compose.runtime.snapshots.Snapshot
-import no.grblcommander.core.connection.ControllerSettings
+import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.core.connection.ControllerTraffic
 import no.grblcommander.core.connection.description
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
@@ -53,13 +55,18 @@ import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Persistent Util root, observing the application connection rather than owning I/O. */
-class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
+class Terminal(
+    private val settings: DesktopConnectionSettings,
+    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
+) : Screen<Unit>(Unit) {
     private val connection get() = settings.connection
     internal val filters = TerminalFilters()
     internal var prompt by mutableStateOf(TextFieldValue())
@@ -77,8 +84,8 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
     private var scope: CoroutineScope? = null
     private val realtimeBusy = mutableStateMapOf<BottomSoftKeySlot, Boolean>()
     private var observedState by mutableStateOf(connection.state.value)
-    private var now by mutableStateOf(java.time.Instant.now())
-    private val connected get() = observedState.let { !it.closing && it.snapshot.connection == Connection.CONNECTED }
+    private var fresh by mutableStateOf(false)
+    private val connected get() = observedState.let { it.connection == Connection.CONNECTED }
 
     private var filtersOpen by mutableStateOf(false)
     private var copySelection by mutableStateOf<(() -> Unit)?>(null)
@@ -98,13 +105,13 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1) { connection.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = { realtimeBusy[BottomSoftKeySlot.F1] != true && observedState.canCycleStart(now) }, repeatable = false),
-                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2) { connection.sendRealtime(RealtimeCommand.FEED_HOLD) } }, enabled = { connected && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1, "Cycle Start") { connection.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = ::canCycleStart, repeatable = false),
+                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2, "Feed Hold") { connection.sendRealtime(RealtimeCommand.FEED_HOLD) } }, enabled = { connected && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { connected && !observedState.snapshot.resetInProgress && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { connected && !observedState.resetInProgress && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("Copy selected\ntext", action = { copySelection?.invoke() }, enabled = { selectedText.isNotEmpty() && copySelection != null }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("🧹\nClear view", action = ::clearView, repeatable = false),
             ),
@@ -116,6 +123,12 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
     )
     override val bottomKeys get() = if (filtersOpen) filterKeys else bottomPages.keys
 
+    private fun canCycleStart(): Boolean {
+        val state = observedState.status?.state ?: return false
+        return realtimeBusy[BottomSoftKeySlot.F1] != true && connected && fresh &&
+            (state.type == ControllerStateType.IDLE || (state.type == ControllerStateType.HOLD && state.code == 0))
+    }
+
     private fun clearView() {
         clearedThrough = connection.trafficCursor
         Snapshot.withMutableSnapshot { history.clearView() }
@@ -126,21 +139,22 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
         if (screenStack.top === this) ControllerConnectionSettings(settings).open(this)
     }
 
-    private fun realtime(slot: BottomSoftKeySlot, action: suspend () -> Unit) {
-        if (!connected || realtimeBusy[slot] == true || screenStack.top !== this) return
+    private fun realtime(slot: BottomSoftKeySlot, name: String, action: suspend () -> RealtimeOutcome) {
+        if (realtimeBusy[slot] == true || screenStack.top !== this) return
         realtimeBusy[slot] = true
-        scope?.launch {
-            try { action() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { localError = "Local control failure; result may be uncertain: ${error.message}" }
-            finally { realtimeBusy[slot] = false }
+        scope?.launch(Dispatchers.Main) {
+            try {
+                reportRealtimeOutcome(name, action())
+            } finally {
+                realtimeBusy[slot] = false
+            }
         } ?: run { realtimeBusy[slot] = false }
     }
 
     private fun confirmReset() {
-        if (!connected || connection.state.value.snapshot.resetInProgress || screenStack.top !== this) return
+        if (!connected || connection.state.value.resetInProgress || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) realtime(BottomSoftKeySlot.F1) { connection.reset() }
+            if (confirmed) realtime(BottomSoftKeySlot.F1, "Soft Reset") { connection.reset() }
         }
     }
 
@@ -150,10 +164,6 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
         try {
             GrblProtocol.encodeCommand(entered.text)
         } catch (error: Exception) { localError = error.message; return }
-        connection.state.value.commandBlockReason()?.let { reason ->
-            localError = reason
-            return
-        }
         submitting = true // Set before launch: IME and key callbacks cannot admit twice.
         localError = null
         scope?.launch {
@@ -164,8 +174,10 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
                     prompt = TextFieldValue()
                     historyIndex = commands.size
                 }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                localError = "Command interrupted and its outcome is unknown. Inspect traffic before submitting again."
+            } catch (error: Exception) {
                 localError = "Command rejected or result uncertain; inspect traffic before submitting again: ${error.message}"
             } finally { submitting = false }
         } ?: run { submitting = false }
@@ -210,8 +222,11 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
             // Confine incremental UI mutations to the actual desktop UI dispatcher.
             withContext(Dispatchers.Main) { observeTraffic() }
         }
-        val clock = rememberCurrentTime()
-        SideEffect { now = clock; observedState = state }
+        rememberCurrentTime()
+        val endpoint by connection.selectedEndpoint.collectAsState()
+        val active by connection.activeOperation.collectAsState()
+        val statusFresh = connection.statusIsFresh()
+        SideEffect { fresh = statusFresh; observedState = state }
         val lines = history
         val list = rememberLazyListState()
         var userScrollingDown by remember { mutableStateOf(false) }
@@ -255,9 +270,9 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
                 val keyboardWidth = minOf(400.dp, maxWidth * .40f) + keypadPanelMargin * 2f
                 Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${state.snapshot.connection} · ${state.endpoint?.description() ?: "No endpoint"} · ${state.snapshot.status?.executionState ?: "Unknown"}")
-                        if (state.reportIsStale(clock)) Text("Machine state is stale or unavailable.", color = MaterialTheme.colorScheme.tertiary)
-                        state.snapshot.alarmCode?.let { Text("Controller alarm: $it", color = MaterialTheme.colorScheme.error) }
+                        Text("${state.connection} · ${endpoint?.description() ?: "No endpoint"} · ${state.status?.executionState ?: "Unknown"}")
+                        if (!statusFresh) Text("Machine state is stale or unavailable.", color = MaterialTheme.colorScheme.tertiary)
+                        state.alarmCode?.let { Text("Controller alarm: $it", color = MaterialTheme.colorScheme.error) }
                         if (history.missed > 0) Text("${history.missed} traffic events missed")
                         Column(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF101419)).padding(8.dp)) {
                             LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(scrollObserver).testTag("terminal-log")) {
@@ -306,7 +321,11 @@ class Terminal(private val settings: ControllerSettings) : Screen<Unit>(Unit) {
                         }
                         Text("Commands can move the machine. Enter submits one line; ok acknowledges reception, not completed motion.", style = MaterialTheme.typography.bodySmall)
                         if (submitting) Text("Awaiting command acknowledgment…")
-                        val commandBlock = state.commandBlockReason(clock)
+                        val commandBlock = when {
+                            state.resetRequired -> "Controller reset is required before sending commands."
+                            active != null -> "A machine operation still owns the command stream."
+                            else -> null
+                        }
                         commandBlock?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         localError?.takeUnless { it == commandBlock }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }

@@ -1,8 +1,11 @@
 # GRBL transports and machine session
 
 The machine packages in `:infrastructure` implement the GRBL communication
-boundary. The [application connection](controller-connection.md) owns session
-lifetime and [aggregates traffic](controller-connection.md#traffic-aggregation-and-retention)
+boundary. `machine.transport` defines the shared byte-transport contract;
+`machine.transport.tcp` owns TCP I/O, and `machine.transport.serial` owns serial
+I/O, configuration and discovery. The
+[application connection](controller-connection.md) owns session lifetime and
+[aggregates traffic](controller.md#polling-and-traffic)
 from the session events documented here.
 
 ## Transport lifecycle
@@ -22,6 +25,10 @@ no bytes. Native driver calls may delay cancellation until the driver returns.
 Serial lifecycle tests use an injected native adapter. Physical ports are not
 verified.
 
+TCP and serial connection/write timeout settings are finite, positive
+`kotlin.time.Duration` values. Both transports default each timeout to five
+seconds.
+
 Serial native open seeds requested DTR/RTS levels before opening and checks both
 levels after opening. This never alternates levels to generate a reset pulse.
 Fake-native policy tests cover ordering and failure. Physical USB line behavior
@@ -33,18 +40,41 @@ remains unverified. Native adapter semantics follow the
 `GrblProtocol` parses acknowledgments, numeric errors/alarms, startup
 banners and status reports, retaining optional/unknown fields. Incremental
 CR/LF decoding bounds each response line to 4096 bytes. Normal commands are
-restricted to a nonblank line of at most 120 printable ASCII bytes. Embedded
-realtime bytes are rejected.
+restricted to a nonblank line of at most 120 printable ASCII bytes before the
+line feed (`GrblProtocol.MAX_COMMAND_LENGTH`). Embedded realtime bytes are
+rejected.
 `MachineSession` defines the application-facing connection, line acknowledgment,
 real-time and status-query API. The session publishes immutable `MachineSnapshot` values via read-only
 `StateFlow`. Reports include execution state, optional machine and work
 positions, coordinate offset, optional and unknown fields, the observation
 timestamp and explicit connection health. `ControllerStatus.executingLineNumber` exposes
-the sampled `Ln` value from that report. A missing or invalid value yields
-`null`. The observation does not establish acknowledgment or completion. An application must distinguish
-retained observations, stale reports and live data.
+the sampled `Ln` value from that report. The valid range is 0 through
+10,000,000 (`GrblProtocol.MAX_LINE_NUMBER`). A missing or invalid value yields
+`null`. The observation does not establish acknowledgment or completion. An
+application must distinguish retained observations, stale reports and live data.
+
+`ControllerStatus.executionState` retains the raw mode token for display, while
+`ControllerStatus.state` exposes a case-insensitive `ControllerState` with a
+`ControllerStateType` and an optional integer `code`. For example, `Hold:0` and
+`Hold:1` have type `HOLD` and codes `0` and `1`; `Alarm:3` and `Alarm:5` have
+type `ALARM` and codes `3` and `5`. The raw `executionState` retains the full
+token, including suffixes that are not numeric. Unknown mode names remain
+available in the raw token and map to type `UNKNOWN`.
+
+### Status freshness
+
+`MachineSnapshot.isFresh()` requires a `reportedAt` timestamp from three
+seconds before the current time through the current time, inclusive.
+Consumers combine freshness with connection health before treating an
+observation as live.
 
 ## Handshake and command acknowledgment
+
+`GrblMachineSession` accepts finite, positive `kotlin.time.Duration` values for
+`handshakeTimeout` and `commandTimeout`, each defaulting to five seconds. The
+handshake timeout applies to connect and reset. The command timeout applies to
+normal line execution and explicit status queries once admitted. Connect and
+reset wait up to 150 ms for their handshake condition between status requests.
 
 `GrblMachineSession` owns one transport and one reader. It connects by requesting
 status (`?`) until a report arrives within a bounded handshake deadline. It
@@ -54,21 +84,70 @@ handshake are retained as diagnostics, not correlated with commands. A reported
 Alarm state can complete the connection handshake. Motion remains subject to
 the controller state and application admission. Normal lines are
 serialized with one acknowledgment outstanding. `CommandAcknowledgment` reports
-acceptance or an error code, plus information lines observed during that request.
-These lines may include unsolicited controller notifications. It is not an
+acceptance or an error code, plus all information lines observed during that
+request in receipt order. Response collection has no aggregate line or size
+limit. The command timeout and per-line decoder limit still apply. These lines
+may include unsolicited controller notifications. The acknowledgment is not an
 operation-completion result. Real-time writes bypass normal admission and its
 acknowledgment wait. Writes are serialized per bounded line/real-time byte,
 without holding the write lock during the acknowledgment wait. A caller
 dispatching a batch can capture the session's normal-command epoch and supply
 it with every line. A reset, alarm or uncertain response invalidates that
-epoch. The session checks it at normal-line admission, including after waiting
-for an earlier line. A late acknowledgment cannot make an old epoch valid again.
+epoch. The session checks protocol admission and the epoch while holding the
+writer, before handing the line to the transport. A late acknowledgment
+cannot make an old epoch valid again.
 The fenced `executeLine` overload calls `onSent` after a full transport write
 returns successfully and before awaiting the response. If the write fails and
 may have transferred bytes, it calls `onUncertainWrite` before propagating the
 failure. Admission failure and known local rejection invoke neither callback.
 Each session implementation supplies these signals at its write boundary.
 
+The correlated acknowledgment carries the status-report sequence at receipt. A
+consumer can distinguish a later report even when both lines arrive in one read.
+
+The session timestamps the first report of each valid `Ln` value with that report’s observation time. Repeated values retain the timestamp. Missing or invalid values and invalidated status observations clear it.
+
+## Exclusive transport leases
+
+Infrastructure consumers may acquire a `TransportLease` from the current
+`MachineSession`. The byte view in `machine.transport` enforces revocation and
+coordinates I/O during release. The session owns admission and handover.
+Acquisition waits for the normal command exchange, writer and reader within the
+caller's deadline. With those resources held,
+the session checks that it is connected and synchronized, with no pending
+acknowledgment, recovery or active lease. The decoder must be at a line boundary
+and the existing snapshot must show [fresh](#status-freshness) Idle.
+Acquisition rejects an ineligible state immediately at that check. It does not
+request or wait for a status report. The handover invalidates the previous
+command epoch and the published status observation.
+
+A lease grants byte reads and writes on the same transport. The borrower
+owns its exchange and restores ordinary GRBL framing. The session pauses
+ordinary parsing and checks connection and lease availability together before
+admitting polling, ordinary commands or realtime commands. Realtime requests
+return `Unavailable` if the lease holds the stream at admission. Realtime byte
+writes check availability after acquiring the writer mutex. Explicit status queries
+also check availability after acquiring the status query mutex and after receiving
+a report. Admitted raw reads and writes
+report transport results and exceptions directly to the borrower. The session's
+connection state can remain stale until ordinary I/O resumes. Use the independent
+physical emergency stop in an emergency. Session disposal closes the underlying
+transport, invalidates the view and cancels any running cleanup.
+
+The acquisition timeout defaults to one second and must be finite and positive.
+The borrower calls
+`close()` to start returning the lease. Closing waits for started I/O and
+runs the optional `cleanup` callback once, with the lease still
+valid and ordinary session I/O paused. After calling `close()`, the borrower
+uses the lease only inside the callback. The borrower owns any protocol-specific
+cleanup, including trailing bytes, timeouts and error handling.
+
+When the callback finishes or fails, or when no callback was supplied, the
+lease revokes access, waits for remaining I/O and returns the stream. The
+session resumes ordinary parsing and handles any connection loss through its
+usual I/O checks. The next ordinary status report repopulates the machine
+observation. `awaitReleased()` waits for handover or session disposal. It
+does not report the outcome of the borrower’s protocol cleanup.
 
 ## Alarms and command correlation
 
@@ -92,31 +171,34 @@ with no known code blocks normal writes until identified or explicitly reset.
 Non-critical alarms interrupt an active line and invalidate already queued lines.
 A transmitted line retains its response slot: `normalCommandsSynchronized` is
 false until that line's late `ok`/`error` is consumed. The same applies to a
-normal-command timeout, cancellation, response-collection overflow or uncertain
-write. If no response arrives, `reset()` provides an explicit recovery path.
+normal-command timeout, cancellation or uncertain write. If no response arrives,
+`reset()` provides an explicit recovery path.
 An alarm with no outstanding line creates no response expectation. A
 non-critical alarm such as homing-required (11) permits explicitly requested
 `$H` through the normal API. Repeated reports of the same Alarm state do not
 interrupt that request. An `ok` does not establish homing or operation completion.
-Local rejection/cancellation before write admission preserves other queued work.
+For an ordinary line, local rejection or cancellation before writer admission preserves other queued work.
 A regular `error:n` rejects only its own line.
 
 
 ## Reset and recovery
 
 `reset()` (also used by `sendRealtime(SOFT_RESET)`) sends one explicit reset byte (`0x18`)
-on the existing transport, invalidates pending/queued work and waits under a
-bounded deadline for the initialization banner and a subsequent status report.
+on the existing transport. The session closes normal admission, invalidates
+the old epoch and settles its outstanding acknowledgment wait before queuing
+the reset byte at the shared writer. It then waits under a bounded deadline
+for the initialization banner and a subsequent status report. A successful
+result includes the command epoch established at that boundary.
 Pre-banner statuses and acknowledgments cannot restore synchronization. The
 banner is the core's parser/input-buffer reset boundary. It discards old response
 expectations without replay. The session never opens another transport, retries
 the reset, unlocks or homes. `resetInProgress` describes this handshake separately
-from `connection`. A timeout, cancellation or uncertain reset write leaves control/status
-available on a usable transport while normal work remains blocked. The operator
-may clear the cause and request
-another reset. A known unsent local reset rejection preserves existing work.
-Unexpected initialization also preserves transport/control but requires explicit
-session recovery before admitting normal work.
+from `connection`. When Reset may have reached the firmware and the handshake
+fails, control and status remain available on a usable transport while
+ordinary work stays blocked. A known-unsent Reset keeps the old epoch retired
+and leaves any outstanding ordinary response slot available to drain. An
+unexpected initialization requires explicit session recovery before admitting
+ordinary work.
 
 The session polls during reset and requires an initialization banner followed
 by a status report. The diagram shows a reset attempt on a usable transport.
@@ -127,8 +209,8 @@ sequenceDiagram
     participant Session as GRBL session
     participant Controller as GRBL controller
     App->>Session: Request explicit reset
+    Note over Session: Invalidate old epoch and settle the pending ACK wait
     Session->>Controller: Send one reset byte
-    Note over Session: Invalidate pending normal work
     loop Until synchronized or deadline
         opt Status poll is due
             Session->>Controller: Request status
@@ -162,15 +244,31 @@ Ordinary `?` remains available on controllers without that extension.
 
 ## Realtime control and connection loss
 
-Status and real-time writes bypass normal admission and acknowledgment waits.
+Status and real-time writes bypass normal admission and acknowledgment waits
+when the transport is available to the ordinary protocol.
+The session serializes each realtime byte and checks the connection at its
+writer. For `cycleStart()`, it also checks the latest status and
+command synchronization. The report must be [fresh](#status-freshness) and
+show completed Hold:0 or Idle. An alarm or unresolved Stop or Reset blocks
+Cycle Start.
+
+`sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
+`RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
+session observation at the command's completion point. Feed Hold, Cycle Start
+and realtime status requests complete after the transport write. Reset and Stop complete at their
+respective firmware boundaries. The status can be absent, such as when Stop
+is confirmed without a subsequent report. For Feed Hold and Cycle Start, the
+status can predate the write. `Unavailable` means the command is known to
+be unsent. `Unconfirmed` means the write outcome or expected firmware
+response could not be established. Caller cancellation propagates.
+
 The controller determines which controls it processes in each state. Critical
 loops continue status/reset handling but must not be assumed to execute Feed
 Hold, Cycle Start or overrides normally. No real-time error is retried.
 Recoverable/local errors and cancellation preserve a usable transport and are
 reported separately in `lastRealtimeFailure`. Actual I/O loss and reader/framing
 failure mark the connection FAILED. A missed status response alone does not
-close a usable transport. Consumers must check `reportedAt` and connection health
-before treating retained observations as live. Close cancels owned coroutines.
+close a usable transport. Close cancels owned coroutines.
 `awaitClosed()` joins them. Parent cancellation closes the owned session.
 
 There is no generic resynchronization guarantee from a status report, delay, empty line or
@@ -178,6 +276,114 @@ diagnostic request because ordinary responses have no request IDs. Unsolicited
 acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
+
+## Firmware Stop
+
+`stop()` uses grblHAL's experimental Ctrl+Y (`0x19`). The attempt requires
+identified grblHAL and a [fresh](#status-freshness) Idle, Run, Hold or Door
+report. The session installs its command barrier before waiting for the
+writer. Unsent requests from the old epoch cannot write once the writer
+becomes available. A known unsent rejection reports an unavailable Stop.
+An ambiguous write or missing confirmation keeps ordinary dispatch restricted
+on that session.
+
+At grblHAL Core revision `a53a16a`, the realtime byte handler clears the
+input line and cancels buffered input. The foreground Stop handler sets
+`sys.cancel`, stops active stepping where applicable, clears the planner
+and initializes the parser, then stops spindle and coolant. The command
+loop suppresses the old reply on `ABORTED` before it returns to normal line
+processing. A reply already emitted can still arrive before confirmation.
+The ordered transport stream and a Stop confirmation therefore provide a
+boundary for the previous command slot.
+
+A `[MSG:Stop]` received during the session's own transmitted Stop attempt
+confirms that boundary. The next status provides the actual machine state. Missing status leaves the
+machine observation unavailable until a new report.
+Ordinary dispatch can reopen without Reset, subject to the session's
+remaining alarm and readiness checks. Outside a pending Stop, the same text
+is ordinary information. Firmware feedback can be absent in blocking alarm
+paths, and firmware Stop cannot cancel homing. A status report alone leaves
+Stop unconfirmed. Explicit Reset is available when correlation cannot be
+established. Session replacement creates a fresh connection handshake;
+it does not certify old work or provide a restart cursor.
+
+The simulator exercises the ordinary dwell interruption and subsequent
+command on ordered TCP. Physical controller and driver behavior require
+hardware verification.
+
+- [grblHAL Core command interception](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L855-L866)
+- [grblHAL Core Stop handler and status ordering](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L554-L613)
+- [grblHAL Core pending reply suppression](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/protocol.c#L271-L288)
+- [grblHAL Core reset initialization and banner](https://github.com/grblHAL/core/blob/a53a16a4d756f12a27006152ba3a99b5ec46b2c7/grbllib.c#L482-L501)
+
+## Firmware information
+
+`MachineSession.firmwareInfo` is the current session's recognized build
+information. Each read returns a snapshot without performing I/O. The session
+passes incoming information lines to `machine.firmware`, which parses the
+recognized tags and updates the observations. This also applies when there
+is no outstanding command. A command failure leaves observed values available,
+and late information lines continue to update them.
+The [configured post-connect query](controller-connection.md#post-connect-policy-and-connection-drafts)
+and queries from Terminal send `$I` or `$I+` as ordinary line commands.
+
+Before any firmware fields are observed, `firmwareInfo` is `NotQueried` with
+null name, version, plugins and auxiliary I/O counts, and empty options and
+axes collections. A `Report` contains the fields observed so far. Each valid
+`PLUGIN` record updates the entry for that name. The plugin list stays unknown
+until a usable entry arrives.
+The session retains these observations through soft reset and startup banners.
+Session termination clears them.
+
+`options` is a set of `FirmwareOption` values. An `OptionKey` identifies an
+option by its source tag and the applicable field index or code. An
+`OptFlag` uses the flag code in field 0 of `OPT`, an `OptField` uses its
+position in `OPT`, and a `NewOpt` uses the code in `NEWOPT`. For example,
+`OptionKey.VariableSpindleRPM` identifies `OptFlag("V")`. Descriptions are
+display metadata. Options with unrecognized codes are included. Flag
+characters in `OPT` and standalone `NEWOPT` tokens have the Boolean value
+`true`. A `NEWOPT` assignment such as `TMC=2209` has the string value `"2209"`
+under `NewOpt("TMC")`.
+
+`FirmwareInfo.enabled(key)` checks for a Boolean `true` value. The Kotlin
+extension `FirmwareInfo.option<T>(key)` returns the observed value as `T`,
+or `null` when the key is missing or its value has a different type.
+
+Known `NEWOPT` codes carry display descriptions. The catalog includes
+`ENUMS`, `RT+`, `HOME`, `ES`, `EXPR`, `ATC`, `SED`, `ETH`, `SD`, `FS` and `YM`.
+Their keys depend on the code and have no list index. For example, `ATC` and
+`ATC=1` share a key and report `true` and `"1"` respectively.
+[FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L960-L1008)
+· [grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1086-L1093)
+· [Networking plugin `0b650729`](https://github.com/grblHAL/Plugin_networking/blob/0b6507295a67c456f906d5b7d2bc3cde4a2815c5/networking.c#L295-L301)
+· [SD card plugin `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c#L772-L780)
+
+The numeric `OPT` fields provide `Int` values for `OptionKey.PlannerBufferSize`
+in motion blocks and `OptionKey.RxBufferSize` in bytes. Extended grblHAL
+reports can also supply `OptionKey.AxisCount` and `OptionKey.ToolCount`.
+Each numeric option retains its last valid value when a reply omits it or
+reports an invalid value. Each `OPT` replaces the previous `OPT` flags, and
+each `NEWOPT` replaces the previous `NEWOPT` entries. The same code can appear
+under both sources with its own value.
+[grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L929-L1032)
+· [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L858-L960)
+
+`axes` holds the letters from `AXS` as a list in report order when the
+supplied count matches the letters. `auxIO` is `null` until a valid `AUX IO`
+record supplies four non-negative integers. The `AuxIO` fields follow
+the report order of `digitalInputs`, `digitalOutputs`, `analogInputs` and
+`analogOutputs`. An invalid record preserves the last valid counts.
+[grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1187-L1203)
+· [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L1098-L1109)
+
+Both [grblHAL Core at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L910-L923)
+and the [FlexiHAL fork at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L839-L852)
+include an operator-defined build string after the version delimiter. With
+`COMPATIBILITY_LEVEL == 0`, both provide extended output for ordinary `$I`.
+Their extended replies emit `NEWOPT` and invoke plugin report hooks. The
+[2024 SD plugin at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c#L770)
+and the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c#L855)
+illustrate plugin names with and without spaces.
 
 ## Controller compatibility requirements
 
@@ -188,7 +394,7 @@ and plugins. Examples include axis and coordinate-system support, tool tables,
 G65 macros and expressions, controller storage, tool changes, probing, tool
 setters and optional report fields.
 
-General capability discovery and streaming are planned. Richer machine models
+Capability-specific interpretation and streaming are planned. Richer machine models
 may expose the active work coordinate system, feed/spindle and overrides,
 tool selection, homing and probe state where the controller reports them.
 The controller remains authoritative. Preserve optional or unknown fields,

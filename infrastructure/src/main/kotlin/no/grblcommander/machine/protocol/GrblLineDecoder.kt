@@ -7,6 +7,8 @@ import java.io.IOException
 internal class GrblLineDecoder(private val maxLineBytes: Int = 4_096) {
     private val line = ByteArrayOutputStream()
 
+    val atLineBoundary: Boolean get() = line.size() == 0
+
     fun accept(bytes: ByteArray, count: Int, onLine: (String) -> Unit) {
         for (index in 0 until count) {
             val byte = bytes[index].toInt() and 0xff

@@ -23,8 +23,8 @@ flowchart TD
 | Module | Owns |
 | --- | --- |
 | `:app-desktop` | `Main` wires startup and shutdown. `CommanderApp` assembles concrete mode roots and shared UI. Screens own interaction, view state and drafts. |
-| `:core` | `core.connection` owns the application connection/settings API, endpoint and draft models, validation, settings schema, session factory, session-bound command buffering, operation coordination, polling and shared traffic history. Shared application workflows and domain rules belong here. |
-| `:infrastructure` | `machine.session`, `machine.protocol` and `machine.transport` own session synchronization, GRBL framing, TCP/serial I/O and discovery. `configuration` adapts JVM Preferences to opaque record storage. |
+| `:core` | `core.connection` owns endpoint and draft models, persisted settings, validation and session construction. `core.commands` owns source-tagged commands, results and the bounded operation buffer. `core.controller` owns the application Controller, session lifetime, polling, traffic history and exclusive operation reservation. Each operation owns its execution policy. |
+| `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.firmware` owns the build information model and tag parsing. `machine.transport` owns shared byte transport and exclusive transport views. Its `tcp` and `serial` subpackages own their I/O, and `serial` also owns discovery and configuration. `configuration` adapts JVM Preferences to opaque record storage. |
 
 Core re-exports the infrastructure API used in its public contracts.
 Presentation can read shared values such as `MachineSnapshot` and traffic
@@ -72,8 +72,9 @@ when it forms part of the same contract and has no independent use.
 
 - **One communication path.** Coordinate all writes through the shared session.
   Realtime commands must stay responsive independently of ordinary line
-  acknowledgments. Keep UI code independent of machine transports. See the
-  [session contract](grbl-session.md#handshake-and-command-acknowledgment).
+  acknowledgments during normal GRBL communication. The session arbitrates
+  [exclusive transport leases](grbl-session.md#exclusive-transport-leases)
+  for infrastructure exchanges. Keep UI code independent of machine transports.
 - **The controller is authoritative.** Check confirmed state before an
   operation. Treat loss of communication as unknown machine state and show
   stale values explicitly. Determine physical completion from controller
@@ -108,9 +109,10 @@ when it forms part of the same contract and has no independent use.
 | [Desktop UI layout](ui-layout.md) | Persistent shell, operator modes and supported interaction model |
 | [Screen navigation and softkeys](screen-stack.md) · [Dialogs](dialogs.md) | Retained stacks, input isolation, typed results, softkey placement, binding and paging, and dialog primitives |
 | [Workspace grid sizing](layout-grid-unit.md) · [Touch keypads](keypads.md) · [G-code editor](gcode-editor.md) | Grid sizing, keymaps and reusable editing |
+| [Controller](controller.md) | Shared Controller lifecycle, workflow admission and bounded dispatch |
 | [Controller connection and settings](controller-connection.md) | Core lifecycle, startup, persistence, polling, admission, traffic aggregation and the Util form |
 | [GRBL session](grbl-session.md) · [grblHAL alarms](grbl-alarms.md) | Transports, protocol, correlation, recovery, session events and firmware alarm details |
-| [grblHAL controller storage](controller-storage.md) | Mounted roots, directory browsing, session admission and transfer limits |
+| [Program filesystem](filesystem.md) | Shared filesystem contract, native roots and controller storage |
 | [Terminal and traffic diagnostics](terminal.md) | Operator console, traffic presentation and command recall |
-| [Machine operations](machine-operations.md) · [Planned programs, macros and tools](programs-macros-tools.md) | Operation lifecycle and progress, planned jogging/DRO, analysis, controller macros and tools |
+| [Machine operations](machine-operations.md) · [Programs, macros and tools](programs-macros-tools.md) | Operation lifecycle and progress, Program browsing, planned jogging/DRO, analysis, controller macros and tools |
 | [Building and testing](testing.md) · [UI screenshots](ui-screenshots.md) · [Release process](releases.md) | Verification commands and coverage, visual review and native packaging |

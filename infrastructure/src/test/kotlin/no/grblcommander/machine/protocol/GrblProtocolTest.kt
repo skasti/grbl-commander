@@ -19,8 +19,27 @@ class GrblProtocolTest {
         assertEquals("120,8000", message.report.fields["FS"])
     }
 
+    @Test fun `execution state parsing ignores case and retains raw suffix`() {
+        val cases = listOf(
+            Pair("hOlD:0", ControllerState.HOLD_0),
+            Pair("HOLD:1", ControllerState.HOLD_1),
+            Pair("aLaRm:3", ControllerState(ControllerStateType.ALARM, 3)),
+            Pair("ALARM:5", ControllerState(ControllerStateType.ALARM, 5)),
+            Pair("rUn", ControllerState.RUN),
+            Pair("iDlE", ControllerState.IDLE),
+            Pair("Hold:pause", ControllerState.HOLD),
+            Pair("unknown:3", ControllerState(ControllerStateType.UNKNOWN, 3)),
+        )
+
+        for ((rawMode, expectedState) in cases) {
+            val status = assertIs<GrblMessage.Status>(GrblProtocol.parse("<$rawMode|MPos:0,0,0>")).report
+            assertEquals(rawMode, status.executionState)
+            assertEquals(expectedState, status.state)
+        }
+    }
+
     @Test fun `executing line belongs to the individual sampled report`() {
-        for ((field, expected) in listOf("|Ln:42" to 42, "|Ln:10000000" to 10_000_000,
+        for ((field, expected) in listOf("|Ln:0" to 0, "|Ln:42" to 42, "|Ln:10000000" to 10_000_000,
             "" to null, "|Ln:-1" to null, "|Ln:x" to null, "|Ln:10000001" to null)) {
             val status = assertIs<GrblMessage.Status>(GrblProtocol.parse("<Run$field>"))
             assertEquals(expected, status.report.executingLineNumber)
@@ -42,7 +61,7 @@ class GrblProtocolTest {
         val lines = mutableListOf<String>()
         for (part in listOf("o", "k\r", "\n<Idle|WPos:0,0,0>\n[VER:1.1f]", "\r\n")) {
             val bytes = part.toByteArray()
-            decoder.accept(bytes, bytes.size, lines::add)
+            decoder.accept(bytes, bytes.size, onLine = lines::add)
         }
         assertEquals(listOf("ok", "<Idle|WPos:0,0,0>", "[VER:1.1f]"), lines)
         assertFailsWith<IOException> { GrblLineDecoder(3).accept("abcd".toByteArray(), 4) {} }
@@ -50,6 +69,8 @@ class GrblProtocolTest {
 
     @Test fun `normal command validation excludes line and realtime injection`() {
         assertEquals("\$I\n", GrblProtocol.encodeCommand("\$I").decodeToString())
+        val maximumLengthLine = "a".repeat(120)
+        assertEquals("$maximumLengthLine\n", GrblProtocol.encodeCommand(maximumLengthLine).decodeToString())
         for (line in listOf("", "G0 X1\nG0 X2", "G0 X1\r", "?", "!", "~", "\u0018", "é", "a".repeat(121))) {
             assertFailsWith<IllegalArgumentException> { GrblProtocol.encodeCommand(line) }
         }

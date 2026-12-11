@@ -14,9 +14,9 @@ on-screen softkeys and a G-code keypad inspired by industrial CNC controls.
   keyboard. The Terminal also offers Feed Hold, Cycle Start and Soft Reset.
 
 MDI edits and runs a temporary G-code buffer. It shows controller-reported
-execution separately from the line selected for editing. Program and Manual
-currently demonstrate local workflows. Program file access, program execution
-and jogging are planned.
+execution separately from the line selected for editing. Program can browse
+configured native roots and open files in a local editor. Manual provides
+local notes. Program execution and jogging are planned.
 
 | MDI | Terminal | QWERTY keypad |
 | --- | --- | --- |

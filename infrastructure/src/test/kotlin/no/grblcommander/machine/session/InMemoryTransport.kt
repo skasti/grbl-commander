@@ -1,10 +1,12 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import no.grblcommander.machine.transport.MachineTransport
+import java.io.IOException
+import kotlin.time.Duration
 
-internal class InMemoryTransport : MachineTransport {
+internal class InMemoryTransport(private val readPollTimeout: Duration? = null) : MachineTransport {
     private val input = Channel<ByteArray>(Channel.UNLIMITED)
     val writes = Channel<String>(Channel.UNLIMITED)
     var closed = false
@@ -21,7 +23,12 @@ internal class InMemoryTransport : MachineTransport {
     private var remaining = byteArrayOf()
     override suspend fun connect() { check(!closed); connected = true; connectCount++ }
     override suspend fun read(buffer: ByteArray): Int {
-        if (remaining.isEmpty()) remaining = input.receiveCatching().getOrNull() ?: return -1
+        if (remaining.isEmpty()) {
+            val result = if (readPollTimeout == null) input.receiveCatching() else {
+                withTimeoutOrNull(readPollTimeout) { input.receiveCatching() } ?: return 0
+            }
+            remaining = result.getOrNull() ?: return -1
+        }
         val count = minOf(buffer.size, remaining.size)
         remaining.copyInto(buffer, endIndex = count)
         remaining = remaining.copyOfRange(count, remaining.size)
@@ -39,7 +46,8 @@ internal class InMemoryTransport : MachineTransport {
         if (text == "\u0018" && autoReset) emit("GrblHAL 1.1f ['$' for help]\r\n")
         if ((text == "?" || bytes.contentEquals(byteArrayOf(0x87.toByte()))) && autoStatus) emit("$statusReport\r\n")
     }
-    suspend fun emit(text: String) { input.send(text.toByteArray()) }
+    suspend fun emit(text: String) = emit(text.toByteArray())
+    suspend fun emit(bytes: ByteArray) { input.send(bytes) }
     fun disconnect() { connected = false; input.close() }
     override fun close() { closed = true; input.close() }
 }

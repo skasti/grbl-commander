@@ -7,7 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
-import no.grblcommander.machine.transport.DiscoveredSerialPort
+import no.grblcommander.machine.transport.serial.DiscoveredSerialPort
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

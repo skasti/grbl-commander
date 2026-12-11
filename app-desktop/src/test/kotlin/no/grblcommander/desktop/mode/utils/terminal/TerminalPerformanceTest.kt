@@ -1,5 +1,7 @@
 package no.grblcommander.desktop.mode.utils.terminal
 
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -12,21 +14,20 @@ import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.machine.session.GrblMachineSession
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+
+private val TRAFFIC_BATCH_INTERVAL = 4.milliseconds
 
 /** Real protocol -> core stream -> retained Compose UI, using software rendering and no hardware. */
 @OptIn(ExperimentalTestApi::class)
 class TerminalPerformanceTest {
-    @Test fun `10000 entries remain interactive during burst ingestion and sustained traffic`() = exercise(burst = true)
-
-    @Test fun `production buffers remain responsive with 10000 rows and sustained traffic`() = exercise(burst = false)
-
-    private fun exercise(burst: Boolean) = runComposeUiTest {
+    @Test fun `production buffers remain responsive with 10000 rows and sustained traffic`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val transport = ConnectionTestTransport()
-        val owner = ControllerConnection(scope, { _, child ->
-            GrblMachineSession(transport, child, communicationBufferCapacity = if (burst) 32_768 else 256)
-        }, trafficCapacity = if (burst) 32_768 else 1_024)
-        val terminal = Terminal(ControllerSettings(owner))
+        val owner = Controller(scope, { _, child ->
+            GrblMachineSession(transport, child)
+        })
+        val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(), scope))
         val stack = ScreenStack(terminal)
         try {
             setContent { MaterialTheme { AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) } } }
@@ -35,13 +36,14 @@ class TerminalPerformanceTest {
             runBlocking {
                 repeat(625) { batch ->
                     repeat(16) { transport.emit("[LOAD:${batch * 16 + it}]\n") }
-                    if (!burst) delay(4)
+                    delay(TRAFFIC_BATCH_INTERVAL)
                 }
             }
             waitUntil(timeoutMillis = 20_000) { terminal.history.size == 10_000 }
             waitForIdle()
             val loadMillis = (System.nanoTime() - started) / 1_000_000.0
             val initialTail = terminal.history.last().cursor
+            val finalMarker = "[LIVE:END]"
             onNodeWithTag("terminal-log").performTouchInput { swipeDown() }
             onNodeWithTag("softkey-R6").assertIsNotSelected()
             val log = onNodeWithTag("terminal-log").fetchSemanticsNode()
@@ -50,10 +52,13 @@ class TerminalPerformanceTest {
             val edit = prompt.config[SemanticsActions.SetText].action!!
             val produced = AtomicInteger()
             val producer = scope.launch {
-                repeat(1_000) { batch ->
+                // About 800 ms of traffic keeps the UI actions overlapping the producer
+                // without repeating the same long stress workload in a second test.
+                repeat(200) { batch ->
                     repeat(16) { transport.emit("[LIVE:${batch * 16 + it}]\n"); produced.incrementAndGet() }
-                    delay(if (burst) 2 else 4)
+                    delay(TRAFFIC_BATCH_INTERVAL)
                 }
+                transport.emit("$finalMarker\n")
             }
             val latency = mutableListOf<Double>()
             var concurrentTasks = 0
@@ -71,17 +76,19 @@ class TerminalPerformanceTest {
                 Thread.sleep(10) // Spread input across active producer batches, not a post-traffic test.
             }
             runBlocking { producer.join() }
-            waitUntil(timeoutMillis = 20_000) { terminal.history.last().cursor > initialTail }
+            waitUntil(timeoutMillis = 20_000) {
+                terminal.history.lastOrNull()?.let { it.cursor > initialTail && it.event.text == finalMarker } == true
+            }
             waitForIdle()
             assertEquals(10_000, terminal.history.size)
             assertEquals("draft 39", terminal.prompt.text)
-            assertEquals(0L, terminal.history.missed)
+            assertEquals(0L, terminal.history.missed, "Terminal should retain every event at the tested production rate")
             assertTrue(concurrentTasks >= 10, "Interactions must actually overlap the running producer")
             assertTrue(latency.max() < 1_500, "UI task starvation: $latency")
             val sorted = latency.sorted()
-            println("TERMINAL_PERF mode=${if (burst) "burst-32768" else "production-256-1024"} preload=10000 loadMs=%.2f sustainedEvents=%d uiTasks=%d concurrent=%d p95Ms=%.2f maxMs=%.2f retained=%d missed=%d".format(
+            println("TERMINAL_PERF mode=production preload=10000 loadMs=%.2f sustainedEvents=%d uiTasks=%d concurrent=%d p95Ms=%.2f maxMs=%.2f retained=%d missed=%d".format(
                 loadMillis, produced.get(), latency.size, concurrentTasks, sorted[(sorted.size * .95).toInt()], sorted.last(), terminal.history.size, terminal.history.missed,
             ))
-        } finally { owner.close(); runBlocking { owner.awaitClosed() }; scope.cancel() }
+        } finally { runBlocking { owner.close() }; scope.cancel() }
     }
 }

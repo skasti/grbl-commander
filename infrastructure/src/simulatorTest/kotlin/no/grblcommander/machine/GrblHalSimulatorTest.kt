@@ -1,34 +1,41 @@
 package no.grblcommander.machine
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import no.grblcommander.filesystem.File
+import no.grblcommander.filesystem.grbl.discoverGrblRoots
+import no.grblcommander.machine.session.CommandCorrelationException
+import no.grblcommander.machine.session.CommunicationEvent
+import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.MachineSnapshot.Connection
+import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.machine.transport.tcp.TcpTransport
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.net.ConnectException
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.yield
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import no.grblcommander.machine.session.GrblMachineSession
-import no.grblcommander.machine.session.CommandCorrelationException
-import no.grblcommander.machine.session.RealtimeCommand
-import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.storage.GrblStorageBrowser
-import no.grblcommander.machine.storage.GrblStorageReports
-import no.grblcommander.machine.transport.TcpTransport
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private val SIMULATOR_POLL_INTERVAL = 25.milliseconds
 
 class GrblHalSimulatorTest {
     @TempDir lateinit var directory: Path
@@ -44,12 +51,12 @@ class GrblHalSimulatorTest {
             .redirectOutput(log.toFile())
             .start()
 
-        suspend fun connect(scope: CoroutineScope): GrblMachineSession = withTimeout(10_000) {
+        suspend fun connect(scope: CoroutineScope): GrblMachineSession = withTimeout(10_000.milliseconds) {
             while (true) {
                 check(process.isAlive) { "Simulator exited with ${process.exitValue()}" }
                 val session = GrblMachineSession(
-                    TcpTransport("127.0.0.1", port, connectTimeoutMillis = 500), scope,
-                    handshakeTimeoutMillis = 5_000, commandTimeoutMillis = 5_000,
+                    TcpTransport("127.0.0.1", port, connectTimeout = 500.milliseconds), scope,
+                    handshakeTimeout = 5.seconds, commandTimeout = 5.seconds,
                 )
                 try {
                     session.connect()
@@ -57,7 +64,7 @@ class GrblHalSimulatorTest {
                 } catch (notListening: ConnectException) {
                     session.close()
                     session.awaitClosed()
-                    delay(25)
+                    delay(SIMULATOR_POLL_INTERVAL)
                 } catch (error: Throwable) {
                     session.close()
                     withContext(NonCancellable) { session.awaitClosed() }
@@ -85,7 +92,7 @@ class GrblHalSimulatorTest {
         val simulator = Simulator(directory)
         var session: GrblMachineSession? = null
         try {
-            withTimeout(20_000) {
+            withTimeout(20_000.milliseconds) {
                 val connected = simulator.connect(this)
                 session = connected
                 assertEquals(Connection.CONNECTED, connected.state.value.connection)
@@ -93,6 +100,10 @@ class GrblHalSimulatorTest {
                 assertTrue(identification.accepted)
                 assertTrue(identification.responseLines.any { it.startsWith("[VER:") })
                 assertTrue(identification.responseLines.any { it == "[DRIVER:Simulator]" })
+                val firmware = connected.firmwareInfo
+                assertEquals("grblHAL", firmware.name)
+                assertNotNull(firmware.version)
+                assertTrue(firmware.options.isNotEmpty())
                 val status = connected.queryStatus()
                 assertTrue(status.executionState in setOf("Idle", "Alarm"))
                 assertEquals(3, assertNotNull(status.machinePosition).size)
@@ -115,7 +126,7 @@ class GrblHalSimulatorTest {
             withContext(NonCancellable) {
                 try {
                     session?.close()
-                    withTimeout(3_000) { session?.awaitClosed() }
+                    withTimeout(3_000.milliseconds) { session?.awaitClosed() }
                 } finally { simulator.close() }
             }
             assertFalse(simulator.process.isAlive)
@@ -127,7 +138,7 @@ class GrblHalSimulatorTest {
         val simulator = Simulator(directory)
         var session: GrblMachineSession? = null
         try {
-            withTimeout(30_000) {
+            withTimeout(30_000.milliseconds) {
                 supervisorScope {
                     val connected = simulator.connect(sessionScope)
                     session = connected
@@ -149,10 +160,10 @@ class GrblHalSimulatorTest {
                     assertEquals(1, blocking.status?.alarmCode)
                     simulator.process.outputStream.write('x'.code) // explicitly remove the simulated cause
                     simulator.process.outputStream.flush()
-                    withTimeout(5_000) {
-                        while (connected.queryStatus().fields["Pn"]?.contains('X') == true) delay(25)
+                    withTimeout(5_000.milliseconds) {
+                        while (connected.queryStatus().fields["Pn"]?.contains('X') == true) delay(SIMULATOR_POLL_INTERVAL)
                     }
-                    connected.reset() // same transport; no reconnect, replay, unlock or homing
+                    assertIs<RealtimeOutcome.Success>(connected.reset()) // same transport; no reconnect, replay, unlock or homing
                     assertEquals(Connection.CONNECTED, connected.state.value.connection)
                     assertTrue(connected.state.value.normalCommandsSynchronized)
                     assertFalse(connected.state.value.resetRequired)
@@ -175,38 +186,67 @@ class GrblHalSimulatorTest {
             withContext(NonCancellable) {
                 try {
                     session?.close()
-                    withTimeout(3_000) { session?.awaitClosed() }
+                    withTimeout(3_000.milliseconds) { session?.awaitClosed() }
                 } finally { simulator.close() }
             }
             assertFalse(simulator.process.isAlive)
         }
     }
 
-    @Test fun browsesMountedVfsOverTcp() = runBlocking<Unit> {
+    @Test fun `official stop abandons the dwell reply and allows a fresh command without reset`() = runBlocking<Unit> {
+        Simulator(directory).use { simulator ->
+            val session = simulator.connect(this)
+            try {
+                withTimeout(10.seconds) {
+                    supervisorScope {
+                        if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                        val sequence = session.state.value.reportSequence
+                        session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL)
+                        session.state.first { it.reportSequence > sequence && it.status?.fields?.get("FW") == "grblHAL" }
+                        val dwell = async { session.executeLine("G4 P60") }
+                        session.communication.first { event ->
+                            event.direction == CommunicationEvent.Direction.TX && event.text == "G4 P60\n"
+                        }
+                        session.queryStatus()
+                        assertFalse(dwell.isCompleted)
+                        val stopped = assertIs<RealtimeOutcome.Success>(session.stop())
+                        assertEquals("Idle", stopped.status?.executionState)
+                        assertFailsWith<CommandCorrelationException> { dwell.await() }
+                        assertTrue(session.state.value.normalCommandsSynchronized)
+                        val parser = session.executeLine("\$G")
+                        assertTrue(parser.accepted)
+                        assertTrue(parser.responseLines.any { it.startsWith("[GC:") })
+                        assertTrue(session.recentCommunication.none {
+                            it.direction == CommunicationEvent.Direction.TX && it.text == "0x18"
+                        })
+                    }
+                }
+            } finally {
+                session.close()
+                withContext(NonCancellable) { session.awaitClosed() }
+            }
+        }
+    }
+
+    @Test fun `official simulator browses PosixFs with the filesystem contract`() = runBlocking<Unit> {
         val storage = Files.createDirectory(directory.resolve("storage"))
-        Files.writeString(storage.resolve("readme.dat"), "hello")
+        Files.createDirectory(storage.resolve("jobs"))
+        Files.writeString(storage.resolve("notes.dat"), "abc")
 
         Simulator(directory, storage).use { simulator ->
-            withTimeout(20_000) {
+            withTimeout(20.seconds) {
                 val session = simulator.connect(this)
                 try {
-                    val browser = GrblStorageBrowser(session::executeLine)
-                    assertTrue(browser.mounts().any { it.path == "/" && it.driver == "PosixFs" })
-                    val rootFile = browser.list("/").entries.single()
-                    assertEquals("/readme.dat", rootFile.path)
-                    assertEquals(5L, rootFile.sizeBytes)
-
-                    // The simulator's recursive VFS traversal can fail when the root already contains nested files.
-                    val jobs = Files.createDirectory(storage.resolve("jobs"))
-                    Files.createDirectory(jobs.resolve("empty"))
-                    Files.writeString(jobs.resolve("notes.dat"), "abc")
-                    val nested = browser.list("/jobs")
-                    assertTrue(nested.mayOmitEmptyDirectories)
-                    val nestedFile = nested.entries.single()
-                    assertEquals("/jobs/notes.dat", nestedFile.path)
-                    assertEquals(3L, nestedFile.sizeBytes)
-                    assertEquals("/", GrblStorageReports.workingDirectory(session.executeLine("\$PWD").responseLines))
-                    assertTrue(session.executeLine("\$G").accepted)
+                    assertTrue(session.executeLine("\$I+").accepted)
+                    assertTrue(session.executeLine("\$CWD=/jobs").accepted)
+                    val roots = discoverGrblRoots(session, session.normalCommandEpoch) { list ->
+                        list(session.normalCommandEpoch)
+                    }
+                    val root = roots.single { it.name == "/" }
+                    val notes = assertIs<File>(root.list().single())
+                    assertEquals("notes.dat", notes.name)
+                    assertEquals(3L, notes.size)
+                    assertTrue("[CWD:/jobs]" in session.executeLine("\$PWD").responseLines)
                 } finally {
                     session.close()
                     withContext(NonCancellable) { session.awaitClosed() }

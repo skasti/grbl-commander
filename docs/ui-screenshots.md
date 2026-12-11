@@ -31,16 +31,20 @@ when changing visible UI.
 | Directory | Captured state |
 | --- | --- |
 | `welcome` | Program welcome screen at startup |
+| `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
+| `program-editor`, `program-editor-read-error` | Opened program draft and a failed file read with the previous draft retained |
 | `terminal` | Util Terminal with the first letter and number pages |
 | `terminal-page-2` | Both second pages with a focused command draft |
+| `terminal-command-interrupted` | Unknown command outcome after disconnection, with the edited prompt retained |
+| `terminal-realtime-unavailable`, `terminal-realtime-unconfirmed` | Window-level realtime failure dialogs for an unsent control and an unconfirmed control over Connection Settings |
 | `terminal-acknowledged` | Command acknowledged while simulated execution is Run |
 | `terminal-idle-first-letter` | Idle following Run and the first post-command keypress |
 | `mdi` | New-line draft and saved MDI line with the DRO placeholder and first keypad pages |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
-| `mdi-running-markers-overlap` | Executing and last sent refer to the same row, with only the executing marker visible |
 | `mdi-running-display-off` | Running MDI program with all three display toggles off |
-| `mdi-held` | Controller Hold with Resume available and an unknown active line |
+| `mdi-cycle-start-unavailable`, `mdi-cycle-start-paused-running`, `mdi-cycle-start-paused-idle` | Cycle Start rejection during Hold:1 and paused dispatch during Run and Idle |
+| `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
 | `mdi-reset-confirmation` | Soft Reset confirmation during an MDI run |
 | `mdi-rejected` | Controller rejection identifying the failed MDI line |
 | `mdi-start-blocked` | Idle controller with Cycle Start blocked by a required reset |
@@ -56,7 +60,7 @@ when changing visible UI.
 | `connection-active`, `connection-connecting`, `connection-disconnecting`, `connection-interruption-confirmation` | Live/pending lifecycle and interruption confirmation |
 | `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning |
 | `connection-saving`, `connection-saved` | Save admission/progress and successful persistence feedback |
-| `connection-post-connect-progress`, `connection-post-connect-results`, `connection-post-connect-unsynchronized` | Session-owned query progress, correlated rejection/results and unsafe-correlation skip diagnostics |
+| `connection-post-connect-unsynchronized` | Connection form after a post-connect alarm |
 
 ## Screenshot coverage for UI changes
 

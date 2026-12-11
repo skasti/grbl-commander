@@ -15,19 +15,24 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private val EXTENDED_TEST_TIMEOUT = 10.seconds
 
 class GrblAlarmProtocolTest {
     private suspend fun connected(scope: CoroutineScope, transport: InMemoryTransport): GrblMachineSession {
-        val session = GrblMachineSession(transport, scope, handshakeTimeoutMillis = 1_000)
+        val session = GrblMachineSession(transport, scope, handshakeTimeout = 1.seconds)
         session.connect()
         assertEquals("?", transport.writes.receive())
         return session
     }
 
     @Test fun `critical alarms discard the response expectation and require reset even if ok arrives`() = runBlocking<Unit> {
-        withTimeout(10_000) {
+        withTimeout(EXTENDED_TEST_TIMEOUT) {
             for (code in listOf(1, 2, 10, 17, 20)) supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -59,7 +64,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `critical alarm reported only by status still blocks an empty queue`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -76,7 +81,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `noncritical missing acknowledgment can be recovered explicitly without replay`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -89,7 +94,7 @@ class GrblAlarmProtocolTest {
                     assertFalse(session.state.value.normalCommandsSynchronized)
                     session.sendRealtime(RealtimeCommand.FEED_HOLD)
                     assertEquals("!", transport.writes.receive())
-                    session.reset()
+                    assertIs<RealtimeOutcome.Success>(session.reset())
                     assertEquals(Connection.CONNECTED, session.state.value.connection)
                     assertTrue(session.state.value.normalCommandsSynchronized)
                     assertEquals(1, transport.connectCount)
@@ -103,7 +108,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `alarm after previous ok has no phantom pending acknowledgment`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -124,7 +129,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `homing-required status permits only explicitly submitted homing and repeated reports do not interrupt it`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -148,7 +153,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `status-only alarm codes and unknown controller descriptions reach the API`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -170,7 +175,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `bare alarm can be identified by a later alarm substatus without inventing criticality`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -188,7 +193,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `explicit reset needs banner then fresh status and never replays old lines`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport().apply { autoReset = false }
                 val session = connected(this, transport)
@@ -209,7 +214,7 @@ class GrblAlarmProtocolTest {
                     session.state.first { it.lastMessage?.startsWith("GrblHAL") == true }
                     assertFalse(reset.isCompleted)
                     transport.emit("ok\n<Alarm:1|MPos:1,2,3>\n") // old critical code can persist after reset
-                    reset.await()
+                    assertIs<RealtimeOutcome.Success>(reset.await())
                     assertEquals(Connection.CONNECTED, session.state.value.connection)
                     assertEquals(1, session.state.value.alarmCode)
                     assertTrue(session.state.value.alarm!!.isCritical!!)
@@ -234,7 +239,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `critical event reasserted after reset barrier is never cleared by handshake completion`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { autoReset = false }
             val session = connected(this, transport)
             try {
@@ -242,7 +247,7 @@ class GrblAlarmProtocolTest {
                 assertEquals("\u0018", transport.writes.receive())
                 transport.autoStatus = false
                 transport.emit("GrblHAL 1.1f ['$' for help]\nALARM:2\n<Alarm:2|FW:grblHAL|\$C:1>\n")
-                reset.await()
+                assertIs<RealtimeOutcome.Success>(reset.await())
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertEquals(2, session.state.value.alarmCode)
                 assertTrue(session.state.value.resetRequired)
@@ -252,7 +257,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `learning retained alarm code does not interrupt recovery but a reasserted blocking flag does`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -260,7 +265,7 @@ class GrblAlarmProtocolTest {
                     transport.emit("ALARM:1\n")
                     session.state.first { it.resetRequired }
                     transport.statusReport = "<Alarm|MPos:0,0,0>"
-                    session.reset()
+                    assertIs<RealtimeOutcome.Success>(session.reset())
                     while (transport.writes.tryReceive().isSuccess) { /* consume reset/status writes */ }
                     val unlock = async { session.executeLine("\$X") }
                     assertEquals("\$X\n", transport.writes.receive())
@@ -289,14 +294,14 @@ class GrblAlarmProtocolTest {
         transport.emit("ALARM:1\n")
         session.state.first { it.resetRequired }
         transport.statusReport = report
-        session.reset()
+        assertIs<RealtimeOutcome.Success>(session.reset())
         assertFalse(session.state.value.resetRequired)
         assertTrue(session.state.value.normalCommandsSynchronized)
         while (transport.writes.tryReceive().isSuccess) { /* consume reset/status writes */ }
     }
 
     @Test fun `new status alarm after reset and Idle interrupts active and queued work`() = runBlocking<Unit> {
-        withTimeout(15_000) {
+        withTimeout(15.seconds) {
             for (code in listOf(11, 1)) {
                 for (fields in listOf("", "|FW:grblHAL", "|\$C:1", "|FW:grblHAL|\$C:1")) supervisorScope {
                     val transport = InMemoryTransport()
@@ -344,7 +349,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `retained status alarm preserves pending unlock with partial and all-fields reports`() = runBlocking<Unit> {
-        withTimeout(10_000) {
+        withTimeout(EXTENDED_TEST_TIMEOUT) {
             for (fields in listOf("", "|FW:grblHAL")) {
                 for (initialCode in listOf("", ":1")) {
                     val transport = InMemoryTransport()
@@ -369,7 +374,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `changed alarm code ends retained history even without intervening Idle`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -394,7 +399,7 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `explicit alarm notification supersedes retained status history in either message order`() = runBlocking<Unit> {
-        withTimeout(10_000) {
+        withTimeout(EXTENDED_TEST_TIMEOUT) {
             for (notificationFirst in listOf(false, true)) supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -414,13 +419,13 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `unseen alarm code after reset is not retained merely because blocking flag is absent`() = runBlocking<Unit> {
-        withTimeout(10_000) {
+        withTimeout(EXTENDED_TEST_TIMEOUT) {
             for (code in listOf(1, 11, 200)) {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
                 try {
                     transport.statusReport = "<Alarm:$code|FW:grblHAL>"
-                    session.reset() // pre-reset state was Idle, so there is no known retained code
+                    assertIs<RealtimeOutcome.Success>(session.reset()) // pre-reset state was Idle, so there is no known retained code
                     assertEquals(code, session.state.value.alarmCode)
                     assertEquals(code != 11, session.state.value.resetRequired)
                     assertEquals(code == 11, session.state.value.normalCommandsSynchronized)
@@ -430,12 +435,12 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `reset without banner times out without closing transport and a later explicit reset recovers`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { autoReset = false }
-            val session = GrblMachineSession(transport, this, handshakeTimeoutMillis = 100)
+            val session = GrblMachineSession(transport, this, handshakeTimeout = 100.milliseconds)
             session.connect()
             try {
-                assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { session.reset() }
+                assertIs<RealtimeOutcome.Unconfirmed>(session.reset())
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertTrue(session.state.value.resetRequired)
                 assertFalse(session.state.value.resetInProgress)
@@ -443,7 +448,9 @@ class GrblAlarmProtocolTest {
                 assertEquals("Idle", session.queryStatus().executionState)
                 assertTrue(session.state.value.resetRequired)
                 transport.autoReset = true
-                session.reset()
+                val confirmed = assertIs<RealtimeOutcome.Success>(session.reset())
+                val observed = session.state.value
+                assertEquals(RealtimeOutcome.Success(observed.status, observed.reportSequence, observed.commandEpoch), confirmed)
                 assertFalse(session.state.value.resetRequired)
                 assertEquals(1, transport.connectCount)
                 val sent = mutableListOf<String>()
@@ -454,11 +461,11 @@ class GrblAlarmProtocolTest {
     }
 
     @Test fun `reset transport failure marks connection failed`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             transport.writeFailure = true
-            assertFailsWith<IOException> { session.reset() }
+            assertIs<RealtimeOutcome.Unconfirmed>(session.reset())
             session.awaitClosed()
             assertEquals(Connection.FAILED, session.state.value.connection)
             assertFalse(transport.isConnected)

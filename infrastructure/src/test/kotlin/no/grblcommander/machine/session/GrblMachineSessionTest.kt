@@ -1,9 +1,9 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -13,23 +13,65 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private val fileListingLines = List(300) { index -> "[FILE:/program-$index.nc|SIZE:42]" }
 
 class GrblMachineSessionTest {
+    @Test fun `session timeouts must be finite and positive`() = runBlocking {
+        for (invalid in listOf(Duration.ZERO, -1.milliseconds, Duration.INFINITE)) {
+            assertFailsWith<IllegalArgumentException> {
+                GrblMachineSession(InMemoryTransport(), this, handshakeTimeout = invalid)
+            }
+            assertFailsWith<IllegalArgumentException> {
+                GrblMachineSession(InMemoryTransport(), this, commandTimeout = invalid)
+            }
+        }
+    }
+
     private suspend fun connected(scope: CoroutineScope, transport: InMemoryTransport): GrblMachineSession {
-        val session = GrblMachineSession(transport, scope, commandTimeoutMillis = 1_000)
+        val session = GrblMachineSession(transport, scope, commandTimeout = 1.seconds)
         session.connect()
         assertEquals("?", transport.writes.receive())
         return session
     }
 
+    @Test fun `line observation time follows the reported line`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            suspend fun report(fields: String): MachineSnapshot {
+                val previous = session.state.value.reportSequence
+                transport.emit("<Run$fields>\n")
+                return session.state.first { it.reportSequence > previous }
+            }
+            try {
+                val first = report("|Ln:7")
+                assertEquals(assertNotNull(first.reportedAt), first.executingLineChangedAt)
+                assertEquals(first.executingLineChangedAt, report("|Ln:7").executingLineChangedAt)
+                val changed = report("|Ln:9")
+                assertEquals(changed.reportedAt, changed.executingLineChangedAt)
+                assertEquals(null, report("|Ln:x").executingLineChangedAt)
+                assertEquals(null, report("").executingLineChangedAt)
+                val restored = report("|Ln:9")
+                assertEquals(restored.reportedAt, restored.executingLineChangedAt)
+            } finally { session.close(); session.awaitClosed() }
+            assertEquals(null, session.state.value.executingLineChangedAt)
+        }
+    }
+
     @Test fun `handshake status identification and rejection preserve acknowledgment semantics`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -59,8 +101,34 @@ class GrblMachineSessionTest {
         }
     }
 
+    @Test fun `large file listing completes in order and keeps normal commands synchronized`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                val epoch = session.normalCommandEpoch
+                val listing = async { session.executeLine("\$F+") }
+                assertEquals("\$F+\n", transport.writes.receive())
+                transport.emit(fileListingLines.joinToString("\n", postfix = "\nok\n"))
+
+                val acknowledgment = listing.await()
+                assertTrue(acknowledgment.accepted)
+                assertEquals(fileListingLines, acknowledgment.responseLines)
+                assertTrue(session.state.value.normalCommandsSynchronized)
+                assertEquals(epoch, session.normalCommandEpoch)
+
+                val next = async { session.executeLine("\$G") }
+                assertEquals("\$G\n", transport.writes.receive())
+                transport.emit("[GC:G0 G54]\nok\n")
+                val nextAcknowledgment = next.await()
+                assertTrue(nextAcknowledgment.accepted)
+                assertEquals(listOf("[GC:G0 G54]"), nextAcknowledgment.responseLines)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
     @Test fun `realtime traffic bypasses queued lines and outstanding acknowledgment`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -85,7 +153,7 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `disconnect fails admitted and queued commands without replay`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)
@@ -107,7 +175,7 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `cancelled queued command sends nothing and keeps healthy session`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -125,7 +193,7 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `admitted cancellation drains its response without closing realtime access`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             val admitted = launch { session.executeLine("\$I") }
@@ -144,21 +212,25 @@ class GrblMachineSessionTest {
         }
     }
 
-    @Test fun `missing acknowledgment blocks normal lines but keeps status and realtime access`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+    @Test fun `large file listing without acknowledgment times out and drains a late error`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
-            val session = GrblMachineSession(transport, this, commandTimeoutMillis = 30)
-            session.connect()
+            val session = connected(this, transport)
             try {
-                assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { session.executeLine("\$I") }
-                assertEquals("?", transport.writes.receive())
-                assertEquals("\$I\n", transport.writes.receive())
+                transport.onWrite = { command ->
+                    if (command == "\$F+\n") transport.emit(fileListingLines.joinToString("\n", postfix = "\n"))
+                }
+                assertFailsWith<TimeoutCancellationException> { session.executeLine("\$F+") }
+                assertEquals("\$F+\n", transport.writes.receive())
+                assertEquals(fileListingLines.last(), session.state.value.lastMessage)
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertFalse(session.state.value.normalCommandsSynchronized)
                 assertFailsWith<CommandCorrelationException> { session.executeLine("\$G") }
                 assertEquals("Idle", session.queryStatus().executionState)
                 assertFalse(session.state.value.normalCommandsSynchronized) // status is not an acknowledgment
                 assertEquals("?", transport.writes.receive())
+                assertIs<RealtimeOutcome.Success>(session.feedHold())
+                assertEquals("!", transport.writes.receive())
                 transport.emit("error:9\n")
                 session.state.first { it.normalCommandsSynchronized }
             } finally { session.close(); session.awaitClosed() }
@@ -166,17 +238,17 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `handshake timeout disposes reader and transport`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { autoStatus = false }
-            val session = GrblMachineSession(transport, this, handshakeTimeoutMillis = 30)
-            assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { session.connect() }
+            val session = GrblMachineSession(transport, this, handshakeTimeout = 30.milliseconds)
+            assertFailsWith<TimeoutCancellationException> { session.connect() }
             session.awaitClosed()
             assertTrue(transport.closed)
         }
     }
 
     @Test fun `external restart requires explicit recovery without closing the transport`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
@@ -195,7 +267,7 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `parent cancellation and explicit close dispose all owned work`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val parent = SupervisorJob()
             val transport = InMemoryTransport()
             val session = connected(CoroutineScope(coroutineContext + parent), transport)
@@ -209,7 +281,7 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `startup diagnostics precede readiness without being command responses`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { autoStatus = false }
             val session = GrblMachineSession(transport, this)
             try {
@@ -224,7 +296,7 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `startup invalidates a report received during the handshake write`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { autoStatus = false }
             val releaseWrite = CompletableDeferred<Unit>()
             var firstWrite = true
@@ -253,7 +325,7 @@ class GrblMachineSessionTest {
     }
 
     @Test fun `explicit close rejects both admitted and queued work`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             supervisorScope {
                 val transport = InMemoryTransport()
                 val session = connected(this, transport)

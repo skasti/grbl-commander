@@ -1,43 +1,41 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
-import java.time.Instant
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
-import no.grblcommander.machine.protocol.ControllerStatus
-import no.grblcommander.machine.protocol.ControllerAlarm
-import no.grblcommander.machine.protocol.GrblLineDecoder
-import no.grblcommander.machine.protocol.GrblMessage
-import no.grblcommander.machine.protocol.GrblProtocol
+import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.firmware.MutableFirmwareInfo
+import no.grblcommander.machine.protocol.*
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import no.grblcommander.machine.transport.ExclusiveTransportLease
 import no.grblcommander.machine.transport.MachineTransport
+import no.grblcommander.machine.transport.TransportLease
+import java.io.IOException
+import java.time.Instant
+import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 
 /** One transport, one reader, one normal command in flight, no automatic replay. */
 class GrblMachineSession(
     private val transport: MachineTransport,
     parentScope: CoroutineScope,
-    private val handshakeTimeoutMillis: Long = 5_000,
-    private val commandTimeoutMillis: Long = 5_000,
+    private val handshakeTimeout: Duration = 5.seconds,
+    private val commandTimeout: Duration = 5.seconds,
     communicationBufferCapacity: Int = 256,
 ) : MachineSession {
-    init { require(handshakeTimeoutMillis > 0 && commandTimeoutMillis > 0) }
+    init {
+        require(handshakeTimeout.isFinite() && handshakeTimeout.isPositive())
+        require(commandTimeout.isFinite() && commandTimeout.isPositive())
+    }
+
     private class Pending {
         val response = CompletableDeferred<CommandAcknowledgment>()
         val lines = mutableListOf<String>()
@@ -47,8 +45,17 @@ class GrblMachineSession(
 
     private class ResetAttempt(val alarmCodeBeforeReset: Int? = null) {
         var invalidated = false
+        var writeStarted = false
         var bannerReportSequence: Long? = null
         var abandoned = false
+    }
+
+    private class StopAttempt(val previouslyUncertain: Boolean) {
+        var writeStarted = false
+        var writeCompleted = false
+        var feedbackSequence: Long? = null
+        var interrupted = false
+        val confirmed get() = writeCompleted && feedbackSequence != null && !interrupted
     }
 
     private val gate = Any()
@@ -57,6 +64,8 @@ class GrblMachineSession(
     private val scope = CoroutineScope(parentScope.coroutineContext + owner + Dispatchers.IO)
     private val mutableState = MutableStateFlow(MachineSnapshot())
     override val state = mutableState.asStateFlow()
+    private val currentFirmwareInfo = MutableFirmwareInfo()
+    override val firmwareInfo: FirmwareInfo get() = synchronized(gate) { currentFirmwareInfo.snapshot() }
     private val traffic = CommunicationEvents(communicationBufferCapacity)
     override val communication = traffic.events
     override val recentCommunication: List<CommunicationEvent> get() = traffic.recent
@@ -64,6 +73,10 @@ class GrblMachineSession(
     private val normalCommands = Mutex()
     private val statusQueries = Mutex()
     private val writes = Mutex()
+    private val reads = Mutex()
+    private val decoder = GrblLineDecoder()
+    // All lease state is guarded by gate. A normal read owns reads through decoding.
+    private var transportLease: ExclusiveTransportLease? = null
     private var pending: Pending? = null
     @Volatile private var commandEpoch = 0L
     private var blockingAlarmLatched = false
@@ -71,6 +84,9 @@ class GrblMachineSession(
     private var resetBoundaryEstablished = false
     private var unownedAcknowledgment = false
     private var resetAttempt: ResetAttempt? = null
+    private var stopAttempt: StopAttempt? = null
+    private var stopRecoveryRequired = false
+    private var grblHalIdentified = false
     private val alarmDescriptions = mutableMapOf<Int, String>()
 
     init {
@@ -86,7 +102,7 @@ class GrblMachineSession(
             mutableState.value = MachineSnapshot(connection = Connection.CONNECTING)
         }
         try {
-            withTimeout(handshakeTimeoutMillis) {
+            withTimeout(handshakeTimeout) {
                 transport.connect()
                 scope.launch { readLoop() }
                 // Query reports rather than assuming a banner or resetting a running machine.
@@ -95,7 +111,7 @@ class GrblMachineSession(
                         synchronized(gate) { checkUsable(allowConnecting = true) }
                         writeObserved(byteArrayOf(RealtimeCommand.STATUS_QUERY.byte), CommunicationEvent.Category.STATUS)
                     }
-                    withTimeoutOrNull(150) {
+                    withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                         state.first { it.status != null || isTerminal(it.connection) }
                     }
                     val ready = synchronized(gate) {
@@ -133,23 +149,23 @@ class GrblMachineSession(
         onSent: () -> Unit = {},
     ): CommandAcknowledgment {
         val bytes = GrblProtocol.encodeCommand(command)
-        val epoch = synchronized(gate) { checkNormalCommands(); expectedEpoch ?: commandEpoch }
-        // Cancellation while waiting for admission cannot have transmitted anything.
+        val epoch = synchronized(gate) {
+            checkNormalCommands()
+            expectedEpoch ?: commandEpoch
+        }
         return normalCommands.withLock {
             val request = Pending()
-            synchronized(gate) {
-                checkNormalCommands()
-                if (epoch != commandEpoch) throw CommandCorrelationException("Queued line interrupted; submit explicitly again")
-                pending = request
-            }
             var locallyRejected = false
             try {
-                withTimeout(commandTimeoutMillis) {
+                withTimeout(commandTimeout) {
                     writes.withLock {
                         currentCoroutineContext().ensureActive()
                         synchronized(gate) {
-                            checkUsable()
-                            if (request.abandoned) throw CommandCorrelationException("Line interrupted before transmission")
+                            checkNormalCommands()
+                            if (epoch != commandEpoch) {
+                                throw CommandCorrelationException("Line invalidated before transmission")
+                            }
+                            pending = request
                             request.transmissionStarted = true
                         }
                         try {
@@ -171,79 +187,233 @@ class GrblMachineSession(
         }
     }
 
-    override suspend fun sendRealtime(command: RealtimeCommand) {
-        if (command == RealtimeCommand.SOFT_RESET) return reset()
+    override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
+        RealtimeCommand.SOFT_RESET -> reset()
+        RealtimeCommand.FEED_HOLD -> feedHold()
+        RealtimeCommand.CYCLE_START -> cycleStart()
+        RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
+    }
+
+    override suspend fun feedHold(): RealtimeOutcome = writeRealtime(RealtimeCommand.FEED_HOLD)
+
+    override suspend fun cycleStart(): RealtimeOutcome =
+        writeRealtime(RealtimeCommand.CYCLE_START) { snapshot ->
+            val controllerState = snapshot.status?.state
+            val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
+            val idle = controllerState?.type == ControllerStateType.IDLE
+            check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
+                snapshot.alarmCode == null && snapshot.isFresh() && (holdComplete || idle)) {
+                "Cycle Start requires eligible fresh Idle or Hold:0"
+            }
+        }
+
+    private suspend fun writeRealtime(
+        command: RealtimeCommand,
+        checkProtocol: (MachineSnapshot) -> Unit = {},
+    ): RealtimeOutcome {
+        currentCoroutineContext().ensureActive()
         var attempted = false
         try {
-            writes.withLock {
+            return writes.withLock {
                 currentCoroutineContext().ensureActive()
-                synchronized(gate) { checkUsable() }
+                synchronized(gate) {
+                    checkUsable()
+                    checkProtocol(state.value)
+                }
                 attempted = true
                 writeObserved(byteArrayOf(command.byte), if (command == RealtimeCommand.STATUS_QUERY ||
                     command == RealtimeCommand.STATUS_QUERY_ALL) CommunicationEvent.Category.STATUS else CommunicationEvent.Category.REALTIME)
-                synchronized(gate) { mutableState.value = state.value.copy(lastRealtimeFailure = null) }
+                synchronized(gate) {
+                    val snapshot = state.value
+                    mutableState.value = snapshot.copy(lastRealtimeFailure = null)
+                    snapshot.realtimeSuccess()
+                }
             }
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (attempted) {
                 if (!transport.isConnected) terminate(error)
                 else recordRealtimeFailure("$command", error)
             }
-            throw error
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException) throw error
+            return error.realtimeFailure(attempted && error !is IllegalArgumentException)
         }
     }
 
-    override suspend fun reset() {
-        var request: ResetAttempt? = null
+    private fun MachineSnapshot.realtimeSuccess() =
+        RealtimeOutcome.Success(status, reportSequence, commandEpoch)
+
+    private fun Exception.realtimeFailure(mayHaveBeenSent: Boolean): RealtimeOutcome {
+        val reason = message ?: javaClass.simpleName
+        return if (mayHaveBeenSent) RealtimeOutcome.Unconfirmed(reason, this)
+        else RealtimeOutcome.Unavailable(reason, this)
+    }
+
+    override suspend fun reset(): RealtimeOutcome {
+        currentCoroutineContext().ensureActive()
+        val (attempt, previous) = synchronized(gate) {
+            unavailableReason()?.let { return RealtimeOutcome.Unavailable(it) }
+            if (stopAttempt != null) return RealtimeOutcome.Unavailable("Stop is in progress")
+            if (resetAttempt?.abandoned == false) return RealtimeOutcome.Unavailable("Reset already in progress")
+            val previous = resetAttempt
+            val accepted = ResetAttempt(state.value.alarmCode)
+            resetAttempt = accepted
+            invalidateForReset(accepted)
+            accepted to previous
+        }
+        var writeCompleted = false
         try {
-            withTimeout(handshakeTimeoutMillis) {
+            return withTimeout(handshakeTimeout) {
                 writes.withLock {
                     currentCoroutineContext().ensureActive()
-                    val attempt = synchronized(gate) {
+                    synchronized(gate) {
                         checkUsable()
-                        if (resetAttempt?.abandoned == false) throw IOException("Reset already in progress")
-                        ResetAttempt(state.value.alarmCode).also { resetAttempt = it; request = it }
+                        attempt.writeStarted = true
                     }
-                    // Arm banner observation before I/O: a fast peer may reply before write returns.
                     writeObserved(byteArrayOf(RealtimeCommand.SOFT_RESET.byte), CommunicationEvent.Category.REALTIME)
-                    synchronized(gate) { invalidateForReset(attempt) }
+                    writeCompleted = true
                 }
-                val attempt = checkNotNull(request)
-                while (true) {
-                    sendRealtime(RealtimeCommand.STATUS_QUERY)
-                    withTimeoutOrNull(150) {
+                var result: RealtimeOutcome.Success? = null
+                while (result == null) {
+                    sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+                    withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
                         state.first { snapshot ->
                             isTerminal(snapshot.connection) || synchronized(gate) { resetReady(attempt) }
                         }
                     }
                     currentCoroutineContext().ensureActive()
-                    val ready = synchronized(gate) {
+                    result = synchronized(gate) {
                         checkUsable()
                         if (resetReady(attempt)) {
                             resetAttempt = null
+                            stopRecoveryRequired = false
                             refreshSynchronization()
-                            true
-                        } else false
-                    }
-                    if (ready) break
-                }
-            }
-        } catch (error: Throwable) {
-            request?.let { attempt ->
-                if (!transport.isConnected) terminate(error)
-                else synchronized(gate) {
-                    if (resetAttempt === attempt) {
-                        if (error is IllegalArgumentException && !attempt.invalidated) {
-                            resetAttempt = null // known local rejection, no reset bytes sent
-                        } else {
-                            invalidateForReset(attempt)
-                            attempt.abandoned = true
-                        }
-                        refreshSynchronization()
+                            state.value.realtimeSuccess()
+                        } else null
                     }
                 }
-                recordRealtimeFailure("SOFT_RESET", error)
+                result
             }
-            throw error
+        } catch (error: Exception) {
+            val mayHaveBeenSent = attempt.writeStarted && (writeCompleted || error !is IllegalArgumentException)
+            if (!transport.isConnected) terminate(error)
+            else synchronized(gate) {
+                if (resetAttempt === attempt) {
+                    if (!mayHaveBeenSent) resetAttempt = previous
+                    else attempt.abandoned = true
+                    refreshSynchronization()
+                }
+            }
+            if (attempt.writeStarted) recordRealtimeFailure("SOFT_RESET", error)
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+            return error.realtimeFailure(mayHaveBeenSent)
+        }
+    }
+
+    override suspend fun stop(reserve: (() -> Unit) -> Unit): RealtimeOutcome {
+        currentCoroutineContext().ensureActive()
+        val attempt = synchronized(gate) {
+            unavailableReason()?.let { return RealtimeOutcome.Unavailable(it) }
+            if (stopAttempt != null || resetAttempt?.abandoned == false) {
+                return RealtimeOutcome.Unavailable("Controller is already recovering")
+            }
+            stopUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
+            StopAttempt(stopRecoveryRequired).also { accepted ->
+                reserve {
+                    stopAttempt = accepted
+                    invalidateNormalCommands("Controller Stop invalidated the outstanding line")
+                    refreshSynchronization()
+                }
+            }
+        }
+        try {
+            return withTimeoutOrNull(handshakeTimeout) { stopAndObserve(attempt) } ?: synchronized(gate) {
+                when {
+                    attempt.confirmed && !terminal() -> stopSuccess(attempt)
+                    attempt.writeStarted -> RealtimeOutcome.Unconfirmed("Timed out waiting for Stop confirmation")
+                    else -> RealtimeOutcome.Unavailable("Timed out waiting for the Stop writer")
+                }
+            }
+        } catch (failure: Exception) {
+            if (!transport.isConnected) terminate(failure)
+            else if (attempt.writeStarted) recordRealtimeFailure("STOP", failure)
+            currentCoroutineContext().ensureActive()
+            if (failure is CancellationException) throw failure
+            if (failure is IllegalArgumentException && !attempt.writeCompleted) {
+                synchronized(gate) { stopRecoveryRequired = attempt.previouslyUncertain }
+                return failure.realtimeFailure(mayHaveBeenSent = false)
+            }
+            return synchronized(gate) {
+                if (attempt.confirmed && !terminal()) stopSuccess(attempt)
+                else failure.realtimeFailure(attempt.writeStarted)
+            }
+        } finally {
+            synchronized(gate) {
+                stopAttempt = null
+                if (terminal()) return@synchronized
+                if (attempt.confirmed) {
+                    discardPending(CommandCorrelationException("Firmware Stop discarded the outstanding line"))
+                    stopRecoveryRequired = false
+                    unownedAcknowledgment = false
+                    val snapshot = state.value
+                    refreshSynchronization(if (snapshot.follows(attempt)) snapshot
+                        else snapshot.copy(status = null, reportedAt = null, executingLineChangedAt = null))
+                } else refreshSynchronization()
+            }
+        }
+    }
+
+    private suspend fun stopAndObserve(attempt: StopAttempt): RealtimeOutcome {
+        writes.withLock {
+            currentCoroutineContext().ensureActive()
+            synchronized(gate) {
+                checkUsable()
+                if (attempt.interrupted) return RealtimeOutcome.Unavailable("Session reset before Stop could be sent")
+                val reason = stopUnavailable()
+                if (reason != null) return RealtimeOutcome.Unavailable(reason)
+                attempt.writeStarted = true
+                stopRecoveryRequired = true
+            }
+            writeObserved(byteArrayOf(0x19), CommunicationEvent.Category.REALTIME)
+            attempt.writeCompleted = true
+        }
+        while (true) {
+            sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+            withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
+                state.first { snapshot ->
+                    synchronized(gate) {
+                        attempt.interrupted || isTerminal(snapshot.connection) || snapshot.follows(attempt)
+                    }
+                }
+            } ?: continue
+            return synchronized(gate) {
+                if (attempt.interrupted || isTerminal(state.value.connection)) {
+                    return@synchronized RealtimeOutcome.Unconfirmed("Session changed before Stop was observed")
+                }
+                stopSuccess(attempt)
+            }
+        }
+    }
+
+    private fun stopSuccess(attempt: StopAttempt): RealtimeOutcome.Success {
+        val snapshot = state.value
+        return if (snapshot.follows(attempt)) snapshot.realtimeSuccess()
+        else RealtimeOutcome.Success(null, snapshot.reportSequence, snapshot.commandEpoch)
+    }
+
+    private fun MachineSnapshot.follows(attempt: StopAttempt) =
+        status != null && attempt.feedbackSequence?.let { reportSequence > it } == true
+
+    private fun stopUnavailable(): String? {
+        val snapshot = state.value
+        return when {
+            !grblHalIdentified -> "Firmware Stop requires identified grblHAL"
+            !snapshot.isFresh() -> "Firmware Stop needs a fresh controller state"
+            blockingAlarmLatched || snapshot.alarmCode != null ||
+                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR) ->
+                "Firmware Stop is unavailable in ${snapshot.status?.executionState ?: "unknown state"}"
+            else -> null
         }
     }
 
@@ -255,26 +425,41 @@ class GrblMachineSession(
     private fun invalidateForReset(attempt: ResetAttempt) {
         if (!attempt.invalidated) {
             attempt.invalidated = true
-            commandEpoch++
-            discardPending(CommandCorrelationException("Controller reset; previous line outcome unknown"))
-            mutableState.value = state.value.copy(status = null, reportedAt = null)
+            invalidateNormalCommands("Controller reset; previous line outcome unknown")
         }
         refreshSynchronization()
     }
 
-    override suspend fun queryStatus(): ControllerStatus = statusQueries.withLock {
-        val sequence = synchronized(gate) { checkUsable(); state.value.reportSequence }
-        try {
-            withTimeout(commandTimeoutMillis) {
-                sendRealtime(RealtimeCommand.STATUS_QUERY)
-                val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
-                synchronized(gate) { checkUsable() }
-                checkNotNull(observed.status)
+    private fun invalidateNormalCommands(reason: String) {
+        commandEpoch++
+        // A known-unsent control may leave the old line's reply outstanding.
+        // Keep its abandoned slot until a reply drains it or a boundary replaces it.
+        pending?.let { request ->
+            request.abandoned = true
+            request.response.completeExceptionally(CommandCorrelationException(reason))
+        }
+    }
+
+    override suspend fun queryStatus(): ControllerStatus {
+        return statusQueries.withLock {
+            val sequence = synchronized(gate) {
+                checkUsable()
+                state.value.reportSequence
             }
-        } catch (error: Throwable) {
-            if (!transport.isConnected) terminate(error)
-            else recordRealtimeFailure("Status query", error)
-            throw error
+            try {
+                withTimeout(commandTimeout) {
+                    writeRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+                    val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
+                    synchronized(gate) {
+                        checkUsable()
+                    }
+                    checkNotNull(observed.status)
+                }
+            } catch (error: Throwable) {
+                if (!transport.isConnected) terminate(error)
+                else recordRealtimeFailure("Status query", error)
+                throw error
+            }
         }
     }
 
@@ -308,15 +493,77 @@ class GrblMachineSession(
         }
     }
 
+    override suspend fun acquireTransportLease(
+        acquisitionTimeout: Duration,
+        cleanup: (suspend (TransportLease) -> Unit)?,
+    ): TransportLease {
+        require(acquisitionTimeout.isFinite() && acquisitionTimeout.isPositive())
+        var granted: TransportLease? = null
+        try {
+            return withTimeoutOrNull(acquisitionTimeout) {
+                normalCommands.withLock {
+                    writes.withLock {
+                        reads.withLock {
+                            currentCoroutineContext().ensureActive()
+                            synchronized(gate) {
+                                checkTransportLeasable()
+                                grantTransportLease(cleanup).also { granted = it }
+                            }
+                        }
+                    }
+                }
+            } ?: throw IOException("Timed out waiting to acquire transport lease")
+        } catch (error: Throwable) {
+            // The deadline or caller can cancel before the granted lease is returned.
+            granted?.close()
+            throw error
+        }
+    }
+
+    private fun checkTransportLeasable() {
+        checkUsable()
+        if (!transport.isConnected) throw IOException("Controller disconnected")
+
+        state.value.let {
+            if (!it.normalCommandsSynchronized || pending != null) {
+                throw IOException("Transport lease requires synchronized command responses")
+            }
+            if (!decoder.atLineBoundary || !it.inState(ControllerStateType.IDLE) || !it.isFresh()
+            ) {
+                throw IOException("Transport lease requires a fresh Idle report and a decoder line boundary")
+            }
+        }
+
+    }
+
+    /** Called with the protocol reader, writer and gate held. */
+    private fun grantTransportLease(cleanup: (suspend (TransportLease) -> Unit)?): TransportLease =
+        ExclusiveTransportLease(
+            transport, scope, gate, reads, writes, cleanup,
+            onRelease = {
+                transportLease = null
+                refreshSynchronization()
+            },
+        ).also {
+            transportLease = it
+            commandEpoch++
+            refreshSynchronization(state.value.copy(status = null, reportedAt = null, executingLineChangedAt = null))
+        }
+
     private suspend fun readLoop() {
         try {
-            val decoder = GrblLineDecoder()
             val buffer = ByteArray(1_024)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val count = transport.read(buffer)
-                if (count < 0) throw IOException("Controller disconnected")
-                decoder.accept(buffer, count, ::receive)
+                val lease = reads.withLock {
+                    val activeLease = synchronized(gate) { transportLease }
+                    if (activeLease != null) return@withLock activeLease
+                    val count = transport.read(buffer)
+                    if (count < 0) throw IOException("Controller disconnected")
+                    decoder.accept(buffer, count, ::receive)
+                    null
+                }
+                lease?.awaitReleased()
             }
         } catch (error: Throwable) {
             terminate(error)
@@ -325,9 +572,10 @@ class GrblMachineSession(
 
     private fun receive(line: String) = synchronized(gate) {
         val message = GrblProtocol.parse(line)
+        val receivedAt = Instant.now()
         val category = when (message) {
             is GrblMessage.Status -> CommunicationEvent.Category.STATUS
-            GrblMessage.Ok -> CommunicationEvent.Category.ACKNOWLEDGMENT
+            is GrblMessage.Ok -> CommunicationEvent.Category.ACKNOWLEDGMENT
             is GrblMessage.Error -> CommunicationEvent.Category.ERROR
             is GrblMessage.Alarm -> CommunicationEvent.Category.ALARM
             is GrblMessage.Startup -> CommunicationEvent.Category.STARTUP
@@ -336,66 +584,104 @@ class GrblMachineSession(
         traffic.publish(CommunicationEvent.Direction.RX, category, line, CommunicationEvent.Outcome.RECEIVED)
         if (terminal()) return@synchronized
         when (message) {
-            is GrblMessage.Status -> {
-                val previous = state.value
-                val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
-                val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
-                val observed = previous.copy(
-                    status = message.report, reportedAt = Instant.now(),
-                    reportSequence = previous.reportSequence + 1, alarmCode = code,
-                    alarmDescription = code?.let { alarmDescriptions[it] },
-                )
-                if (message.report.blockingCriticalEvent == true && !blockingAlarmLatched) {
-                    blockingAlarmLatched = true
-                    resetBoundaryEstablished = false
-                    resetClearedAlarmCode = null
-                    commandEpoch++
-                    discardPending(CommandCorrelationException("Controller reports a blocking critical event; reset required"))
-                } else if (message.report.isAlarm && (!wasAlarm || code != previous.alarmCode)) {
-                    observeAlarm(code, fromStatus = true)
-                }
-                if (!message.report.isAlarm) resetClearedAlarmCode = null
-                refreshSynchronization(observed)
-            }
-            GrblMessage.Ok -> acknowledge(null)
+            is GrblMessage.Status -> handleStatusMessage(message, receivedAt)
+            is GrblMessage.Ok -> acknowledge(null)
             is GrblMessage.Error -> acknowledge(message.code)
-            is GrblMessage.Alarm -> {
-                val observed = state.value.copy(
-                    lastMessage = line, status = null, reportedAt = null, alarmCode = message.code,
-                    alarmDescription = alarmDescriptions[message.code],
-                )
-                observeAlarm(message.code)
-                refreshSynchronization(observed)
-            }
-            is GrblMessage.Startup -> {
-                val attempt = resetAttempt ?: if (state.value.connection == Connection.CONNECTING) null else {
-                    // An external reset is a new boundary, but never resumes application work.
-                    ResetAttempt().also { it.abandoned = true; resetAttempt = it }
-                }
-                if (attempt != null) {
-                    resetClearedAlarmCode = state.value.alarmCode ?: attempt.alarmCodeBeforeReset
-                    resetBoundaryEstablished = !attempt.abandoned
-                    invalidateForReset(attempt)
-                    attempt.bannerReportSequence = state.value.reportSequence
-                }
-                blockingAlarmLatched = false
-                unownedAcknowledgment = false
-                mutableState.value = state.value.copy(
-                    lastMessage = line, status = null, reportedAt = null, alarmCode = null, alarmDescription = null,
-                )
-                refreshSynchronization()
-            }
-            is GrblMessage.AlarmDescription -> {
-                if (message.code in alarmDescriptions || alarmDescriptions.size < 512) {
-                    alarmDescriptions[message.code] = message.description
-                }
-                if (state.value.alarmCode == message.code) {
-                    mutableState.value = state.value.copy(alarmDescription = message.description)
-                }
-                collectInformation(line)
-            }
-            is GrblMessage.Information -> collectInformation(line)
+            is GrblMessage.Alarm -> handleAlarmMessage(line, message)
+            is GrblMessage.Startup -> handleStartupMessage(message, line)
+            is GrblMessage.AlarmDescription -> handleAlarmDescriptionMessage(message, line)
+            is GrblMessage.Information -> handleInformationMessage(line)
         }
+    }
+
+    private fun handleInformationMessage(line: String) {
+        currentFirmwareInfo.accept(line)
+        if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
+        if (line == "[MSG:Stop]") {
+            stopAttempt?.takeIf { it.writeStarted && it.feedbackSequence == null }?.let {
+                it.feedbackSequence = state.value.reportSequence
+            }
+        }
+        collectInformation(line)
+    }
+
+    private fun handleAlarmDescriptionMessage(message: GrblMessage.AlarmDescription, line: String) {
+        if (message.code in alarmDescriptions || alarmDescriptions.size < 512) {
+            alarmDescriptions[message.code] = message.description
+        }
+        if (state.value.alarmCode == message.code) {
+            mutableState.value = state.value.copy(alarmDescription = message.description)
+        }
+        collectInformation(line)
+    }
+
+    private fun handleStartupMessage(message: GrblMessage.Startup, line: String) {
+        if (message.text.startsWith("GrblHAL ", ignoreCase = true)) grblHalIdentified = true
+        stopAttempt?.interrupted = true
+        val attempt = resetAttempt ?: if (state.value.connection == Connection.CONNECTING) null else {
+            // An external reset is a new boundary, but never resumes application work.
+            ResetAttempt().also { it.abandoned = true; resetAttempt = it }
+        }
+        if (attempt != null) {
+            resetClearedAlarmCode = state.value.alarmCode ?: attempt.alarmCodeBeforeReset
+            resetBoundaryEstablished = !attempt.abandoned
+            invalidateForReset(attempt)
+            if (attempt.writeStarted || attempt.abandoned) attempt.bannerReportSequence = state.value.reportSequence
+        }
+        discardPending(CommandCorrelationException("Startup banner invalidated the outstanding line"))
+        blockingAlarmLatched = false
+        unownedAcknowledgment = false
+        mutableState.value = state.value.copy(
+            lastMessage = line,
+            status = null,
+            reportedAt = null,
+            executingLineChangedAt = null,
+            alarmCode = null,
+            alarmDescription = null,
+        )
+        refreshSynchronization()
+    }
+
+    private fun handleAlarmMessage(line: String, message: GrblMessage.Alarm) {
+        val observed = state.value.copy(
+            lastMessage = line,
+            status = null,
+            reportedAt = null,
+            executingLineChangedAt = null,
+            alarmCode = message.code,
+            alarmDescription = alarmDescriptions[message.code],
+        )
+        observeAlarm(message.code)
+        refreshSynchronization(observed)
+    }
+
+    private fun handleStatusMessage(message: GrblMessage.Status, receivedAt: Instant) {
+        if (message.report.fields["FW"] == "grblHAL") grblHalIdentified = true
+        val previous = state.value
+        val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
+        val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
+        val lineNumber = message.report.executingLineNumber
+        val observed = previous.copy(
+            status = message.report, reportedAt = receivedAt,
+            executingLineChangedAt = when (lineNumber) {
+                null -> null
+                previous.status?.executingLineNumber -> previous.executingLineChangedAt ?: receivedAt
+                else -> receivedAt
+            },
+            reportSequence = previous.reportSequence + 1, alarmCode = code,
+            alarmDescription = code?.let { alarmDescriptions[it] },
+        )
+        if (message.report.blockingCriticalEvent == true && !blockingAlarmLatched) {
+            blockingAlarmLatched = true
+            resetBoundaryEstablished = false
+            resetClearedAlarmCode = null
+            commandEpoch++
+            discardPending(CommandCorrelationException("Controller reports a blocking critical event; reset required"))
+        } else if (message.report.isAlarm && (!wasAlarm || code != previous.alarmCode)) {
+            observeAlarm(code, fromStatus = true)
+        }
+        if (!message.report.isAlarm) resetClearedAlarmCode = null
+        refreshSynchronization(observed)
     }
 
     private fun observeAlarm(code: Int?, fromStatus: Boolean = false) {
@@ -427,15 +713,14 @@ class GrblMachineSession(
 
     private fun collectInformation(line: String) {
         mutableState.value = state.value.copy(lastMessage = line)
-        pending?.takeUnless { it.abandoned }?.let {
-            if (it.lines.size >= 256) {
-                abandon(it, CommandCorrelationException("Response line limit exceeded; acknowledgment unresolved"))
-            } else it.lines.add(line)
-        }
+        pending?.takeUnless { it.abandoned }?.lines?.add(line)
     }
 
     private fun discardPending(error: Throwable) {
-        pending?.let { it.abandoned = true; it.response.completeExceptionally(error) }
+        pending?.let {
+            it.abandoned = true
+            it.response.completeExceptionally(error)
+        }
         pending = null
     }
 
@@ -444,18 +729,24 @@ class GrblMachineSession(
         val unknownAlarm = (snapshot.alarmCode != null || snapshot.status?.isAlarm == true) &&
             snapshot.alarm?.isCritical == null && !resetBoundaryEstablished
         val reset = resetAttempt?.takeIf { it.invalidated }
-        val resetRequired = blockingAlarmLatched || unownedAcknowledgment || unknownAlarm ||
+        val resetRequired = (stopAttempt == null && stopRecoveryRequired) || blockingAlarmLatched || unownedAcknowledgment || unknownAlarm ||
             (reset != null && (reset.abandoned || reset.bannerReportSequence == null))
         mutableState.value = snapshot.copy(
             resetRequired = resetRequired,
             resetInProgress = reset != null && !reset.abandoned,
-            normalCommandsSynchronized = !resetRequired && reset == null && pending?.abandoned != true,
+            normalCommandsSynchronized = !resetRequired && reset == null && stopAttempt == null &&
+                transportLease == null && pending?.abandoned != true,
+            commandEpoch = commandEpoch,
         )
     }
 
     private fun acknowledge(errorCode: Int?) {
-        // No acknowledgment can clear a critical/reset boundary requirement.
-        if (blockingAlarmLatched || resetAttempt?.invalidated == true) return
+        if (blockingAlarmLatched) return
+        // A pending control owns the boundary. An abandoned line may drain
+        // before it, but an unowned ACK can never complete the transition.
+        if (pending?.abandoned != true &&
+            (stopAttempt != null || stopRecoveryRequired || resetAttempt?.invalidated == true)
+        ) return
         val request = pending ?: run {
             if (state.value.connection == Connection.CONNECTING) {
                 // Firmware may emit startup-block acknowledgments or NVS diagnostics.
@@ -470,7 +761,7 @@ class GrblMachineSession(
         }
         pending = null
         refreshSynchronization()
-        request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList())))
+        request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList()), state.value.reportSequence))
     }
 
     /** Keep one tombstone for a transmitted line; only its acknowledgment can drain it. */
@@ -496,10 +787,20 @@ class GrblMachineSession(
         }
     }
 
-    private fun checkUsable(allowConnecting: Boolean = false) {
+    /** Called with [gate] held before admitting an ordinary session operation. */
+    private fun unavailableReason(allowConnecting: Boolean = false): String? {
         val connection = state.value.connection
-        if (connection != Connection.CONNECTED && !(allowConnecting && connection == Connection.CONNECTING)) {
-            throw IOException("Session is $connection", state.value.failure?.let(::IOException))
+        return when {
+            connection != Connection.CONNECTED && !(allowConnecting && connection == Connection.CONNECTING) ->
+                "Session is $connection"
+            transportLease != null -> "Transport is reserved for a lease"
+            else -> null
+        }
+    }
+
+    private fun checkUsable(allowConnecting: Boolean = false) {
+        unavailableReason(allowConnecting)?.let { reason ->
+            throw IOException(reason, state.value.failure?.let(::IOException))
         }
     }
 
@@ -510,11 +811,14 @@ class GrblMachineSession(
         synchronized(gate) {
             if (terminal()) return
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
+            currentFirmwareInfo.clear()
             mutableState.value = state.value.copy(
-                connection = connection, failure = error.message ?: error.javaClass.simpleName,
+                executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,
             )
             resetAttempt = null
+            transportLease?.invalidate()
+            transportLease = null
             pending?.let { request ->
                 request.response.completeExceptionally(
                     if (request.transmissionStarted) IOException("Session terminated; unacknowledged line outcome unknown", error) else error,
@@ -524,9 +828,6 @@ class GrblMachineSession(
             owner.cancel(CancellationException("Session terminated", error))
         }
     }
-
-    override fun prepareSessionTask(block: suspend () -> Unit): Job =
-        scope.launch(start = CoroutineStart.LAZY) { block() }
 
     override fun close() { terminate(IOException("Session closed"), Connection.CLOSED) }
     override suspend fun awaitClosed() { owner.join() }

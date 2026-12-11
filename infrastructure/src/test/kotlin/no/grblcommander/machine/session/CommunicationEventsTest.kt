@@ -1,6 +1,5 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.machine.session.CommunicationEvent.*
@@ -8,7 +7,7 @@ import kotlin.test.*
 
 class CommunicationEventsTest {
     @Test fun `stalled subscriber does not deprive responsive subscriber of recent events or hide final overflow`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val journal = CommunicationEvents(2)
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -45,7 +44,7 @@ class CommunicationEventsTest {
     }
 
     @Test fun `overflow counts each evicted event once across subscribers and respects replay and cancellation`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val journal = CommunicationEvents(2)
             fun publish() = journal.publish(Direction.RX, Category.INFORMATION, "report", Outcome.RECEIVED)
             repeat(4) { publish() }
@@ -69,7 +68,7 @@ class CommunicationEventsTest {
     }
 
     @Test fun `handshake and all coordinated writes and decoded lines are observed without stealing replies`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport().apply { statusReport = "<Alarm:11|MPos:0,0,0>" }
             val session = GrblMachineSession(transport, this)
             try {
@@ -88,7 +87,7 @@ class CommunicationEventsTest {
                 session.state.first { it.lastMessage == "ALARM:11" }
                 session.sendRealtime(RealtimeCommand.FEED_HOLD)
                 session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL)
-                session.reset()
+                assertIs<RealtimeOutcome.Success>(session.reset())
                 session.queryStatus()
                 val events = session.recentCommunication
                 assertTrue(events.zipWithNext().all { (a, b) -> a.sequence < b.sequence })
@@ -131,7 +130,7 @@ class CommunicationEventsTest {
                 assertEquals(Outcome.UNCERTAIN, session.recentCommunication.last().outcome)
                 assertFalse(session.state.value.normalCommandsSynchronized)
                 transport.writeFailure = true
-                assertFailsWith<IOException> { session.sendRealtime(RealtimeCommand.FEED_HOLD) }
+                assertIs<RealtimeOutcome.Unconfirmed>(session.sendRealtime(RealtimeCommand.FEED_HOLD))
                 assertEquals(Outcome.UNCERTAIN, session.recentCommunication.last().outcome)
                 assertEquals(MachineSnapshot.Connection.FAILED, session.state.value.connection)
             } finally { session.close(); session.awaitClosed() }
@@ -139,7 +138,7 @@ class CommunicationEventsTest {
     }
 
     @Test fun `a stalled observer cannot delay acks realtime or alarm handling and overflow is visible`() = runBlocking<Unit> {
-        withTimeout(5_000) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = GrblMachineSession(transport, this, communicationBufferCapacity = 2)
             val entered = CompletableDeferred<Unit>()

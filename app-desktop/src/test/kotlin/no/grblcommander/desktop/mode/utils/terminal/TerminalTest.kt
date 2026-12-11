@@ -1,6 +1,7 @@
 package no.grblcommander.desktop.mode.utils.terminal
 
 import androidx.compose.material3.MaterialTheme
+import java.io.IOException
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,6 +12,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlin.test.*
 import kotlinx.coroutines.*
+import no.grblcommander.core.connection.ControllerEndpoint
+import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
@@ -118,8 +121,36 @@ class TerminalTest {
             onNodeWithTag("keypad-CODE-2").performTouchInput { click() }
             onNodeWithTag("terminal-prompt").performTextInput("X")
             runBlocking { f.transport.emit("ok\n") }
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.manualCommandPending }
+            waitUntil(timeoutMillis = 5_000) { f.owner.activeOperation.value == null }
             onNodeWithTag("terminal-prompt").assertPromptText("GX")
+        }
+    }
+
+    @Test fun `disconnect while awaiting acknowledgment reports the interruption and preserves edits`() = runAtScreenshotSizes { screenshot ->
+        Fixture().use { f ->
+            f.connect()
+            hostApplication(f)
+            val prompt = onNodeWithTag("terminal-prompt")
+            prompt.performClick().performTextInput("\$I")
+            enter()
+            assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            onNodeWithText("Awaiting command acknowledgment…").assertExists()
+
+            prompt.performTextReplacement("G0 X12")
+            prompt.performKeyInput {
+                pressKey(Key.Home)
+                repeat(3) { pressKey(Key.DirectionRight) }
+            }
+            runBlocking { withTimeout(5_000) { f.owner.disconnect() } }
+
+            waitUntilExactlyOneExists(
+                hasText("Command interrupted and its outcome is unknown.", substring = true),
+                timeoutMillis = 5_000,
+            )
+            onNodeWithText("Awaiting command acknowledgment…").assertDoesNotExist()
+            prompt.assertPromptText("G0 X12")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(3)))
+            screenshot("terminal-command-interrupted")
         }
     }
 
@@ -138,7 +169,7 @@ class TerminalTest {
             waitUntil(timeoutMillis = 5_000) { f.terminal.prompt.text.isEmpty() }
             f.transport.statusReport = "<Idle|MPos:100,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Idle" }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Idle" }
             onNodeWithTag("keypad-CODE-2").performMouseInput { click() }
             onNodeWithTag("terminal-prompt").assertPromptText("G")
         }
@@ -162,7 +193,7 @@ class TerminalTest {
             if (motion) {
                 f.transport.statusReport = "<Run|MPos:1,0,0>"
                 runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Run" }
+                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Run" }
             }
             runBlocking { f.transport.emit("ok\n") }
             waitUntilExactlyOneExists(
@@ -178,7 +209,7 @@ class TerminalTest {
             if (motion) {
                 f.transport.statusReport = "<Idle|MPos:100,0,0>"
                 runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Idle" }
+                waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Idle" }
             }
             if (mouse) onNodeWithTag("keypad-CODE-2").performMouseInput { click() }
             else if (touch) onNodeWithTag("keypad-CODE-2").performTouchInput { click() }
@@ -206,7 +237,7 @@ class TerminalTest {
             onNodeWithTag("terminal-prompt").performImeAction()
             runOnIdle { assertContains(f.terminal.localError.orEmpty(), "ASCII"); assertContains(f.terminal.prompt.text, "\n") }
             runBlocking { f.transport.emit("ok\n") } // Unowned acknowledgment invalidates correlation.
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.snapshot.normalCommandsSynchronized }
+            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.normalCommandsSynchronized }
             runOnIdle { f.terminal.prompt = TextFieldValue("\$I") }
             onNodeWithTag("terminal-prompt").performImeAction()
             runOnIdle { assertEquals("\$I", f.terminal.prompt.text); assertNotNull(f.terminal.localError) }
@@ -236,8 +267,71 @@ class TerminalTest {
             onNodeWithTag("softkey-F1").performClick()
             onNodeWithTag("softkey-F1").performClick()
             assertEquals("\u0018", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.snapshot.resetInProgress }
+            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.resetInProgress }
             runOnIdle { assertSame(f.terminal, f.util.top) }
+        }
+    }
+
+    @Test fun `realtime failures distinguish unsent commands from unconfirmed writes`() = runAtScreenshotSizes { screenshot ->
+        Fixture().use { f ->
+            runBlocking {
+                f.owner.connect(ControllerEndpoint.Tcp("localhost", 4321, PostConnectActions(parameters = false, parserState = false)))
+            }
+            assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            hostApplication(f)
+            val acknowledge = onNodeWithTag("softkey-F1")
+            acknowledge.assertIsEnabled().performClick()
+            waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
+            onNodeWithText("The command was not sent. Cycle Start is unavailable during this operation").assertIsDisplayed()
+            assertTrue(f.transport.drainWrites().all { it == "?" })
+            screenshot("terminal-realtime-unavailable")
+            onNodeWithText("OK").performClick()
+            onNodeWithTag("terminal-prompt").assertIsDisplayed()
+            runBlocking { f.transport.emit("ok\n") }
+
+            val releaseWrite = CompletableDeferred<Unit>()
+            f.transport.onWrite = {
+                if (it == "!") {
+                    releaseWrite.await()
+                    throw IOException("Feed Hold handoff failed")
+                }
+            }
+            onNodeWithTag("softkey-F2").performClick()
+            assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithText("Controller connection").assertIsDisplayed()
+            releaseWrite.complete(Unit)
+
+            waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
+            onNodeWithText("The command outcome could not be confirmed. Feed Hold handoff failed").assertIsDisplayed()
+            screenshot("terminal-realtime-unconfirmed")
+            onNodeWithText("OK").performClick()
+            onNodeWithText("Controller connection").assertIsDisplayed()
+            onNodeWithText("Feed Hold").assertDoesNotExist()
+        }
+    }
+
+    @Test fun `realtime failure remains visible after switching modes`() = runComposeUiTest {
+        Fixture().use { f ->
+            f.connect()
+            hostApplication(f)
+            val releaseWrite = CompletableDeferred<Unit>()
+            f.transport.onWrite = {
+                if (it == "!") {
+                    releaseWrite.await()
+                    throw IOException("Feed Hold handoff failed")
+                }
+            }
+            onNodeWithTag("softkey-F2").performClick()
+            assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            onNode(hasText("MDI") and hasClickAction()).performClick()
+            onNodeWithTag("mdi-workspace").assertIsDisplayed()
+            releaseWrite.complete(Unit)
+
+            waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
+            onNodeWithText("OK").performClick()
+            onNodeWithTag("mdi-workspace").assertIsDisplayed()
+            onNodeWithText("Feed Hold").assertDoesNotExist()
         }
     }
 
@@ -254,10 +348,10 @@ class TerminalTest {
             onNodeWithTag("terminal-prompt").performKeyInput { pressKey(Key.Enter) }
             assertEquals("G1 X100 F100\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             runBlocking { f.transport.emit("ok\n") }
-            waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.manualCommandPending }
+            waitUntil(timeoutMillis = 5_000) { f.owner.activeOperation.value == null }
             f.transport.statusReport = "<Run|MPos:1,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Run" }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Run" }
             waitUntil(timeoutMillis = 5_000) {
                 runCatching { onNodeWithTag("softkey-F1").assertIsNotEnabled() }.isSuccess
             }
@@ -266,7 +360,7 @@ class TerminalTest {
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             f.transport.statusReport = "<Hold:1|MPos:2,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.snapshot.status?.executionState == "Hold:1" }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Hold:1" }
             waitUntil(timeoutMillis = 5_000) {
                 runCatching { onNodeWithTag("softkey-F1").assertIsNotEnabled() }.isSuccess
             }

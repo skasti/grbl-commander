@@ -3,6 +3,12 @@ package no.grblcommander.machine.protocol
 import java.util.Collections
 
 object GrblProtocol {
+    /** Maximum printable ASCII bytes in an ordinary command before its line feed. */
+    const val MAX_COMMAND_LENGTH = 120
+
+    /** Maximum N word used for executing-line correlation. */
+    const val MAX_LINE_NUMBER = 10_000_000
+
     fun parse(line: String): GrblMessage {
         if (line == "ok") return GrblMessage.Ok
         if (line.startsWith("error:")) line.substringAfter(':').toIntOrNull()?.let {
@@ -53,7 +59,7 @@ object GrblProtocol {
     /** Returns a framing error for a command that cannot be sent as an ordinary GRBL line. */
     fun commandValidationError(command: String): String? = when {
         command.isBlank() -> "Command must not be blank"
-        command.length > 120 -> "Command exceeds conservative GRBL line capacity (120 bytes)"
+        command.length > MAX_COMMAND_LENGTH -> "Command exceeds conservative GRBL line capacity ($MAX_COMMAND_LENGTH bytes)"
         command.any { it.code !in 32..126 || it in "?!~" } ->
             "Use one ASCII line without embedded real-time commands"
         else -> null

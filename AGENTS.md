@@ -1,35 +1,25 @@
 # Agent Instructions
 
-These instructions apply to all agents working in the GRBL Commander repository.
+These instructions apply to architectural discussions, feature planning, issue
+creation and refinement, implementation, and code reviews in GRBL Commander.
 
 ## 1. Read the documentation first
 
-Before making changes, read:
+Start by reading:
 
 - `README.md`
 - [Architecture overview](docs/architecture.md) for module and package ownership.
 - The [system guides](docs/architecture.md#system-guides) for the contracts affected
   by the task. For desktop changes, start with the [UI layout](docs/ui-layout.md).
 
-The documentation defines the intended architecture, responsibilities,
-interfaces, and design constraints of GRBL Commander.
-
-**Do not implement functionality without first understanding the documented
-architecture and relevant contracts.**
-
-Follow existing architectural decisions unless there is a concrete reason to
-change them.
-
-If a proposed implementation conflicts with the documentation, investigate the
-discrepancy instead of silently ignoring the documented design.
-
 ## 2. Keep documentation and implementation consistent
 
 **Documentation and implementation must remain consistent.**
 
 Whenever a change affects documented behavior, architecture, responsibilities,
-interfaces, or limitations, update the relevant documentation as part of the
-same change.
+interfaces, or limitations, update the relevant documentation in the same pull
+request. When an architectural decision changes, check whether affected issues
+also need updates.
 
 This includes:
 
@@ -41,12 +31,6 @@ This includes:
 - Introducing new application modes or workflows.
 - Changing macro, program, or tool-management behavior.
 - Changing platform compatibility or requirements.
-
-Documentation updates are part of the implementation, not optional follow-up
-work.
-
-Do not postpone necessary documentation changes to a separate task or pull
-request.
 
 Document each contract in the guide belonging to its owner. Other documents
 should reference that guide instead of duplicating the contract. Brief
@@ -115,18 +99,25 @@ functionality has not yet been implemented.
 Documentation must remain useful both as an architectural reference and as an
 accurate description of actual functionality.
 
-## 4. Respect architectural boundaries
+## 4. Evaluate requirements and respect architectural boundaries
 
-Follow the [architecture overview](docs/architecture.md#design-constraints)
-and the relevant [system guides](docs/architecture.md#system-guides).
-
-Avoid introducing parallel implementations of functionality that already has an
-established owner.
-
-Prefer extending existing abstractions over creating competing ones.
-
-Architectural changes are allowed when justified, but must be documented and
-tested.
+- Identify the concrete problem and what happens if it remains unsolved.
+  Distinguish technically possible outcomes from undesirable, unacceptable,
+  and dangerous ones. Leave acceptable edge cases and races alone.
+- Check existing behavior and guarantees in the firmware, protocol, libraries,
+  and lower layers before adding application logic.
+- Assign each responsibility to its natural owner based on the documented
+  architecture and intended behavior. Component names alone do not establish
+  ownership. Reuse or extend the existing owner and avoid duplicating its logic
+  across layers.
+- Choose the simplest design that satisfies the actual requirements and
+  preserves safety and correctness. Require a concrete justification for added
+  restrictions, callbacks, abstractions, state, or recovery mechanisms.
+- Challenge requirements whose cost is disproportionate to the problem. Discuss
+  the trade-offs before implementing them. Follow agreed architectural decisions
+  and document and test any justified changes.
+- Identify verified facts, assumptions, recommendations, and agreed decisions
+  explicitly in discussions, issues, and reviews.
 
 ## 5. Cross-platform requirements
 
@@ -140,10 +131,36 @@ and the relevant [session protocol contracts](docs/grbl-session.md). Changes
 affecting motion, probing, tool changes, offsets or program execution require
 the [hardware verification guidance](docs/testing.md#verification-strategy).
 
+### Firmware and integration references
+
+For work involving machine communication, command execution, or machine state,
+consult the relevant source and documentation before defining requirements or
+drawing conclusions about firmware behavior.
+
+- [grblHAL Core](https://github.com/grblHAL/core) is authoritative for standard
+  firmware behavior, protocol semantics, and guarantees.
+- [skasti/grblHal-core (flexihal_nov)](https://github.com/skasti/grblHal-core/tree/flexihal_nov)
+  is believed to be installed on the project owner's CNC machine. Use it as a
+  compatibility reference and as the authority for its custom extensions,
+  including string registers.
+- [ioSender](https://github.com/terjeio/ioSender) shows established integration
+  approaches and practical problems. Validate its assumptions and policies
+  against firmware behavior and GRBL Commander's needs. Choose a simpler or
+  different approach when those allow it.
+
+Identify what firmware guarantees, what a reference implementation assumes or
+chooses, what GRBL Commander's infrastructure already guarantees, and what the
+application must implement. Check firmware revisions, drivers, plugins, and
+configuration. Verify availability before relying on upstream features in older
+or customized builds or on custom extensions in standard grblHAL. Cite the
+relevant source and revisions when a decision depends on firmware behavior.
+
 ## 7. Testing and verification
 
 Follow the [verification strategy](docs/testing.md#verification-strategy).
-Report incomplete testing and unverified behavior explicitly.
+Test required behavior and invariants through the relevant contracts. Avoid
+assertions about implementation details or guarantees beyond the agreed
+requirements. Report incomplete testing and unverified behavior explicitly.
 
 ### Screenshot coverage for UI changes
 
@@ -151,10 +168,6 @@ For visible UI changes, follow the [Compose screenshot coverage requirements](do
 
 ## 8. Keep implementations focused
 
-Prefer simple, maintainable solutions consistent with the documented
-architecture.
-
-- Do not introduce abstractions without a concrete responsibility or use case.
 - Do not create separate modules merely for organizational symmetry.
 - Reuse established domain models and components.
 - Avoid duplicating logic across UI modes.
@@ -164,11 +177,31 @@ architecture.
 If a task reveals architectural shortcomings, address them deliberately rather
 than introducing workarounds that undermine established boundaries.
 
+### Package organization
+
+- When adding or moving code, check whether the package contains distinct
+  features or implementations. Types that share a feature prefix, have their
+  own helpers and tests, or depend on a specific platform API can indicate a
+  distinct responsibility.
+- Use a subpackage for a responsibility within its parent. Move types to a
+  sibling package when they belong to a distinct responsibility at the same
+  level. Use an existing package when it already owns that responsibility.
+- Name each package for what it owns and keep its types, supporting code and
+  tests together. Keep shared contracts and utilities in the common parent
+  when they belong to the parent's responsibility. Keep a package together
+  when its types serve one cohesive responsibility.
+
+Suppose `app.reports` contains the `ReportGenerator` interface and its only
+implementation, `SpreadSheetGenerator`. When adding `PdfGenerator`, keep
+`ReportGenerator` in `app.reports`, move `SpreadSheetGenerator` to
+`app.reports.spreadsheet`, and put `PdfGenerator` in `app.reports.pdf`.
+`app.notifications` could be a sibling of `app.reports` and own notification
+delivery for reports and other features.
+
 ### UI packages, screen names, and source files
 
 Follow the [desktop package ownership rules](docs/architecture.md#desktop-package-ownership)
-for screen placement, shared UI dependencies, names and source files. Update
-the system guide that owns a changed contract in the same pull request.
+for screen placement, shared UI dependencies, names and source files.
 
 ### Deprecated APIs
 
@@ -180,7 +213,47 @@ the system guide that owns a changed contract in the same pull request.
   possible and add a comment explaining why it is necessary.
 - For bundled UI images, use [the Compose resource API](docs/ui-layout.md#persistent-shell).
 
-## 9. Pull requests and completion criteria
+### Timing values
+
+- Prefer `kotlin.time.Duration` for timeouts, delays, polling intervals, retry
+  intervals and other time spans whenever an API provides a `Duration`-based
+  parameter or overload. Use it instead of primitive `Int` or `Long` values
+  representing milliseconds or another time unit.
+- Express units where a duration is defined, such as `5.milliseconds` or
+  `2.seconds`. Use unit-neutral names for `Duration` values, such as
+  `connectTimeout`, and convert to numeric units only at boundaries where an
+  external API requires them.
+- Avoid unexplained timing literals. Define meaningful, repeated or adjustable
+  durations as named constants at the owning component level; use package-level
+  constants when multiple components share the same timing policy. Keep
+  one-off values inline when extracting them would add no clarity.
+
+## 9. Commits
+
+- Give each commit one purpose with a small to medium scope. Split changes
+  that can be reviewed and understood independently. Keep the implementation,
+  tests and documentation for the same purpose together.
+- Use the first line of the commit message to state the main purpose as a
+  concise, imperative sentence. Add a body when the reason for the change or
+  other context would help a reviewer.
+- Before each commit, optimize imports in every changed Kotlin file included in
+  the commit. Use the IDE's Optimize Imports action or an equivalent import-only
+  tool to remove unused imports and order the remaining imports.
+- Prefixes such as `fix:`, `feat:` and `chore:` are optional.
+
+For example, `Migrate serial-communication-related components to transport.serial`
+is one commit. Moving TCP components to `transport.tcp` is a separate commit.
+
+## 10. Issues, pull requests, and reviews
+
+Describe the purpose and concrete problem, desired behavior, component
+ownership, necessary constraints, and verifiable acceptance criteria in issues.
+Specify implementation details only when they capture deliberate architectural
+decisions.
+
+In reviews, check the implementation against the issue and documented contracts.
+Evaluate whether the requirements are justified and whether they or the
+implementation add unnecessary complexity.
 
 Before considering a task complete:
 

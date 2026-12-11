@@ -1,45 +1,5 @@
 # Machine operations
 
-## Line-based operations
-
-`ControllerConnection.startOperation` starts a line-based run against the
-current session. The returned `Operation` identifies the session, the run,
-its source workflow and the caller's source ID. `Operation.Source` is a
-string-backed value with constants for MDI and Program. Callers can supply
-other values such as `Operation.Source("COMMAND")`. The operation retains
-an immutable copy of the source lines and exposes its latest progress through
-a read-only state flow.
-Line positions in progress are one-based. The connection exposes the latest
-operation handle and whether a run still reserves normal dispatch.
-
-Starting requires a fresh, synchronized Idle report and exclusive normal
-dispatch. A run excludes Terminal and other operations from admission through
-physical completion. Post-connect queries must finish before a run can start.
-Status polling and permitted realtime controls remain available. A Hold report
-pauses dispatch of further blocks. Cycle Start can resume a confirmed Hold:0,
-and streaming continues when the controller reports Run or Idle.
-
-The operation projects the [session buffer's progress](controller-connection.md)
-onto its source lines. It preserves explicit N words, ignores ambiguous
-duplicates and can add N words to batches composed entirely of simple G0/G1
-blocks when they fit the line length limit. Blocks outside that subset are sent
-as written. Line reporting depends on the controller configuration. An absent
-or unmapped Ln clears the active line.
-
-The elapsed duration is the sum of intervals between consecutive fresh reports
-that identify the same line and both report Run. A first observation begins at
-zero. Intervals touching Hold are excluded. Missing, stale or unmapped reports
-clear the estimate, and a skipped sample starts a new estimate. The report
-timestamp is available with the progress for clients displaying freshness.
-
-The final OK leaves the operation active until a later fresh Idle report arrives.
-A correlated error fails the operation at the reported line. Alarm, reset, loss
-of command correlation, command timeout and disconnection interrupt the run.
-A stale status report clears execution progress while the run waits for fresh
-status or an explicit reset or disconnect. For a stopped run with a connected
-session, a subsequent synchronized Idle report releases normal dispatch.
-The operation handle retains its outcome across reconnects.
-
 ## Planned workflows
 
 Future workflows can represent homing, jogging, probing, controller-hosted
@@ -127,3 +87,55 @@ workflows establish their contracts.
 
 See [Programs, macros and tools](programs-macros-tools.md) for program execution,
 controller-hosted workflows and implementation priorities.
+
+## Source-owned controller operations
+
+`core.controller.Operation` is the abstract single-use execution contract.
+An operation owns its resource lifetime, responses to machine observations,
+completion and cleanup. The Controller reserves the exact submitted object
+until it retires. Desktop workflows use the application-owned [Controller](controller.md).
+
+### G-code operations
+
+The source creates and retains `GCodeOperation(lines, source)`. Admission
+requires a fresh synchronized Idle report without an alarm. The operation
+produces lines incrementally and uses the bounded [command buffer](controller.md).
+Progress distinguishes accepted source position, successful writes, uncertain
+writes, acknowledgments and mapped execution observations. The final
+acknowledgment and a fresh later Idle report from the operation's command
+epoch establish physical completion. An invalidated epoch interrupts the
+program. A sampled Ln cannot resume it.
+
+A fresh Run or Hold observation can advance the mapped executing position only
+after acknowledgment. Missing, unmapped or earlier Ln values retain the accepted
+position and its session observation timestamp. Retirement clears live execution.
+
+An application-requested Feed Hold pauses admission of new dispatch attempts
+through the [buffer's gate](controller.md). The operation releases the gate
+after an explicit eligible Cycle Start and a subsequent authoritative Run or
+Idle report. The operation publishes this dispatch pause in `Progress.dispatchPaused`.
+A controller-reported Hold describes a firmware-managed pause in motion.
+Dispatch can continue during that pause when the operation's gate is open and
+the session admits commands.
+
+### Manual commands and post-connect work
+
+`WorkflowOperation<T>` runs a sequential procedure and retains its result.
+Manual commands accept fresh synchronized Idle, Alarm or Check, subject to
+session protocol admission. The workflow completes on the correlated reply
+or an explicit failure. A newer report is required before subsequent admission.
+An acknowledgment can precede physical completion.
+
+Post-connect runs firmware, parameter and parser-state queries in configured
+order. The procedure may intentionally reset after explicit manual consent,
+keep its reservation while the reset handshake runs, and create a fresh
+buffer from the epoch returned by the session. Failure skips queries.
+A correlated query rejection is recorded before the next query. An
+interruption, external reset, alarm, timeout or ambiguous result ends the
+sequence. Callers that hold the workflow can read its results. Firmware replies
+are available in the [session traffic](grbl-session.md#communication-events).
+The machine snapshot exposes connection health and command synchronization.
+
+Procedures can reserve normal dispatch through cleanup, such as restoring a
+working directory. A cleanup command requires the same live session and
+usable buffer epoch. A late response cannot restore an invalidated buffer.

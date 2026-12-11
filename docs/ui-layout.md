@@ -27,7 +27,7 @@ The outer minimum also includes the platform's title bar and borders.
 Verify legibility and clipping at both configured [screenshot sizes](ui-screenshots.md).
 
 `AppShell` accepts workspace content and optional header controls. `ShellState`
-carries display-only header information, including [connection health and freshness](controller-connection.md#freshness-and-background-polling).
+carries display-only header information, including [connection health and freshness](controller.md#session-and-execution-ownership).
 The header context includes the selected endpoint. The shell renders the active stack's softkeys outside the workspace
 input boundary.
 
@@ -49,15 +49,15 @@ use [retained stacks](screen-stack.md#independent-mode-stacks) and leave
 controller execution unchanged.
 
 Util provides the live Terminal and controller connection settings. Program
-provides the welcome screen and an in-memory editor/file explorer, Manual
-provides a details screen with local notes, and MDI provides a temporary
+provides the welcome screen, [file browser and local draft editor](programs-macros-tools.md#program-file-explorer).
+Manual provides a details screen with local notes, and MDI provides a temporary
 buffer for [editing and execution](programs-macros-tools.md#mdi-execution).
 See the [machine operations guide](machine-operations.md) for shared execution.
 
 ## System guides
 
 - [Screen navigation, mode stacks and softkeys](screen-stack.md)
-- [Shared workspace dialogs](dialogs.md)
+- [Desktop dialogs](dialogs.md)
 - [Workspace grid sizing](layout-grid-unit.md)
 - [CNC and text touch keypads](keypads.md)
 - [Controller connection and settings](controller-connection.md)
