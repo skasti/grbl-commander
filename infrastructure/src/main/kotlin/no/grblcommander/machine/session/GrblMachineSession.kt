@@ -407,12 +407,11 @@ class GrblMachineSession(
 
     private fun stopUnavailable(): String? {
         val snapshot = state.value
-        val mode = snapshot.status?.state?.type
         return when {
             !grblHalIdentified -> "Firmware Stop requires identified grblHAL"
             !snapshot.isFresh() -> "Firmware Stop needs a fresh controller state"
             blockingAlarmLatched || snapshot.alarmCode != null ||
-                mode !in setOf(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR) ->
+                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR) ->
                 "Firmware Stop is unavailable in ${snapshot.status?.executionState ?: "unknown state"}"
             else -> null
         }
@@ -507,17 +506,7 @@ class GrblMachineSession(
                         reads.withLock {
                             currentCoroutineContext().ensureActive()
                             synchronized(gate) {
-                                checkUsable()
-                                if (!transport.isConnected) throw IOException("Controller disconnected")
-                                val snapshot = state.value
-                                if (!snapshot.normalCommandsSynchronized || pending != null) {
-                                    throw IOException("Transport lease requires synchronized command responses")
-                                }
-                                if (!decoder.atLineBoundary ||
-                                    snapshot.status?.state?.type != ControllerStateType.IDLE || !snapshot.isFresh()
-                                ) {
-                                    throw IOException("Transport lease requires a fresh Idle report and a decoder line boundary")
-                                }
+                                checkTransportLeasable()
                                 grantTransportLease(cleanup).also { granted = it }
                             }
                         }
@@ -529,6 +518,22 @@ class GrblMachineSession(
             granted?.close()
             throw error
         }
+    }
+
+    private fun checkTransportLeasable() {
+        checkUsable()
+        if (!transport.isConnected) throw IOException("Controller disconnected")
+
+        state.value.let {
+            if (!it.normalCommandsSynchronized || pending != null) {
+                throw IOException("Transport lease requires synchronized command responses")
+            }
+            if (!decoder.atLineBoundary || !it.inState(ControllerStateType.IDLE) || !it.isFresh()
+            ) {
+                throw IOException("Transport lease requires a fresh Idle report and a decoder line boundary")
+            }
+        }
+
     }
 
     /** Called with the protocol reader, writer and gate held. */

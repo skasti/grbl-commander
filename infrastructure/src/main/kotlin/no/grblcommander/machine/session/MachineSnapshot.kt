@@ -3,6 +3,8 @@ package no.grblcommander.machine.session
 import java.time.Instant
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.protocol.ControllerAlarm
+import no.grblcommander.machine.protocol.ControllerState
+import no.grblcommander.machine.protocol.ControllerStateType
 import java.time.Duration
 
 internal val STATUS_MAX_AGE = Duration.ofSeconds(3)
@@ -37,5 +39,17 @@ data class MachineSnapshot(
     fun isFresh(now: () -> Instant = { Instant.now() }): Boolean {
         val age = Duration.between(reportedAt ?: return false, now())
         return !age.isNegative && age <= STATUS_MAX_AGE
+    }
+
+    fun inState(type: ControllerStateType): Boolean {
+        return status?.state?.type == type
+    }
+
+    fun inState(vararg types: ControllerStateType): Boolean {
+        return status?.state?.type in types
+    }
+
+    fun inState(state: ControllerState): Boolean {
+        return status?.state == state
     }
 }
