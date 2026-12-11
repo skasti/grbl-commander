@@ -25,7 +25,7 @@ abstract class Operation internal constructor() {
 
     /** Validate Cycle Start for this operation and return its reaction to a successful write. */
     internal open fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit {
-        check(snapshot.inState(ControllerState.HOLD_0)) { "Active operation does not permit Cycle Start from Idle" }
+        check(snapshot.inState(ControllerStateType.HOLD)) { "Active operation does not permit Cycle Start from Idle" }
         return {}
     }
     internal open fun started() {}
