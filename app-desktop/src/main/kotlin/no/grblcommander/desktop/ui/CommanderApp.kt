@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import no.grblcommander.core.connection.description
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.filesystem.NativeRootSettings
@@ -57,9 +58,10 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
     val endpoint by connection.selectedEndpoint.collectAsState()
     val controllerRoot = remember(connection) { MutableStateFlow<Folder?>(null) }
     LaunchedEffect(connection) {
+        // The Controller can publish state while holding the same lock that storageRoot acquires.
         combine(connection.sessionIdentity, connection.state) { session, snapshot ->
             session?.takeIf { snapshot.connection == Connection.CONNECTED }?.let(connection::storageRoot)
-        }.distinctUntilChanged().collect { folder ->
+        }.distinctUntilChanged().flowOn(Dispatchers.Default).collect { folder ->
             controllerRoot.value = folder
         }
     }
