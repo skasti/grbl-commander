@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import no.grblcommander.machine.transport.TransportLease
+import org.junit.jupiter.api.RepeatedTest
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -201,7 +202,14 @@ class GrblMachineSessionLeaseTest {
         lease.close()
     }
 
-    @Test fun `cancelling acquisition leaves the old response owned by its command`() = withSession { session, transport ->
+    @Test fun `cancelling acquisition leaves the old response owned by its command`() =
+        verifyCancelledAcquisitionKeepsCommandResponse()
+
+    @RepeatedTest(100)
+    fun `cancelling acquisition leaves the old response owned by its command 100 times`() =
+        verifyCancelledAcquisitionKeepsCommandResponse()
+
+    private fun verifyCancelledAcquisitionKeepsCommandResponse() = withSession { session, transport ->
         val active = async(start = CoroutineStart.UNDISPATCHED) { session.executeLine("\$G") }
         assertEquals("\$G\n", transport.writes.receive())
         val acquisition = async(start = CoroutineStart.UNDISPATCHED) { session.lease() }
@@ -287,7 +295,7 @@ class GrblMachineSessionLeaseTest {
         val cleanupFinished = CompletableDeferred<Unit>()
         transport.onWrite = { if (it == "\u0006") finishWrite.await() }
         val lease = session.lease { activeLease ->
-            launch(start = CoroutineStart.UNDISPATCHED) { activeLease.write(byteArrayOf(6)) }
+            this@withSession.launch(start = CoroutineStart.UNDISPATCHED) { activeLease.write(byteArrayOf(6)) }
             cleanupFinished.complete(Unit)
         }
         val released = async(start = CoroutineStart.UNDISPATCHED) { lease.awaitReleased() }
@@ -409,7 +417,7 @@ class GrblMachineSessionLeaseTest {
         test: suspend CoroutineScope.(GrblMachineSession, InMemoryTransport) -> Unit,
     ) = runBlocking {
         withTimeout(5.seconds) {
-            val transport = InMemoryTransport(readPollTimeout = 10.milliseconds)
+            val transport = InMemoryTransport(readPollTimeout = 20.milliseconds)
             val session = GrblMachineSession(transport, this, commandTimeout = 500.milliseconds)
             try {
                 session.connect()
