@@ -34,7 +34,9 @@ to the JVM preferences value size limit. An empty configuration has no roots.
 
 Call `NativeRootConfiguration.folder()` to resolve a configured root and
 observe its metadata. An unavailable directory retains its saved label and
-slot. Call `folder()` again to refresh root metadata.
+slot. Call `folder()` again to refresh root metadata. A caller that needs a
+named handle before accessing a root can use `nativeRootHandle(directory, name)`.
+The first filesystem operation resolves the directory.
 
 The native adapter runs JVM file I/O off the UI thread. It exposes regular
 files and directories and omits descendant symbolic links, junctions and
@@ -99,8 +101,9 @@ command correlation can prevent restoration.
 Folder read permission describes the ability to list. File reads, writes,
 deletes and child creation are unavailable and raise `NotImplementedError`.
 The backend does not send listing commands with arguments, which can start
-execution on the firmware. The desktop [File Explorer dialog](dialogs.md#file-explorer)
-currently supplies native roots.
+execution on the firmware. The session-bound **Controller** folder lists
+mounted roots as its children. Program uses it as a
+[File Explorer source](programs-macros-tools.md#program-file-explorer).
 
 Protocol references are the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c),
 [grblHAL VFS at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/vfs.c),

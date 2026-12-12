@@ -33,6 +33,10 @@ suspend fun nativeRoot(directory: String): Folder = withContext(Dispatchers.IO) 
     NativeFileSystem(nativeRootPath(directory).normalize()).root()
 }
 
+/** A named root whose directory is first accessed by a filesystem operation. */
+fun nativeRootHandle(directory: String, name: String): Folder =
+    NativeFileSystem(nativeRootPath(directory).normalize()).unresolvedRoot(name)
+
 private fun nativeRootPath(directory: String): Path {
     val path = Path.of(directory)
     require(path.isAbsolute && path.none { it.toString() == ".." }) {
@@ -53,6 +57,9 @@ private class NativeFileSystem(private val configured: Path) {
         if (!attributes.isDirectory) throw NotDirectoryException(path.toString())
         Boundary(path, attributes.fileKey())
     }
+
+    fun unresolvedRoot(name: String): Folder =
+        NativeFolder(name, null, Metadata(Permissions(read = true, write = false, delete = false), modifiedAt = null))
 
     fun root(): Folder {
         val metadata = try {

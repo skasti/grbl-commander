@@ -9,7 +9,15 @@ import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.FileSystemEntry
 import no.grblcommander.filesystem.Folder
 
-internal class ExplorerFolder(var folder: Folder, val parent: ExplorerFolder? = null) {
+internal class ExplorerFolder(private var folder: Folder, val parent: ExplorerFolder? = null) {
+    val name: String get() = folder.name
+
+    suspend fun list(): List<FileSystemEntry> {
+        val current = folder
+        check(current.permissions.read) { "Permission denied." }
+        return current.list()
+    }
+
     var entries by mutableStateOf<List<FileSystemEntry>?>(null, referentialEqualityPolicy())
         private set
     var children by mutableStateOf<List<ExplorerFolder>>(emptyList())
@@ -19,7 +27,7 @@ internal class ExplorerFolder(var folder: Folder, val parent: ExplorerFolder? = 
     val scroll by lazy { LazyListState() }
 
     fun update(listing: List<FileSystemEntry>) {
-        val existing = children.associateBy { it.folder.name }
+        val existing = children.associateBy { it.name }
         children = listing.filterIsInstance<Folder>().map { handle ->
             existing[handle.name]?.also { it.folder = handle } ?: ExplorerFolder(handle, this)
         }

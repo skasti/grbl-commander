@@ -2,10 +2,9 @@
 
 This guide defines requirements for program handling, execution,
 controller-side macros and tools. MDI supports local editing and execution.
-Program supports browsing configured native roots and opening files into a
-local draft. The [controller storage backend](filesystem.md#grblhal-controller-storage)
-supports discovery and listing. Program execution, file mutations, controller
-storage in the Program UI, analysis, toolpaths, macro workflows and tool
+Program browses configured native roots and mounted controller volumes. It
+opens readable files into a local draft. Controller content transfer, program
+execution, file mutations, analysis, toolpaths, macro workflows and tool
 management remain planned.
 
 ## Program File Explorer
@@ -14,8 +13,10 @@ In **Program**, choose **Open editor**, then **F1 Open file** to open the
 shared [File Explorer dialog](dialogs.md#file-explorer). The editor reads the
 selected file as UTF-8 text and replaces the local draft after a successful
 read. Cancelling the dialog or a failed read preserves the draft and caret.
-Browsing and opening files have no machine actions. File writes, other
-mutations and running programs are planned separately.
+
+Program supplies the connected CNC's **Controller** folder at R1 and the
+configured native folders at R2–R4. The Controller folder lists mounted
+volumes. **Refresh** while viewing that folder rediscovers its volumes.
 
 ## Local MDI editor
 
