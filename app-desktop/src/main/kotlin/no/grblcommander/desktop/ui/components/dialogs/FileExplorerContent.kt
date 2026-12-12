@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -127,7 +128,10 @@ private fun FolderTree(
     onToggle: (ExplorerFolder) -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).testTag("folder-tree"), state = scroll) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(end = 12.dp).testTag("folder-tree").withLookupDiagnostics("folder tree"),
+            state = scroll,
+        ) {
             items(visibleTree(root), key = { it.node }) { row ->
                 val node = row.node
                 val name = if (node === root) label else node.folder.name
@@ -172,7 +176,10 @@ private fun EntryList(
 ) {
     val entries = current.entries.orEmpty()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).testTag("folder-entries"), state = current.scroll) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(end = 12.dp).testTag("folder-entries").withLookupDiagnostics("folder entries"),
+            state = current.scroll,
+        ) {
             items(entries, key = { Pair(it is Folder, it.name) }) { entry ->
                 val isFolder = entry is Folder
                 val selected = entry is File && current.selectedFile === entry
@@ -193,6 +200,19 @@ private fun EntryList(
         }
         VerticalScrollbar(rememberScrollbarAdapter(current.scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
+}
+
+// LazyColumn resolves item indices during measurement, before calling item content.
+private fun Modifier.withLookupDiagnostics(listName: String): Modifier = layout { measurable, constraints ->
+    val list = try {
+        measurable.measure(constraints)
+    } catch (failure: IndexOutOfBoundsException) {
+        throw IllegalStateException(
+            "Looking up an item in the File Explorer $listName failed: ${failure.message}",
+            failure,
+        )
+    }
+    layout(list.width, list.height) { list.placeRelative(0, 0) }
 }
 
 @Composable
