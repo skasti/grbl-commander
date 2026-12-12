@@ -20,7 +20,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
@@ -29,6 +31,7 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.Folder
+import no.grblcommander.filesystem.nativefs.nativeRootHandle
 
 class Editor(
     private val loadNativeRoots: suspend () -> List<NativeRootConfiguration>,
@@ -45,7 +48,18 @@ class Editor(
     )
 
     private fun openFile() {
-        FileExplorer(loadNativeRoots, controllerRoot).open(this) { selected ->
+        val nativeRoots = MutableStateFlow(List<Folder?>(3) { null })
+        val roots = combine(controllerRoot, nativeRoots) { controller, native -> listOf(controller) + native }
+        FileExplorer(
+            roots = roots,
+            loadRoots = {
+                val configured = MutableList<Folder?>(3) { null }
+                for (root in loadNativeRoots()) {
+                    configured[root.slot - 1] = nativeRootHandle(root.directory, root.label)
+                }
+                nativeRoots.value = configured
+            },
+        ).open(this) { selected ->
             if (selected != null) pendingFile = selected
         }
     }

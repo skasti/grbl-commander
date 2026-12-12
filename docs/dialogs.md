@@ -60,8 +60,9 @@ calling mode, as in the [connection form](controller-connection.md#connection-fo
 ## File Explorer
 
 `ui.components.dialogs.FileExplorer` is a file picker that fills the workspace
-on the calling screen's mode stack. The caller supplies a suspending native-root
-settings loader and can supply an observable controller root. **Open** returns
+on the calling screen's mode stack. The caller supplies an observable ordered
+list of `Folder` handles. Each handle's name labels its right softkey. Null
+entries leave their slots disabled. **Open** returns
 the selected `File` handle. **Cancel** returns `null`. Each caller decides how
 to use the result after its screen is restored.
 
@@ -73,18 +74,15 @@ roots' tree and folder state while open, including across mode switches.
 
 | Softkey | Action |
 | --- | --- |
-| R1 | Controller SD, enabled when a controller root is supplied |
-| R2–R4 | Native slots 1–3, labeled from the supplied configuration |
+| R1–R4 | Root folders in the order supplied by the caller |
 | F1 | Open the selected readable file |
-| F5 | Refresh the current listing or retry loading root settings |
+| F5 | Refresh the current listing or retry loading file sources |
 | F8 | Cancel and return to the caller |
 
-The dialog resolves configured native roots through the
-[filesystem contract](filesystem.md) when visited. Unconfigured slots stay
-disabled. If a configured root fails to open, the dialog displays the error
-and disables the slot. **Refresh** allows another attempt. If the active
-controller root disappears, the dialog reports the loss and shows the first
-remaining available root.
+The dialog uses the [filesystem contract](filesystem.md) for all folders.
+If a root fails to open, the dialog displays the error and disables its slot.
+**Refresh** allows another attempt. If the active root disappears, the dialog
+reports the loss and shows the first remaining available root.
 
 ![File Explorer at 1024 × 720](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-explorer/1024x720.png)
 

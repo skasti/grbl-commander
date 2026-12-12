@@ -219,6 +219,15 @@ class Controller(
         }
     }
 
+    /** A folder listing the mounted volumes on the caller's observed session. */
+    fun storageRoot(expectedSession: SessionIdentity): Folder? = synchronized(gate) {
+        val entry = connection
+        entry?.takeIf {
+            owner.isActive && identity.value == expectedSession && it.phase == ConnectionPhase.READY &&
+                it.session.state.value.connection == MachineSnapshot.Connection.CONNECTED
+        }?.fileSystem?.root
+    }
+
     /** Discover listing-only filesystem roots on the current controller session. */
     suspend fun discoverStorage(): List<Folder> =
         synchronized(gate) { readyConnection().fileSystem }.discoverRoots()

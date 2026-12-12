@@ -10,18 +10,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.test.*
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.attribute.FileTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import no.grblcommander.core.filesystem.NativeRootConfiguration
+import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
@@ -34,7 +32,12 @@ import no.grblcommander.filesystem.FileExtension
 import no.grblcommander.filesystem.FileSystemEntry
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.Permissions
+import no.grblcommander.filesystem.nativefs.nativeRootHandle
 import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -45,8 +48,57 @@ class FileExplorerTest {
     @TempDir lateinit var directories: Path
 
     @Test
+    fun browsesLiveControllerVolumesFromProgram() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            setContent { CommanderApp(fixture.owner, fixture.settings) }
+            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("softkey-F1").performClick()
+            awaitText("File Explorer")
+            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+
+            var directory = "/"
+            fixture.transport.onWrite = { command ->
+                val reply = when (command) {
+                    "?" -> "[NEWOPT:FS]\n[PLUGIN:FS stream v1.17]\n"
+                    "\$FI\n" -> "[FS:fatfs@/]\n[FS:LittleFS@/littlefs]\nok\n"
+                    "\$PWD\n" -> "[CWD:$directory]\nok\n"
+                    "\$CWD=/littlefs\n", "\$CWD=/\n" -> {
+                        directory = command.substringAfter('=').trimEnd()
+                        "ok\n"
+                    }
+                    "\$F+\n" -> {
+                        check(directory == "/littlefs")
+                        "[FILE:..|SIZE:-1]\n[FILE:jobs|SIZE:-1]\n[FILE:part.nc|SIZE:42]\nok\n"
+                    }
+                    else -> error("Unexpected controller command: $command")
+                }
+                fixture.transport.emit(reply)
+            }
+            fixture.connect()
+
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasTestTag("softkey-R1") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag("softkey-R1").assert(hasText("Controller")).performClick()
+            awaitTag("entry-/")
+            awaitTag("entry-/littlefs")
+            onNodeWithTag("entry-/littlefs").performClick()
+            awaitTag("entry-part.nc")
+            onNodeWithTag("entry-jobs").assertExists()
+            onNodeWithTag("entry-part.nc").performClick().assertIsSelected()
+            onNodeWithTag("softkey-F1").assertIsNotEnabled()
+            screenshot("program-explorer-controller-storage")
+
+            runBlocking { fixture.owner.disconnect() }
+            awaitText("Controller is unavailable.", substring = true)
+            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+            onNodeWithTag("entry-part.nc").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun navigatesControllerAndNativeRootsWithStableKeysAndReturnsActualFile() = runAtScreenshotSizes { screenshot ->
-        val mount = TestFolder("SD")
+        val mount = TestFolder("Controller")
         val parts = TestFolder("Fixtures", mount)
         val jobs = TestFolder("Jobs", mount)
         val nested = TestFolder("Archived", jobs)
@@ -58,15 +110,16 @@ class FileExplorerTest {
         Files.setLastModifiedTime(localFile, FileTime.from(java.time.Instant.parse("2026-12-01T12:34:00Z")))
         val empty = Files.createDirectories(directories.resolve("archive"))
         val missing = Files.createTempDirectory(directories, "case").resolve("missing")
-        val roots = listOf(
-            NativeRootConfiguration(1, "Workshop", native.toString()),
-            NativeRootConfiguration(2, "Removable", missing.toString()),
-            NativeRootConfiguration(3, "Archive", empty.toString()),
-        )
+        val roots = MutableStateFlow(listOf(
+            mount,
+            nativeRootHandle(native.toString(), "Workshop"),
+            nativeRootHandle(missing.toString(), "Removable"),
+            nativeRootHandle(empty.toString(), "Archive"),
+        ))
         val caller = LabelScreen("Caller")
         val stack = ScreenStack(caller)
         val results = mutableListOf<File?>()
-        FileExplorer({ roots }, MutableStateFlow<Folder?>(mount)).open(caller) { selected ->
+        FileExplorer(roots).open(caller) { selected ->
             assertSame(caller, stack.top)
             results.add(selected)
         }
@@ -126,7 +179,7 @@ class FileExplorerTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val finished = CompletableDeferred<Unit>()
-        val mount = TestFolder("SD")
+        val mount = TestFolder("Controller")
         mount.beforeList = {
             withContext(NonCancellable) {
                 started.complete(Unit)
@@ -135,13 +188,13 @@ class FileExplorerTest {
             }
         }
         mount.entries = listOf(TestFile("obsolete.nc", mount))
-        val source = MutableStateFlow<Folder?>(mount)
         val native = Files.createDirectories(directories.resolve("replacement"))
         Files.writeString(native.resolve("current.nc"), "G0")
         val stack = ScreenStack(LabelScreen("Caller"))
         val results = mutableListOf<File?>()
-        FileExplorer({ listOf(NativeRootConfiguration(2, "Local", native.toString())) }, source)
-            .open(stack, results::add)
+        val local = nativeRootHandle(native.toString(), "Local")
+        val roots = MutableStateFlow(listOf<Folder?>(mount, null, local))
+        FileExplorer(roots).open(stack, results::add)
         try {
             setContent { ExplorerShell(stack) }
             waitUntil(timeoutMillis = 5_000) { started.isCompleted }
@@ -150,16 +203,16 @@ class FileExplorerTest {
             onNodeWithTag("softkey-R4").assertIsNotEnabled()
             screenshot("program-explorer-loading")
 
-            source.value = null
+            roots.value = listOf(null, null, local)
             awaitTag("entry-current.nc")
             onNodeWithTag("softkey-R1").assertIsNotEnabled()
             onNodeWithTag("softkey-R3").assertIsSelected()
-            onNodeWithText("Controller storage is unavailable.").assertExists()
+            onNodeWithText("Controller is unavailable.").assertExists()
             release.complete(Unit)
             waitUntil(timeoutMillis = 5_000) { finished.isCompleted }
             onNodeWithTag("entry-obsolete.nc").assertDoesNotExist()
             onNodeWithTag("entry-current.nc").assertExists()
-            onNodeWithTag("workspace").performKeyInput { pressKey(Key.F8) }
+            onNodeWithTag("softkey-F8").performClick()
             runOnIdle { assertEquals(listOf<File?>(null), results) }
         } finally {
             release.complete(Unit)
@@ -168,7 +221,7 @@ class FileExplorerTest {
 
     @Test
     fun retainsEditorAndExplorerAcrossModeSwitchesAndPreservesDraftOnReadFailure() = runAtScreenshotSizes { screenshot ->
-        val mount = TestFolder("SD")
+        val mount = TestFolder("Controller")
         val denied = TestFolder("Protected", mount, readable = false)
         val unreadable = TestFile("locked.nc", mount, readable = false)
         val broken = TestFile("broken.nc", mount, readError = IOException("Media removed."))
@@ -187,7 +240,7 @@ class FileExplorerTest {
         onNodeWithTag("entry-Protected").performClick()
         awaitText("Could not open Protected. Permission denied.")
         screenshot("program-explorer-unavailable")
-        onNodeWithTag("tree-Controller SD").performClick()
+        onNodeWithTag("tree-Controller").performClick()
         awaitTag("entry-locked.nc")
         onNodeWithTag("entry-locked.nc").performClick()
         onNodeWithTag("softkey-F1").assertIsNotEnabled()
@@ -219,20 +272,19 @@ class FileExplorerTest {
     @Test
     fun keepsFolderScrollAndSelectionWhenSwitchingRoots() = runComposeUiTest {
         val local = Files.createDirectories(directories.resolve("native"))
-        val mount = TestFolder("SD")
+        val mount = TestFolder("Controller")
         mount.entries = (0..99).map { TestFile("part-${it.toString().padStart(2, '0')}.nc", mount) }
         val stack = ScreenStack(LabelScreen("Caller"))
-        FileExplorer(
-            { listOf(NativeRootConfiguration(1, "Local", local.toString())) },
-            MutableStateFlow<Folder?>(mount),
-        ).open(stack)
+        FileExplorer(MutableStateFlow(listOf(nativeRootHandle(local.toString(), "Local"), mount))).open(stack)
         setContent { ExplorerShell(stack) }
+        awaitText("Folder is empty.")
+        onNodeWithTag("softkey-R2").performClick()
         awaitTag("entry-part-00.nc")
         onNodeWithTag("folder-entries").performScrollToIndex(80)
         onNodeWithTag("entry-part-80.nc").performClick().assertIsSelected()
-        onNodeWithTag("softkey-R2").performClick()
-        awaitText("Folder is empty.")
         onNodeWithTag("softkey-R1").performClick()
+        awaitText("Folder is empty.")
+        onNodeWithTag("softkey-R2").performClick()
         awaitText("100 items · Selected part-80.nc")
         onNodeWithTag("entry-part-80.nc").assertIsDisplayed().assertIsSelected()
         onNodeWithTag("entry-part-00.nc").assertDoesNotExist()
@@ -242,12 +294,11 @@ class FileExplorerTest {
     fun settingsFailureCanBeRetriedAndUnconfiguredSourcesStayDisabled() = runComposeUiTest {
         var attempts = 0
         val stack = ScreenStack(LabelScreen("Caller"))
-        FileExplorer({
+        FileExplorer(loadRoots = {
             if (attempts++ == 0) throw IOException("Settings unavailable.")
-            emptyList()
         }).open(stack)
         setContent { ExplorerShell(stack) }
-        awaitText("Could not load native roots. Settings unavailable.")
+        awaitText("Could not load file sources. Settings unavailable.")
         for (slot in 1..4) onNodeWithTag("softkey-R$slot").assertIsNotEnabled()
         onNodeWithTag("softkey-F5").performClick()
         awaitText("No file sources available.")

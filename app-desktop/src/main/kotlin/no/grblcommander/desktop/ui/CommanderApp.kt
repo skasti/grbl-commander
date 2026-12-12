@@ -2,43 +2,47 @@ package no.grblcommander.desktop.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import no.grblcommander.core.connection.description
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.filesystem.NativeRootSettings
 import no.grblcommander.desktop.DesktopConnectionSettings
-import no.grblcommander.core.connection.description
-import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.desktop.mode.manual.ManualMode
+import no.grblcommander.desktop.mode.mdi.MdiMode
+import no.grblcommander.desktop.mode.program.Welcome
+import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.components.dialogs.RealtimeFailure
 import no.grblcommander.desktop.ui.components.dialogs.RealtimeFailureDialog
 import no.grblcommander.desktop.ui.components.dialogs.realtimeFailure
-import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
-import no.grblcommander.desktop.mode.manual.ManualMode
-import no.grblcommander.desktop.mode.mdi.MdiMode
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
-import no.grblcommander.desktop.mode.program.Welcome
+import no.grblcommander.filesystem.Folder
+import no.grblcommander.machine.session.MachineSnapshot.Connection
+import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Stable UI context identities, separate from GRBL controller execution states. */
 private enum class OperatorMode(val label: String) {
@@ -51,6 +55,14 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
     val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
     rememberCurrentTime()
     val endpoint by connection.selectedEndpoint.collectAsState()
+    val controllerRoot = remember(connection) { MutableStateFlow<Folder?>(null) }
+    LaunchedEffect(connection) {
+        combine(connection.sessionIdentity, connection.state) { session, snapshot ->
+            session?.takeIf { snapshot.connection == Connection.CONNECTED }?.let(connection::storageRoot)
+        }.distinctUntilChanged().collect { folder ->
+            controllerRoot.value = folder
+        }
+    }
     // Each application window owns one persistent ScreenStack for each UI mode.
     val realtimeFailures = remember(connection) { mutableStateListOf<RealtimeFailure>() }
     val stacks = remember(connection) {
@@ -58,7 +70,7 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
             realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
         }
         mapOf(
-            OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings())),
+            OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings(), controllerRoot)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
             OperatorMode.Mdi to ScreenStack(MdiMode(connection, reportRealtimeOutcome)),
             OperatorMode.Util to ScreenStack(Terminal(settings, reportRealtimeOutcome)),

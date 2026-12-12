@@ -39,12 +39,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import kotlin.time.toJavaInstant
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.FileSystemEntry
 import no.grblcommander.filesystem.Folder
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.time.toJavaInstant
 
 @Composable
 internal fun FileExplorerContent(
@@ -130,7 +130,7 @@ private fun FolderTree(
         LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).testTag("folder-tree"), state = scroll) {
             items(visibleTree(root), key = { it.node }) { row ->
                 val node = row.node
-                val name = if (node === root) label else node.folder.name
+                val name = if (node === root) label else node.name
                 val canExpand = node.entries == null || node.children.isNotEmpty()
                 val selected = current === node
                 Row(
@@ -185,7 +185,7 @@ private fun EntryList(
                     modifier = Modifier.background(rowColor(selected)).selectable(selected, role = Role.Button) {
                         when (entry) {
                             is File -> onSelect(entry)
-                            is Folder -> current.children.firstOrNull { it.folder.name == entry.name }?.let(onVisit)
+                            is Folder -> current.children.firstOrNull { it.name == entry.name }?.let(onVisit)
                         }
                     }.testTag("entry-${entry.name}"),
                 )

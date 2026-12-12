@@ -40,7 +40,24 @@ private fun storageProtocol(info: FirmwareInfo): StorageProtocol {
 class GrblFileSystem(private val session: MachineSession) {
     private val directoryAccess = Mutex()
 
-    suspend fun discoverRoots(): List<Folder> {
+    val root: Folder = object : Folder {
+        override val name = "Controller"
+        override val folder = null
+        override val modifiedAt = null
+        override val permissions = Permissions(read = true, write = false, delete = false)
+
+        override suspend fun list(): List<Folder> = discoverRoots(parent = this)
+
+        override suspend fun createFile(name: String, content: ByteArray): File =
+            throw NotImplementedError("Creating controller files is not implemented")
+
+        override suspend fun createFolder(name: String): Folder =
+            throw NotImplementedError("Creating controller folders is not implemented")
+    }
+
+    suspend fun discoverRoots(): List<Folder> = discoverRoots(parent = null)
+
+    private suspend fun discoverRoots(parent: Folder?): List<Folder> {
         val epoch = session.normalCommandEpoch
         val protocol = storageProtocol(session.firmwareInfo)
         val paths = when (protocol) {
@@ -51,7 +68,7 @@ class GrblFileSystem(private val session: MachineSession) {
             }
         }
         val hasMountedRoot = "/" in paths
-        return paths.map { GrblFolder(it, it, null, protocol, hasMountedRoot) }
+        return paths.map { GrblFolder(it, it, parent, protocol, hasMountedRoot) }
     }
 
     private suspend fun readEntries(epoch: Long) = GrblStorageReports.entries(session.request("\$F+", epoch))
@@ -116,7 +133,7 @@ class GrblFileSystem(private val session: MachineSession) {
     private suspend fun listLegacy(folder: GrblFolder, epoch: Long): List<FileSystemEntry> {
         val prefix = folder.path.trimEnd('/') + "/"
         val records = session.legacyEntries(epoch).filter { it.path.startsWith(prefix) }
-        if (records.isEmpty() && folder.folder != null) {
+        if (records.isEmpty() && folder.path != "/") {
             throw GrblStorageException(Kind.DIRECTORY_UNAVAILABLE, "Directory is no longer listed: ${folder.path}")
         }
         return children(folder, folder.path, records)
