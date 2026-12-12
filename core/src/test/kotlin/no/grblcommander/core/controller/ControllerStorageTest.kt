@@ -101,10 +101,15 @@ class ControllerStorageTest {
 
     @Test
     fun legacyListsAllTypesAndInfersOnlyDirectoriesWithReportedDescendants() = scenario(legacyPlugin) { controller, transport ->
-        val discover = async { controller.discoverStorage() }
+        val controllerRoot = checkNotNull(controller.storageRoot(checkNotNull(controller.sessionIdentity.value)))
+        val discover = async { controllerRoot.list() }
         transport.reply("\$F+")
-        val root = discover.await().single()
-        assertNull(root.folder)
+        val root = assertIs<Folder>(discover.await().single())
+        assertSame(controllerRoot, root.folder)
+
+        val empty = async { root.list() }
+        transport.reply("\$F+")
+        assertTrue(empty.await().isEmpty())
 
         val rootList = async { root.list() }
         transport.reply("\$F+", "[FILE:/jobs/deep/part.NC|SIZE:20]", "[FILE:/notes.md|SIZE:12]")
@@ -223,6 +228,7 @@ class ControllerStorageTest {
 
     @Test
     fun replacedSessionRejectsOldHandlesBeforeSendingAnything() = scenario(currentPlugin) { controller, transport ->
+        val originalSession = checkNotNull(controller.sessionIdentity.value)
         val root = discoverCurrent(controller, transport, "[FS:fatfs@/]")
         val listing = async { runCatching { root.list() } }
         transport.reply("\$PWD", "[CWD:/jobs]")
@@ -235,6 +241,7 @@ class ControllerStorageTest {
         }
         controller.connect(GrblMachineSession(replacement, this))
         assertTrue(listing.await().isFailure)
+        assertNull(controller.storageRoot(originalSession))
         assertEquals("/", discoverCurrent(controller, replacement, "[FS:fatfs@/]").name)
         assertFailsWith<IOException> { root.list() }
         assertTrue(transport.drainWrites().all { it == "?" })
