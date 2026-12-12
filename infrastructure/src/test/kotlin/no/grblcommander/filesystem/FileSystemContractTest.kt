@@ -15,22 +15,25 @@ abstract class FileSystemContractTest {
     @Test
     fun `browse to a file and load its bytes through the selected entry`() = runBlocking {
         val content = byteArrayOf(0, 0x0d, 0x0a, -1)
-        val root = rootWithProgram(content)
-
-        assertNull(root.folder)
-        assertTrue(root.permissions.read)
-        val jobs = assertIs<Folder>(root.list().single())
-        assertEquals("jobs", jobs.name)
-        assertSame(root, jobs.folder)
-
-        val file = assertIs<File>(jobs.list().single())
-        assertSame(jobs, file.folder)
-        assertEquals("P200.NC", file.name)
-        assertEquals(FileExtension.NC, file.extension)
-        assertEquals(content.size.toLong(), file.size)
+        val file = assertProgramListing(rootWithProgram(content), content.size.toLong())
         assertTrue(file.permissions.read)
         assertContentEquals(content, file.load())
     }
+}
+
+internal suspend fun assertProgramListing(root: Folder, size: Long): File {
+    assertNull(root.folder)
+    assertTrue(root.permissions.read)
+    val jobs = assertIs<Folder>(root.list().single())
+    assertEquals("jobs", jobs.name)
+    assertSame(root, jobs.folder)
+
+    val file = assertIs<File>(jobs.list().single())
+    assertSame(jobs, file.folder)
+    assertEquals("P200.NC", file.name)
+    assertEquals(FileExtension.NC, file.extension)
+    assertEquals(size, file.size)
+    return file
 }
 
 class FakeFileSystemContractTest : FileSystemContractTest() {

@@ -1,0 +1,327 @@
+package no.grblcommander.core.controller
+
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
+import no.grblcommander.core.connection.ConnectionTestTransport
+import no.grblcommander.filesystem.File
+import no.grblcommander.filesystem.FileExtension
+import no.grblcommander.filesystem.Folder
+import no.grblcommander.filesystem.Permissions
+import no.grblcommander.filesystem.grbl.GrblStorageException
+import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
+import no.grblcommander.machine.session.GrblMachineSession
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class ControllerStorageTest {
+    private fun scenario(
+        firmwareReports: String,
+        block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit,
+    ) = runBlocking {
+        withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
+            val controller = Controller(this)
+            val transport = ConnectionTestTransport()
+            val session = GrblMachineSession(transport, this)
+            try {
+                controller.connect(session)
+                if (firmwareReports.isNotEmpty()) {
+                    transport.emit(firmwareReports)
+                    // An ordered report is a boundary after the passive information.
+                    val sequence = controller.state.value.reportSequence
+                    transport.emit("<Idle|MPos:7,0,0>\n")
+                    controller.state.first { it.reportSequence > sequence && it.status?.machinePosition?.first() == 7.0 }
+                }
+                block(controller, transport)
+            } finally {
+                controller.close()
+            }
+        }
+    }
+
+    @Test
+    fun browsesHierarchicalRecordsAndReportsObservedMetadata() = scenario(currentPlugin) { controller, transport ->
+        val root = discoverCurrent(controller, transport, "[FS:fatfs@/ size 7.45 GB, free 5.03 GB]")
+        assertNull(root.folder)
+        assertEquals(Permissions(read = true, write = false, delete = false), root.permissions)
+
+        val rootList = async { root.list() }
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$F+", "[FILE:/jobs|SIZE:-1]", "[FILE:/Work offset.TXT|SIZE:4294967295|UNUSABLE]")
+        val (jobs, readme) = rootList.await()
+        assertIs<Folder>(jobs)
+        assertIs<File>(readme)
+        assertSame(root, jobs.folder)
+        assertSame(root, readme.folder)
+        assertEquals("Work offset.TXT", readme.name)
+        assertEquals(FileExtension("txt"), readme.extension)
+        assertEquals(4_294_967_295L, readme.size)
+        assertNull(readme.modifiedAt)
+        assertEquals(Permissions(read = false, write = false, delete = false), readme.permissions)
+
+        val nested = async { jobs.list() }
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$CWD=/jobs")
+        transport.reply("\$PWD", "[CWD:/jobs]")
+        transport.reply("\$F+", "[FILE:..|SIZE:-1]", "[FILE:empty|SIZE:-1]", "[FILE:part.NC|SIZE:20]")
+        transport.reply("\$CWD=/")
+        val (empty, part) = nested.await()
+        assertIs<Folder>(empty)
+        assertSame(jobs, empty.folder)
+        assertSame(jobs, part.folder)
+        assertEquals("empty", empty.name)
+
+        val emptyList = async { empty.list() }
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$CWD=/jobs/empty")
+        transport.reply("\$PWD", "[CWD:/jobs/empty]")
+        transport.reply("\$F+", "[FILE:..|SIZE:-1]")
+        transport.reply("\$CWD=/")
+        assertTrue(emptyList.await().isEmpty())
+
+        assertFailsWith<NotImplementedError> { root.createFolder("unused") }
+        assertFailsWith<NotImplementedError> { root.createFile("unused") }
+        assertFailsWith<NotImplementedError> { readme.load() }
+        assertFailsWith<NotImplementedError> { readme.save(byteArrayOf()) }
+        assertFailsWith<NotImplementedError> { readme.delete() }
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
+    @Test
+    fun legacyListsAllTypesAndInfersOnlyDirectoriesWithReportedDescendants() = scenario(legacyPlugin) { controller, transport ->
+        val discover = async { controller.discoverStorage() }
+        transport.reply("\$F+")
+        val root = discover.await().single()
+        assertNull(root.folder)
+
+        val rootList = async { root.list() }
+        transport.reply("\$F+", "[FILE:/jobs/deep/part.NC|SIZE:20]", "[FILE:/notes.md|SIZE:12]")
+        val (jobs, notes) = rootList.await()
+        assertIs<Folder>(jobs)
+        assertEquals("jobs", jobs.name)
+        assertSame(root, jobs.folder)
+        assertIs<File>(notes)
+        assertEquals("notes.md", notes.name)
+
+        val jobsList = async { jobs.list() }
+        transport.reply("\$F+", "[FILE:/jobs/deep/part.NC|SIZE:20]", "[FILE:/jobs-old/other.nc|SIZE:14]")
+        val deep = assertIs<Folder>(jobsList.await().single())
+        assertSame(jobs, deep.folder)
+
+        val deepList = async { deep.list() }
+        transport.reply("\$F+", "[FILE:/jobs/deep/part.NC|SIZE:20]")
+        val file = assertIs<File>(deepList.await().single())
+        assertSame(deep, file.folder)
+        assertEquals(FileExtension.NC, file.extension)
+        assertEquals(20L, file.size)
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
+    @Test
+    fun longRecursiveListingKeepsPolling() = scenario(currentPlugin) { controller, transport ->
+        val root = discoverCurrent(controller, transport, "[FS:LittleFS@/littlefs]", "[FS:fatfs@/]")
+        val listing = async { root.list() }
+        transport.reply("\$PWD", "[CWD:/]")
+        assertEquals("\$CWD=/littlefs\n", transport.nextNonStatusWrite())
+        assertNull(controller.activeOperation.value)
+        transport.emit("ok\n")
+        transport.reply("\$PWD", "[CWD:/littlefs]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+
+        transport.drainWrites()
+        transport.statusReport = "<Idle|MPos:23,0,0>"
+        assertEquals("?", transport.writes.receive())
+        controller.state.first { it.status?.machinePosition?.first() == 23.0 }
+        val reports = (1..300).joinToString("\n") { "[FILE:/littlefs/parts/p$it.nc|SIZE:$it]" }
+        transport.emit("$reports\n[FILE:/littlefs/tool-table.txt|SIZE:8]\nok\n")
+
+        assertEquals("\$CWD=/\n", transport.nextNonStatusWrite())
+        assertNull(controller.activeOperation.value)
+        transport.emit("ok\n")
+        assertEquals(listOf("parts", "tool-table.txt"), listing.await().map { it.name })
+
+        val rootList = async { root.list() }
+        transport.reply("\$PWD", "[CWD:/littlefs]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+        transport.emit("$reports\nok\n")
+        val parts = assertIs<Folder>(rootList.await().single())
+        val allFiles = async { parts.list() }
+        transport.reply("\$PWD", "[CWD:/littlefs/parts]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+        transport.emit("$reports\nok\n")
+        assertEquals((1L..300L).toList(), allFiles.await().map { assertIs<File>(it).size })
+    }
+
+    @Test
+    fun listingsFromSeparateDiscoveriesShareDirectoryCoordination() = scenario(currentPlugin) { controller, transport ->
+        val firstRoot = discoverCurrent(controller, transport, "[FS:LittleFS@/littlefs]", "[FS:fatfs@/]")
+        val secondRoot = discoverCurrent(controller, transport, "[FS:fatfs@/]")
+        val first = async { firstRoot.list() }
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$CWD=/littlefs")
+        transport.reply("\$PWD", "[CWD:/littlefs]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+
+        val second = async(start = CoroutineStart.UNDISPATCHED) { secondRoot.list() }
+        transport.emit("ok\n")
+        transport.reply("\$CWD=/")
+        assertTrue(first.await().isEmpty())
+
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$F+")
+        assertTrue(second.await().isEmpty())
+    }
+
+    @Test
+    fun discoveryUsesSessionAdmissionWhileApplicationWorkIsActive() = scenario(currentPlugin) { controller, transport ->
+        val terminal = async { controller.executeLine("\$G") }
+        assertEquals("\$G\n", transport.nextNonStatusWrite())
+        transport.statusReport = "<Run>"
+        transport.emit("<Run>\n")
+        controller.state.first { it.status?.executionState == "Run" }
+
+        val discovery = async(start = CoroutineStart.UNDISPATCHED) { controller.discoverStorage() }
+        transport.emit("ok\n")
+        transport.reply("\$FI", "[FS:fatfs@/]")
+        assertTrue(terminal.await().accepted)
+        assertEquals("/", discovery.await().single().name)
+    }
+
+    @Test
+    fun callerCancellationSettlesListingAndRestoresBeforeNextListing() = scenario(currentPlugin) { controller, transport ->
+        val root = discoverCurrent(controller, transport, "[FS:fatfs@/]")
+        val listing = launch { root.list() }
+        transport.reply("\$PWD", "[CWD:/other]")
+        transport.reply("\$CWD=/")
+        transport.reply("\$PWD", "[CWD:/]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+        listing.cancel()
+        val next = async(start = CoroutineStart.UNDISPATCHED) { root.list() }
+        transport.emit("ok\n")
+        transport.reply("\$CWD=/other")
+        listing.cancelAndJoin()
+
+        transport.reply("\$PWD", "[CWD:/other]")
+        transport.reply("\$CWD=/")
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$F+")
+        transport.reply("\$CWD=/other")
+        assertTrue(next.await().isEmpty())
+    }
+
+    @Test
+    fun replacedSessionRejectsOldHandlesBeforeSendingAnything() = scenario(currentPlugin) { controller, transport ->
+        val root = discoverCurrent(controller, transport, "[FS:fatfs@/]")
+        val listing = async { runCatching { root.list() } }
+        transport.reply("\$PWD", "[CWD:/jobs]")
+        transport.reply("\$CWD=/")
+        transport.reply("\$PWD", "[CWD:/]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+        val replacement = ConnectionTestTransport()
+        replacement.onWrite = { command ->
+            if (command == "?") replacement.emit(currentPlugin)
+        }
+        controller.connect(GrblMachineSession(replacement, this))
+        assertTrue(listing.await().isFailure)
+        assertEquals("/", discoverCurrent(controller, replacement, "[FS:fatfs@/]").name)
+        assertFailsWith<IOException> { root.list() }
+        assertTrue(transport.drainWrites().all { it == "?" })
+        assertTrue(replacement.drainWrites().all { it == "?" })
+    }
+
+    @Test
+    fun missingPluginObservationDoesNotProbeFirmware() = scenario("[NEWOPT:SD,FS,YM]\n") { controller, transport ->
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { controller.discoverStorage() }.kind)
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
+    @Test
+    fun discoveryDistinguishesUnsupportedCommandsAndNoMounts() = scenario(currentPlugin) { controller, transport ->
+        val unsupported = async { runCatching { controller.discoverStorage() } }
+        assertEquals("\$FI\n", transport.nextNonStatusWrite())
+        transport.emit("error:3\n")
+        assertEquals(Kind.UNSUPPORTED, assertIs<GrblStorageException>(unsupported.await().exceptionOrNull()).kind)
+
+        val noMounts = async { controller.discoverStorage() }
+        transport.reply("\$FI")
+        assertTrue(noMounts.await().isEmpty())
+    }
+
+    @Test
+    fun failedNavigationNeverListsAndErrorKeepsFirmwareCode() = scenario(currentPlugin) { controller, transport ->
+        val root = discoverCurrent(controller, transport, "[FS:fatfs@/]")
+        val result = async { runCatching { root.list() } }
+        transport.reply("\$PWD", "[CWD:/jobs]")
+        assertEquals("\$CWD=/\n", transport.nextNonStatusWrite())
+        transport.emit("error:63\n")
+        transport.reply("\$CWD=/jobs")
+        val failure = assertIs<GrblStorageException>(result.await().exceptionOrNull())
+        assertEquals(Kind.DIRECTORY_UNAVAILABLE, failure.kind)
+        assertEquals(63, failure.errorCode)
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
+    @Test
+    fun refusesToLeaveTheVfsPlaceholderWhenItCannotRestoreIt() = scenario(currentPlugin) { controller, transport ->
+        val root = discoverCurrent(controller, transport, "[FS:LittleFS@/littlefs]")
+        val result = async { runCatching { root.list() } }
+        transport.reply("\$PWD", "[CWD:/]")
+        assertEquals("\$CWD=/\n", transport.nextNonStatusWrite())
+        transport.emit("error:63\n")
+        assertEquals(Kind.DIRECTORY_UNAVAILABLE, assertIs<GrblStorageException>(result.await().exceptionOrNull()).kind)
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
+    @Test
+    fun deniedListingStillRestoresOriginalDirectory() = scenario(currentPlugin) { controller, transport ->
+        val root = discoverCurrent(controller, transport, "[FS:fatfs@/]")
+        val result = async { runCatching { root.list() } }
+        transport.reply("\$PWD", "[CWD:/jobs]")
+        transport.reply("\$CWD=/")
+        transport.reply("\$PWD", "[CWD:/]")
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+        transport.emit("error:78\n")
+        transport.reply("\$CWD=/jobs")
+        assertEquals(Kind.ACCESS_DENIED, assertIs<GrblStorageException>(result.await().exceptionOrNull()).kind)
+    }
+
+    @Test
+    fun legacyMediaErrorDoesNotProduceAnEmptyRoot() = scenario(legacyPlugin) { controller, transport ->
+        val result = async { runCatching { controller.discoverStorage() } }
+        assertEquals("\$F+\n", transport.nextNonStatusWrite())
+        transport.emit("error:62\n")
+        assertEquals(Kind.MEDIA_ERROR, assertIs<GrblStorageException>(result.await().exceptionOrNull()).kind)
+    }
+
+    private suspend fun CoroutineScope.discoverCurrent(
+        controller: Controller,
+        transport: ConnectionTestTransport,
+        vararg reports: String,
+    ): Folder {
+        val discovery = async { controller.discoverStorage() }
+        transport.reply("\$FI", *reports)
+        return discovery.await().first()
+    }
+
+    private suspend fun ConnectionTestTransport.reply(command: String, vararg reports: String) {
+        assertEquals("$command\n", nextNonStatusWrite())
+        emit((reports.toList() + "ok").joinToString("\n", postfix = "\n"))
+    }
+
+    private companion object {
+        const val currentPlugin = "[NEWOPT:FS,YM]\n[PLUGIN:FS stream v1.17]\n"
+        const val legacyPlugin = "[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\n"
+    }
+}

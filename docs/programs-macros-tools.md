@@ -3,8 +3,10 @@
 This guide defines requirements for program handling, execution,
 controller-side macros and tools. MDI supports local editing and execution.
 Program supports browsing configured native roots and opening files into a
-local draft. Program execution, file mutations, controller storage integration,
-analysis, toolpaths, macro workflows and tool management remain planned.
+local draft. The [controller storage backend](filesystem.md#grblhal-controller-storage)
+supports discovery and listing. Program execution, file mutations, controller
+storage in the Program UI, analysis, toolpaths, macro workflows and tool
+management remain planned.
 
 ## Program File Explorer
 

@@ -48,6 +48,7 @@ sealed class OptionKey(val source: String, val description: String?) {
         val SettingDescriptions = NewOpt("SED", "Firmware can report setting descriptions")
         val Ethernet = NewOpt("ETH", "Controller reports an Ethernet interface")
         val SDCard = NewOpt("SD", "Firmware supports SD card storage")
+        val FileSystem = NewOpt("FS", "Firmware supports virtual filesystem storage")
         val YModem = NewOpt("YM", "Firmware supports YMODEM file transfer")
 
         private val flagsByCode = listOf(
@@ -69,6 +70,7 @@ sealed class OptionKey(val source: String, val description: String?) {
             SettingDescriptions,
             Ethernet,
             SDCard,
+            FileSystem,
             YModem,
         ).associateBy(NewOpt::code)
 

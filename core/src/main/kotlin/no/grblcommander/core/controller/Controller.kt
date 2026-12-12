@@ -9,6 +9,8 @@ import no.grblcommander.core.STATUS_POLL_INTERVAL
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
+import no.grblcommander.filesystem.Folder
+import no.grblcommander.filesystem.grbl.GrblFileSystem
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
 import java.time.Instant
@@ -36,6 +38,7 @@ class Controller(
     private enum class ConnectionPhase { HANDSHAKE, READY, CLOSING }
 
     private class Connection(val session: MachineSession, val traffic: ControllerTrafficHistory.Source) {
+        val fileSystem = GrblFileSystem(session)
         var phase = ConnectionPhase.HANDSHAKE
         var readyAfter = -1L
         lateinit var handshake: Deferred<Unit>
@@ -215,6 +218,10 @@ class Controller(
             throw cancelled
         }
     }
+
+    /** Discover listing-only filesystem roots on the current controller session. */
+    suspend fun discoverStorage(): List<Folder> =
+        synchronized(gate) { readyConnection().fileSystem }.discoverRoots()
 
     private suspend fun pollStatus(observedSession: MachineSession) {
         while (currentCoroutineContext().isActive) {

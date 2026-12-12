@@ -55,5 +55,55 @@ confinement against hostile concurrent changes to the directory hierarchy.
 The OS enforces access, including ACLs and deletion rules, when an operation
 runs.
 
-The [File Explorer dialog](dialogs.md#file-explorer)
-consumes this contract. The controller backend is planned.
+## grblHAL controller storage
+
+`Controller.discoverStorage()` returns session-bound `Folder` roots. The
+backend in `filesystem.grbl` implements listing and metadata through the same
+session used by the application. Each `list()` returns immediate children of
+the selected folder. Returned handles keep their immediate parent and retain
+the observed name and byte size. grblHAL's listing has no modification time.
+A file with an `UNUSABLE` marker still appears by its reported name.
+
+| Observed plugin | Root discovery | Directory listings |
+| --- | --- | --- |
+| `FS stream v1.17` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types |
+| `SDCARD v1.14` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children |
+
+Selection uses [passive firmware observations](grbl-session.md#firmware-information).
+The `SD`, `FS` and `YM` options are hints and may vary by build. The adapter
+requires a recognized plugin and version and observes actual command replies
+independently. Use the post-connect extended firmware query if the session
+lacks a plugin observation. Discovery sends no build-information query and
+does not mount media.
+
+With `FS stream`, the firmware's `$650` bit 2 selects hierarchical listing.
+The adapter accepts absolute paths and directory records with size `-1`, and
+relative hierarchical entries below the root. It ignores the firmware's
+parent marker and derives subfolders from recursive paths. Browsing leaves
+the setting as configured. Recursive replies can omit empty, hidden, deep or
+overlong entries. The legacy SD plugin can also acknowledge an empty report
+when its VFS supplies no open-directory error. Such a reply cannot establish
+whether the card is empty or unavailable. An explicit command rejection,
+malformed report, or unavailable session fails the request.
+
+The backend uses the bound session's ordinary command admission and response
+correlation. Status polling uses the usual session path. The filesystem
+coordinates its own requests that share firmware CWD through navigation,
+listing and restoration. Terminal commands and independent clients can still
+change the working directory. Navigation requires a directory that the
+firmware can restore, which can exclude the VFS placeholder `/` on builds
+with only non-root mounts. Paths that cannot be encoded as a single ordinary
+command are unavailable for navigation. Reset, transport loss or loss of
+command correlation can prevent restoration.
+
+Folder read permission describes the ability to list. File reads, writes,
+deletes and child creation are unavailable and raise `NotImplementedError`.
+The backend does not send listing commands with arguments, which can start
+execution on the firmware. The desktop [File Explorer dialog](dialogs.md#file-explorer)
+currently supplies native roots.
+
+Protocol references are the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c),
+[grblHAL VFS at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/vfs.c),
+[legacy SD plugin at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c)
+and the [FlexiHAL VFS compatibility reference at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/vfs.c).
+Those references do not identify the plugin installed on a particular controller.

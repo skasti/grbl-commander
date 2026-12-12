@@ -10,6 +10,8 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import no.grblcommander.filesystem.File
+import no.grblcommander.filesystem.grbl.GrblFileSystem
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
@@ -38,12 +40,13 @@ private val SIMULATOR_POLL_INTERVAL = 25.milliseconds
 class GrblHalSimulatorTest {
     @TempDir lateinit var directory: Path
 
-    private class Simulator(directory: Path) : AutoCloseable {
+    private class Simulator(directory: Path, storage: Path? = null) : AutoCloseable {
         val port = ServerSocket(0).use { it.localPort }
         val log = directory.resolve("simulator.log")
-        val process: Process = ProcessBuilder(
-            System.getProperty("grblhal.simulator"), "-p", port.toString(), "-n",
-        ).directory(directory.toFile())
+        val process: Process = ProcessBuilder(buildList {
+            addAll(listOf(System.getProperty("grblhal.simulator"), "-p", port.toString(), "-n"))
+            if (storage != null) addAll(listOf("-d", storage.toString()))
+        }).directory(directory.toFile())
             .redirectErrorStream(true)
             .redirectOutput(log.toFile())
             .start()
@@ -221,6 +224,31 @@ class GrblHalSimulatorTest {
             } finally {
                 session.close()
                 withContext(NonCancellable) { session.awaitClosed() }
+            }
+        }
+    }
+
+    @Test fun `official simulator browses PosixFs with the filesystem contract`() = runBlocking<Unit> {
+        val storage = Files.createDirectory(directory.resolve("storage"))
+        Files.createDirectory(storage.resolve("jobs"))
+        Files.writeString(storage.resolve("notes.dat"), "abc")
+
+        Simulator(directory, storage).use { simulator ->
+            withTimeout(20.seconds) {
+                val session = simulator.connect(this)
+                try {
+                    assertTrue(session.executeLine("\$I+").accepted)
+                    assertTrue(session.executeLine("\$CWD=/jobs").accepted)
+                    val roots = GrblFileSystem(session).discoverRoots()
+                    val root = roots.single { it.name == "/" }
+                    val notes = assertIs<File>(root.list().single())
+                    assertEquals("notes.dat", notes.name)
+                    assertEquals(3L, notes.size)
+                    assertTrue("[CWD:/jobs]" in session.executeLine("\$PWD").responseLines)
+                } finally {
+                    session.close()
+                    withContext(NonCancellable) { session.awaitClosed() }
+                }
             }
         }
     }

@@ -350,7 +350,7 @@ extension `FirmwareInfo.option<T>(key)` returns the observed value as `T`,
 or `null` when the key is missing or its value has a different type.
 
 Known `NEWOPT` codes carry display descriptions. The catalog includes
-`ENUMS`, `RT+`, `HOME`, `ES`, `EXPR`, `ATC`, `SED`, `ETH`, `SD` and `YM`.
+`ENUMS`, `RT+`, `HOME`, `ES`, `EXPR`, `ATC`, `SED`, `ETH`, `SD`, `FS` and `YM`.
 Their keys depend on the code and have no list index. For example, `ATC` and
 `ATC=1` share a key and report `true` and `"1"` respectively.
 [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L960-L1008)
