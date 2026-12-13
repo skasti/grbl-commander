@@ -12,6 +12,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,29 +30,31 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlinx.coroutines.Dispatchers
+import no.grblcommander.core.controller.Controller
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.layout.softkeyFace
-
-data class DigitalReadoutState(
-    val axes: List<ReadoutAxis>,
-    val availability: ReadoutAvailability,
-    val availableWorkCoordinateSystems: List<String> = emptyList(),
-    val activeWorkCoordinateSystem: String? = null,
-    val inchCoordinates: Boolean = false,
-)
-
-data class ReadoutAxis(val label: String, val work: Double?, val machine: Double?)
-
-enum class ReadoutAvailability {
-    Live, Stale, Disconnected, Unavailable,
-}
+import no.grblcommander.desktop.ui.rememberCurrentTime
 
 private const val missingReading = "—"
 
-/** Presents caller-supplied observations in a panel sized and placed by its host. */
 @Composable
-fun DigitalReadout(state: DigitalReadoutState, modifier: Modifier = Modifier) {
+fun DigitalReadout(controller: Controller, modifier: Modifier = Modifier) {
+    val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
+    // Recheck freshness and late firmware metadata even when status reports stop.
+    rememberCurrentTime()
+    val axes = controller.firmwareInfo.axes
+    // A replacement session may already be ahead of the collected snapshot.
+    val state = snapshot.digitalReadoutState(
+        axes.takeIf { controller.state.value === snapshot }.orEmpty(),
+        controller.statusIsFresh(),
+    )
+    DigitalReadoutPanel(state, modifier)
+}
+
+@Composable
+internal fun DigitalReadoutPanel(state: DigitalReadoutState, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(6.dp)
     Column(
         modifier.clip(shape).background(ShellColors.frame).border(1.dp, ShellColors.outline, shape),

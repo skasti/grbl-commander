@@ -1,9 +1,10 @@
-package no.grblcommander.desktop.ui
+package no.grblcommander.desktop.ui.components.controls
 
 import androidx.compose.ui.test.*
 import kotlin.test.Test
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class ControllerDigitalReadoutTest {

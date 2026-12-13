@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
-import no.grblcommander.desktop.ui.DigitalReadout
+import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps

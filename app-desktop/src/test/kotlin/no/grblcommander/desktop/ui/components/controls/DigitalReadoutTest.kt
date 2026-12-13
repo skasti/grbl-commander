@@ -114,7 +114,7 @@ class DigitalReadoutTest {
         val state = sampleReadout.copy(availableWorkCoordinateSystems = listOf("G55", "G58"), activeWorkCoordinateSystem = "G58")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                DigitalReadout(state, Modifier.size(297.dp, 223.dp).testTag("readout-panel"))
+                DigitalReadoutPanel(state, Modifier.size(297.dp, 223.dp).testTag("readout-panel"))
             }
         }
         onNode(readoutText("G54")).assertDoesNotExist()
@@ -199,7 +199,7 @@ private fun ReadoutFixture(state: DigitalReadoutState) {
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        DigitalReadout(
+                        DigitalReadoutPanel(
                             state,
                             Modifier.weight(1f, fill = false).padding(bottom = 12.dp)
                                 .fillMaxWidth().testTag("readout-panel"),
