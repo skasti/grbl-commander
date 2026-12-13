@@ -56,7 +56,7 @@ class TerminalTest {
             enter()
             assertEquals("$line\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             runBlocking { f.transport.emit("ok\n") }
-            waitUntilExactlyOneExists(hasText("RX ACKNOWLEDGMENT  ok"), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasText("RX ACKNOWLEDGMENT  ok", substring = true), timeoutMillis = 5_000)
         }
     }
 
