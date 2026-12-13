@@ -83,6 +83,7 @@ class MdiModeTest {
             screenshot("mdi-stale")
             runBlocking { fixture.owner.disconnect() }
             waitUntilExactlyOneExists(readoutText("DISCONNECTED"), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasText("Controller is disconnected."), timeoutMillis = 5_000)
             onNode(readoutText("24.000")).assertDoesNotExist()
             onNode(readoutText("G54")).assertIsNotSelected()
             screenshot("mdi-disconnected")

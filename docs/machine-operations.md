@@ -50,16 +50,19 @@ acknowledgment must follow the controller's actual protocol and state.
 
 ## Digital readout and work coordinates
 
-The read-only Compose `DigitalReadout` control in `ui.components.controls`
-takes a `DigitalReadoutState` from its caller. It shows available work coordinate
-systems in caller order as square, one-grid-unit tiles. The active system uses
+Screens pass the shared Controller and a layout modifier to
+`DigitalReadout(controller, modifier)` in `ui.components.controls`. The control
+observes Controller state and rechecks freshness and firmware axes even when
+reports stop. Its internal `DigitalReadoutPanel` renders the mapped
+`DigitalReadoutState` without a Controller dependency. The read-only panel
+shows available work coordinate systems as square, one-grid-unit tiles. The active system uses
 the selected softkey style. The tiles carry selection semantics and are display
 only.
 
-Axes appear in caller order, two to a row when space permits. Each group
+Axes appear in firmware order, two to a row when space permits. Each group
 contains an axis label, a prominent work coordinate, and its machine coordinate
 in smaller type and parentheses. The digits are aligned and use three decimal
-places, or four when the caller requests inch precision. Missing and non-finite
+places, or four when the presentation state specifies inch precision. Missing and non-finite
 values appear as `—`. Normal readings have no extra status label. A full-width
 warning bar above the WCS tiles centers black `STALE` text on yellow or white
 `DISCONNECTED` text on red. Stale readings stay visible in muted colors.
@@ -71,7 +74,7 @@ panels show one axis per row. The axis list scrolls when it exceeds the availabl
 height, with the WCS row and status still visible. The standalone MDI fixture
 uses the width of the CODE and NUM+ keypads and the space above them. The
 [production MDI workspace](programs-macros-tools.md#local-mdi-editor) uses the
-shared desktop mapping during editing and execution.
+same control during editing and execution. It sends no status requests.
 
 The mapping pairs confirmed firmware axis labels in report order with the
 [session's resolved positions](grbl-session.md#protocol-framing) by index.

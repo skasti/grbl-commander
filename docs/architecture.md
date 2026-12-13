@@ -56,11 +56,15 @@ flowchart TD
 | When adding | Where it belongs |
 | --- | --- |
 | An operator mode, screen, or feature-specific dialog | Keep the screen, local state, helpers and fixtures in its owning `mode.*` package. Util's connection and Terminal flows have separate owners. Use a shared mode package only if concrete flows are genuinely shared. Wire mode roots in `CommanderApp`. |
-| A reusable visual control | Use `ui.components.controls` or `ui.components.dialogs` for general input or dialog presentation. Accept UI state, data and callbacks. Keep session access, discovery and feature-specific decisions with the caller. Shared UI infrastructure stays independent of `mode.*`. |
+| A generic UI component | Keep general controls and dialogs independent of application domain logic. Supply state, data and callbacks from the caller. Use `ui.components.controls` for controls and `ui.components.dialogs` for dialogs. |
+| A domain-specific control | A shared control in `ui.components.controls` may depend directly on a relevant service in `core` when that dependency is intrinsic to its purpose. For example, `DigitalReadout` observes the shared `Controller`. |
 | A stack, softkey or layout contract | Keep routing, screen lifecycles, typed results and softkey binding in `ui.navigation`. Keep shell regions, tiles and workspace sizing in `ui.layout`. |
 | A state owner | Keep feature interaction state in the screen and reusable input state in its control. Move shared application state, workflows, validation and persistence policy into core. Obtain live machine facts from the session through the shared connection. |
 | A protocol, storage or platform adapter | Put GRBL semantics, technical state, device I/O and storage adapters in infrastructure. Isolate native desktop concerns such as windowing and packaging at their integration boundary. Keep core portable and independent of Compose, native APIs and transport-specific libraries. |
 | A package or Gradle module | Extend the existing owner when responsibilities are cohesive. Create a package for a distinct, implemented responsibility. Add a Gradle module only for a concrete benefit such as dependency isolation, separate reuse or independent testing. |
+
+Keep direct session access, transport concerns, discovery and mode-specific
+decisions outside shared controls. Shared UI stays independent of `mode.*`.
 
 Name screens by their operator-facing role, for example `Editor`,
 `FileExplorer`, `ManualMode` or `Terminal`. Use a `Screen` suffix only to

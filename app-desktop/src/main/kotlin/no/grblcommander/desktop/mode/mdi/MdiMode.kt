@@ -21,7 +21,6 @@ import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
-import no.grblcommander.desktop.ui.digitalReadoutState
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
@@ -136,12 +135,6 @@ class MdiMode(
         val active by controller.activeOperation.collectAsState(context = Dispatchers.Main)
         val time = rememberCurrentTime()
         val statusFresh = controller.statusIsFresh()
-        // A replacement session may already be ahead of the collected snapshot.
-        val axes = controller.firmwareInfo.axes
-        val readout = currentConnection.digitalReadoutState(
-            axes.takeIf { controller.state.value === currentConnection }.orEmpty(),
-            statusFresh,
-        )
         val run = operation
         val progress = run?.progress?.collectAsState(context = Dispatchers.Main)?.value
         val editingLocked = run != null && active === run
@@ -191,7 +184,7 @@ class MdiMode(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        DigitalReadout(readout, Modifier.size(droWidth, droHeight).testTag("mdi-dro"))
+                        DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("mdi-dro"))
                         Row(horizontalArrangement = Arrangement.spacedBy(gridUnit)) {
                             KeyCluster(letters, editor::onKeypadAction)
                             KeyCluster(numbers, editor::onKeypadAction)

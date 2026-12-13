@@ -1,12 +1,10 @@
-package no.grblcommander.desktop.ui
+package no.grblcommander.desktop.ui.components.controls
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import no.grblcommander.desktop.ui.components.controls.ReadoutAvailability
-import no.grblcommander.desktop.ui.components.controls.ReadoutAxis
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot

@@ -1,11 +1,22 @@
-package no.grblcommander.desktop.ui
+package no.grblcommander.desktop.ui.components.controls
 
-import no.grblcommander.desktop.ui.components.controls.DigitalReadoutState
-import no.grblcommander.desktop.ui.components.controls.ReadoutAvailability
-import no.grblcommander.desktop.ui.components.controls.ReadoutAxis
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+
+internal data class DigitalReadoutState(
+    val axes: List<ReadoutAxis>,
+    val availability: ReadoutAvailability,
+    val availableWorkCoordinateSystems: List<String> = emptyList(),
+    val activeWorkCoordinateSystem: String? = null,
+    val inchCoordinates: Boolean = false,
+)
+
+internal data class ReadoutAxis(val label: String, val work: Double?, val machine: Double?)
+
+internal enum class ReadoutAvailability {
+    Live, Stale, Disconnected, Unavailable,
+}
 
 private val standardSystems = WorkCoordinateSystem.entries.takeWhile { it <= WorkCoordinateSystem.G59 }
 
