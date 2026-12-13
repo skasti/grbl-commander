@@ -11,6 +11,7 @@ import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.grbl.GrblFileSystem
+import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
 import java.time.Instant
@@ -30,6 +31,12 @@ class Controller(
     private val lifecycle = Mutex()
     private val machine = MutableStateFlow(MachineSnapshot())
     val state = machine.asStateFlow()
+    val firmwareInfo: FirmwareInfo
+        get() = synchronized(gate) {
+            connection?.takeUnless { it.phase == ConnectionPhase.CLOSING }?.session?.firmwareInfo
+                ?: FirmwareInfo.NotQueried
+        }
+
     private val active = MutableStateFlow<Operation?>(null)
     val activeOperation = active.asStateFlow()
 

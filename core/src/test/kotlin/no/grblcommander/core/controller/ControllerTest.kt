@@ -8,6 +8,7 @@ import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
 import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
+import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
@@ -29,6 +30,22 @@ class ControllerTest {
                 controller.close()
             }
         }
+    }
+
+    @Test fun firmwareTracksOnlyTheCurrentSession() = scenario { controller, transport ->
+        assertSame(FirmwareInfo.NotQueried, controller.firmwareInfo)
+        transport.emit("[AXS:3:XYZ]\n")
+        report(controller, transport, "Run")
+        assertEquals(listOf("X", "Y", "Z"), controller.firmwareInfo.axes)
+
+        controller.disconnect()
+        assertSame(FirmwareInfo.NotQueried, controller.firmwareInfo)
+        val replacement = ConnectionTestTransport()
+        controller.connect(GrblMachineSession(replacement, this))
+        assertSame(FirmwareInfo.NotQueried, controller.firmwareInfo)
+        replacement.emit("[AXS:2:ZA]\n")
+        report(controller, replacement, "Run")
+        assertEquals(listOf("Z", "A"), controller.firmwareInfo.axes)
     }
 
     @Test fun concurrentAdmissionRetainsWinnerUntilLaterIdle() = scenario { controller, transport ->
