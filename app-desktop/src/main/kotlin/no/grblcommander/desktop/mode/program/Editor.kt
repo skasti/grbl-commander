@@ -176,6 +176,7 @@ class Editor(
                     is FileAction.Save -> {
                         val source = editor.source
                         file = withContext(Dispatchers.IO) { action.write(format.encode(source)) }
+                        if (!writable) editing = false
                         saved = source
                     }
                 }

@@ -20,7 +20,8 @@ The minimum gap is 30% of the tile height, rounded to a whole pixel, matching
 the ordinary spacing ratio of the [touch keypads](keypads.md#sizing-and-spacing).
 F1–F8 and R8 align along the bottom. Surplus width is shared across all eight
 gaps, including F8–R8. Surplus height is shared across the seven R1–R8 gaps.
-Gaps on each axis differ by at most one pixel.
+Gaps on each axis differ by at most one pixel. At 1× density tiles measure
+80 × 60 at 1024 × 720 and 124 × 93 at 1680 × 1050.
 
 The left, right and bottom edge insets are 8 dp. R1 starts 9 dp below the
 header. The right bank reserves only the tile width, the right inset and
