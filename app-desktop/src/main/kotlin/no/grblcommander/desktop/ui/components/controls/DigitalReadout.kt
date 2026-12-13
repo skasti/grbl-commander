@@ -69,7 +69,9 @@ private fun ReadoutWarning(availability: ReadoutAvailability) {
     }
     Text(
         label,
-        Modifier.fillMaxWidth().background(background).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().background(background)
+            .semantics(mergeDescendants = true) {}
+            .padding(vertical = 4.dp),
         color = foreground,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.Bold,
