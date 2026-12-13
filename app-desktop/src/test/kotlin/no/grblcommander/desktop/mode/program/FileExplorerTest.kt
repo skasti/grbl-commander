@@ -130,7 +130,7 @@ class FileExplorerTest {
         }
         setContent { ExplorerShell(stack) }
 
-        awaitTag("entry-Jobs")
+        awaitTag("tree-Jobs")
         onNodeWithTag("softkey-R1").assertIsSelected()
         onNodeWithTag("softkey-R2").assert(hasText("Workshop"))
         onNodeWithTag("softkey-R3").assert(hasText("Removable"))
