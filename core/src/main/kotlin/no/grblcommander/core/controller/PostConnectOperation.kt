@@ -2,14 +2,11 @@ package no.grblcommander.core.controller
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import no.grblcommander.machine.session.RealtimeCommand
-import no.grblcommander.machine.session.RealtimeOutcome
 
 internal fun postConnectOperation(
     reset: Boolean,
     queries: List<String>,
     startupResetSuppressed: Boolean,
-    fullStatus: Boolean,
 ): WorkflowOperation<List<String>> = WorkflowOperation(
     admission = { false },
     allowsCycleStart = false,
@@ -30,15 +27,6 @@ internal fun postConnectOperation(
             return@WorkflowOperation results.toList()
         }
     } else epoch
-
-    if (fullStatus) {
-        when (val outcome = session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL)) {
-            is RealtimeOutcome.Success -> record("Full status report requested.")
-            is RealtimeOutcome.Unavailable -> record("Full status request not sent: ${outcome.reason}")
-            is RealtimeOutcome.Unconfirmed -> record("Full status request unconfirmed: ${outcome.reason}")
-        }
-    }
-    if (queries.isEmpty()) return@WorkflowOperation results.toList()
 
     withCommands(session, queryEpoch) {
         for (query in queries) {

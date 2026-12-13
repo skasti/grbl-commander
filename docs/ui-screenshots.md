@@ -58,7 +58,7 @@ when changing visible UI.
 | `connection-device-input`, `connection-host-input*` | Inline device entry and both QWERTY letter pages and both pages of the shared Terminal/MDI number keypad |
 | `connection-port-input`, `connection-custom-baud-input` | Inline numeric entry for TCP port and custom baud |
 | `connection-advanced-*` | Four grouped combinations cover every data-bit/parity/stop/flow value and both control-line levels, plus discard confirmation |
-| `connection-post-connect-all-*`, `connection-post-connect-extended` | Grouped all-off/all-on choices including Full status and extended firmware query |
+| `connection-post-connect-all-*`, `connection-post-connect-extended` | Grouped all-off/all-on choices and extended firmware query |
 | `connection-*-validation`, `connection-restore-confirmation`, `connection-reset-confirmation` | Serial/TCP validation, draft restoration and explicit reset consent |
 | `connection-active`, `connection-connecting`, `connection-disconnecting`, `connection-interruption-confirmation` | Live/pending lifecycle and interruption confirmation |
 | `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning |

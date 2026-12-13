@@ -159,12 +159,8 @@ session protocol admission. The workflow completes on the correlated reply
 or an explicit failure. A newer report is required before subsequent admission.
 An acknowledgment can precede physical completion.
 
-After any configured reset handshake, post-connect can send one grblHAL
-full status request (`0x87`) before firmware, parameter and parser-state queries.
-This requests the active WCS even without a coordinate system change. The
-session processes the report through normal status handling. The workflow
-records the realtime write outcome without waiting for an acknowledgment,
-retrying or changing periodic polling. The procedure may intentionally reset after explicit manual consent,
+Post-connect runs firmware, parameter and parser-state queries in configured
+order. The procedure may intentionally reset after explicit manual consent,
 keep its reservation while the reset handshake runs, and create a fresh
 buffer from the epoch returned by the session. Failure skips queries.
 A correlated query rejection is recorded before the next query. An

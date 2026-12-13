@@ -24,7 +24,6 @@ internal object ControllerEndpointRecord {
                 firmwareInfo = (if (version == POST_CONNECT_VERSION) field("post.firmware") else values.getProperty("post.firmware"))?.let(PostConnectActions.FirmwareInfo::valueOf)
                     ?: PostConnectActions.FirmwareInfo.BASIC,
                 parameters = optionalBoolean("post.parameters", true),
-                fullStatus = values.getProperty("post.fullStatus")?.toBooleanStrict() ?: false,
                 parserState = optionalBoolean("post.parser", true),
             )
             when (field("transport")) {
@@ -48,7 +47,6 @@ internal object ControllerEndpointRecord {
                 setProperty("post.reset", resetController.toString())
                 setProperty("post.firmware", firmwareInfo.name)
                 setProperty("post.parameters", parameters.toString())
-                setProperty("post.fullStatus", fullStatus.toString())
                 setProperty("post.parser", parserState.toString())
             }
             when (endpoint) {

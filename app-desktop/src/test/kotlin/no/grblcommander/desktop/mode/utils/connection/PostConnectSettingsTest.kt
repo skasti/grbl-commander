@@ -23,9 +23,7 @@ class PostConnectSettingsTest {
         onNodeWithTag("softkey-F1").assertIsNotSelected()
         onNodeWithTag("softkey-F3").assertIsNotSelected()
         onNodeWithTag("softkey-F4").assertIsNotSelected()
-        onNodeWithTag("softkey-F5").assertIsNotSelected()
         screenshot("connection-post-connect-all-off")
-        onNodeWithTag("softkey-F5").performClick().assertIsSelected()
         onNodeWithTag("softkey-F1").performClick()
         onNodeWithTag("softkey-F2").performClick() // off -> basic
         onNodeWithTag("softkey-F3").performClick()
@@ -43,7 +41,6 @@ class PostConnectSettingsTest {
         runOnIdle {
             assertEquals(PostConnectActions.FirmwareInfo.EXTENDED, result!!.firmwareInfo)
             assertTrue(result!!.resetController)
-            assertTrue(result!!.fullStatus)
             assertFalse(result!!.parameters)
         }
         runOnIdle { PostConnectSettings(result!!).open(root) { result = it } }

@@ -75,12 +75,8 @@ class ControllerEndpointSettingsTest {
         val decoded = ControllerEndpointRecord.decode(legacy) as ControllerEndpoint.Serial
         assertFalse(decoded.configuration.dtr)
         assertEquals(PostConnectActions(), decoded.postConnect)
-        val oldRecord = ControllerEndpointRecord.encode(decoded).lineSequence()
-            .filterNot { it.startsWith("post.fullStatus=") }.joinToString("\n")
-        assertEquals(decoded, ControllerEndpointRecord.decode(oldRecord))
-        assertNull(ControllerEndpointRecord.decode(oldRecord + "\npost.fullStatus=maybe"))
         for (firmware in PostConnectActions.FirmwareInfo.entries) for (flag in listOf(false, true)) {
-            val actions = PostConnectActions(flag, firmware, flag, !flag, fullStatus = flag)
+            val actions = PostConnectActions(flag, firmware, flag, !flag)
             for (endpoint in listOf(ControllerEndpoint.Tcp("localhost", 1234, actions), decoded.copy(postConnect = actions))) {
                 assertEquals(endpoint, ControllerEndpointRecord.decode(ControllerEndpointRecord.encode(endpoint)))
                 assertEquals(endpoint, ControllerEndpointDraft.from(endpoint).endpoint())
