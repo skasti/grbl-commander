@@ -8,18 +8,18 @@ and tool management remain planned.
 
 ## Program File Explorer
 
-In **Program**, choose **Open editor**, then **F1 Open file** to open the
+In **Program**, choose **Open editor**, then **R1 Open file** to open the
 shared [File Explorer dialog](dialogs.md#file-explorer). Each successful read
 shows the filename and opens the program read-only. Cancelling or failing to
 read a file preserves the current program and editor state.
 
-Program supplies the connected CNC's **Controller** folder at R1 and the
+In File Explorer, Program supplies the connected CNC's **Controller** folder at R1 and the
 configured native folders at R2–R4. The Controller folder lists mounted
 volumes. **Refresh** while viewing that folder rediscovers its volumes.
 
 **R4 Edit** toggles the input and keypads when both the file and its parent
 folder allow writing. Turning it off retains the selection, draft and caret.
-Press **Enter** to commit a line to the program. **F2 Save** writes the
+Press **Enter** to commit a line to the program. **R2 Save** writes the
 committed source to the open file, including when editing is off. It is
 available only while the source differs from the last successful read or save.
 Program retains UTF-8 byte order marks and existing line endings.

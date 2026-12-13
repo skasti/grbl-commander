@@ -42,19 +42,19 @@ class Editor(
     private var error by mutableStateOf<String?>(null)
 
     override val bottomKeys = editor.bottomKeys + mapOf(
-        BottomSoftKeySlot.F1 to SoftKeyDefinition(
-            "Open file", enabled = { pending == null }, action = ::openFile, repeatable = false,
-        ),
-        BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "Save", enabled = { pending == null && writable && modified },
-            action = { save() }, repeatable = false,
-        ),
         BottomSoftKeySlot.F8 to SoftKeyDefinition(
             "Back", enabled = { pending == null }, action = { leave { finish(Unit) } }, repeatable = false,
         ),
     )
 
     override val rightKeys = mapOf(
+        RightSoftKeySlot.R1 to SoftKeyDefinition(
+            "Open file", enabled = { pending == null }, action = ::openFile, repeatable = false,
+        ),
+        RightSoftKeySlot.R2 to SoftKeyDefinition(
+            "Save", enabled = { pending == null && writable && modified },
+            action = { save() }, repeatable = false,
+        ),
         RightSoftKeySlot.R4 to SoftKeyDefinition(
             "Edit", enabled = { pending == null && writable }, active = { !editor.readOnly },
             action = { editor.readOnly = !editor.readOnly }, repeatable = false,

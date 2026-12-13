@@ -54,7 +54,7 @@ class FileExplorerTest {
         ControllerFixture().use { fixture ->
             setContent { CommanderApp(fixture.owner, fixture.settings) }
             onNodeWithTag("softkey-F1").performClick()
-            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("softkey-R1").performClick()
             awaitText("File Explorer")
             onNodeWithTag("softkey-R1").assertIsNotEnabled()
 
@@ -247,7 +247,7 @@ class FileExplorerTest {
             screenshot("program-editor")
             onNodeWithTag("softkey-F5").performClick()
 
-            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("softkey-R1").performClick()
             awaitTag("entry-Protected")
             onNodeWithTag("entry-Protected").performClick()
             awaitText("Could not open Protected. Permission denied.")
@@ -264,7 +264,7 @@ class FileExplorerTest {
             onNodeWithTag("softkey-F8").performClick()
             onNodeWithTag("gcode-line-2").assertIsSelected()
 
-            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("softkey-R1").performClick()
             awaitTag("entry-broken.nc")
             onNodeWithTag("entry-broken.nc").performClick()
             onNodeWithTag("softkey-F1").performClick()
@@ -275,7 +275,7 @@ class FileExplorerTest {
     }
 
     private fun ComposeUiTest.openProgram(name: String) {
-        onNodeWithTag("softkey-F1").performClick()
+        onNodeWithTag("softkey-R1").assert(hasText("Open file")).performClick()
         awaitTag("entry-$name")
         onNodeWithTag("entry-$name").performClick()
         onNodeWithTag("softkey-F1").performClick()
@@ -339,7 +339,7 @@ class FileExplorerTest {
                 awaitText(name)
                 val edit = onNodeWithTag("softkey-R4")
                 if (name == "both.nc") edit.assertIsEnabled() else edit.assertIsNotEnabled()
-                onNodeWithTag("softkey-F2").assertIsNotEnabled()
+                onNodeWithTag("softkey-R2").assertIsNotEnabled()
             }
         }
     }
@@ -361,7 +361,7 @@ class FileExplorerTest {
             openProgram(file.name)
             awaitText(file.name)
             val edit = onNodeWithTag("softkey-R4")
-            val save = onNodeWithTag("softkey-F2")
+            val save = onNodeWithTag("softkey-R2").assert(hasText("Save"))
             val input = onNodeWithTag("gcode-input")
             val dro = onNodeWithTag("program-dro")
             val bounds = dro.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -446,7 +446,7 @@ class FileExplorerTest {
             onNodeWithTag("softkey-F1").assert(hasText("Save")).performClick()
             awaitText("Could not save plate.nc. Disk full.")
             onNodeWithTag("gcode-line-1").assertTextContains("G1 X5")
-            onNodeWithTag("softkey-F2").assertIsEnabled()
+            onNodeWithTag("softkey-R2").assertIsEnabled()
             assertEquals(0, second.reads)
             screenshot("program-editor-save-error")
             first.saveError = null
