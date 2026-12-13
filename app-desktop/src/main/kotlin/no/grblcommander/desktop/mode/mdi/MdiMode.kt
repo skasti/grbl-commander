@@ -1,27 +1,20 @@
 package no.grblcommander.desktop.mode.mdi
 
-import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
-import no.grblcommander.desktop.ui.components.controls.DigitalReadout
-import no.grblcommander.desktop.ui.components.controls.KeyCluster
-import no.grblcommander.desktop.ui.components.controls.KeyClusterState
-import no.grblcommander.desktop.ui.components.controls.Keymaps
+import no.grblcommander.desktop.mode.shared.ProgramEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
-import no.grblcommander.desktop.ui.components.controls.editor.Render
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
-import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
@@ -29,15 +22,12 @@ import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
-import java.time.Instant
 
 class MdiMode(
     private val controller: Controller,
     private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
 ) : Screen<Unit>(Unit) {
     private val editor = GCodeEditor()
-    private val letters = KeyClusterState(Keymaps.code)
-    private val numbers = KeyClusterState(Keymaps.numPlus)
 
     private var operation by mutableStateOf<GCodeOperation?>(null)
     private var connectionState by mutableStateOf(controller.state.value)
@@ -156,42 +146,21 @@ class MdiMode(
             val sentSource = run.lines.getOrNull(index)
             sentSource != null && sentSource == editor.source.getOrNull(index)
         }
-        Surface(Modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize().testTag("mdi-workspace")) {
-                val droHeight = maxHeight * .40f
-                val droWidth = droHeight * (4f / 3f)
-                val gridUnit = LocalGridUnit.current
-                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("MDI buffer", style = MaterialTheme.typography.titleMedium)
-                        progress?.let {
-                            Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (!editingLocked && !currentConnection.inState(ControllerStateType.HOLD)) {
-                            startBlockReason(currentConnection)?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        controlError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        editor.Render(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            decorations = GCodeLineDecorations(executingLine, sentLine),
-                        )
-                    }
-                    Column(
-                        Modifier.fillMaxHeight(),
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("mdi-dro"))
-                        Row(horizontalArrangement = Arrangement.spacedBy(gridUnit)) {
-                            KeyCluster(letters, editor::onKeypadAction)
-                            KeyCluster(numbers, editor::onKeypadAction)
-                        }
-                    }
+        ProgramEditor(
+            editor, controller, "mdi", showKeypads = true,
+            decorations = GCodeLineDecorations(executingLine, sentLine),
+        ) {
+            Text("MDI buffer", style = MaterialTheme.typography.titleMedium)
+            progress?.let {
+                Text(operationStatus(it, executingLine, time), Modifier.testTag("mdi-operation-status"),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (!editingLocked && !currentConnection.inState(ControllerStateType.HOLD)) {
+                startBlockReason(currentConnection)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            controlError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 

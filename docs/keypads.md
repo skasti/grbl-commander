@@ -7,7 +7,7 @@ Shared renderers, keymaps and editing helpers live in desktop `ui.components.con
 ![MDI with CODE and NUM+ keypads, each with its own page control](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/mdi/1024x720.png)
 
 `ui.components.controls.GCodeKeyboard` stacks the letter `KeyCluster` above the
-numeric cluster beside the Util Terminal console. The [MDI workspace](programs-macros-tools.md#local-mdi-editor)
+numeric cluster beside the Util Terminal console. The [Program and MDI workspace](programs-macros-tools.md#shared-editor-workspace)
 places the same clusters side by side.
 Each cluster has independent retained
 `KeyClusterState`, a square grid and one page-count/Next control below it, wrapping

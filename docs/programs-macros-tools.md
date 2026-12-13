@@ -2,36 +2,52 @@
 
 This guide defines requirements for program handling, execution,
 controller-side macros and tools. MDI supports local editing and execution.
-Program browses configured native roots and mounted controller volumes. It
-opens readable files into a local draft. The
-[filesystem backend](filesystem.md#ymodem-file-transfers) provides controller
-file reads and, where supported, file creation and replacement. Program
-execution, file mutation controls, analysis, toolpaths, macro workflows and
-tool management remain planned.
+Program opens and saves existing files through the [filesystem](filesystem.md).
+Program execution, file creation, Save As, analysis, toolpaths, macro workflows
+and tool management remain planned.
 
 ## Program File Explorer
 
 In **Program**, choose **Open editor**, then **F1 Open file** to open the
-shared [File Explorer dialog](dialogs.md#file-explorer). The editor reads the
-selected file as UTF-8 text and replaces the local draft after a successful
-read. Cancelling the dialog or a failed read preserves the draft and caret.
+shared [File Explorer dialog](dialogs.md#file-explorer). Each successful read
+shows the filename and opens the program read-only. Cancelling or failing to
+read a file preserves the current program and editor state.
 
 Program supplies the connected CNC's **Controller** folder at R1 and the
 configured native folders at R2–R4. The Controller folder lists mounted
 volumes. **Refresh** while viewing that folder rediscovers its volumes.
 
+**R4 Edit** toggles the input and keypads when both the file and its parent
+folder allow writing. Turning it off retains the selection, draft and caret.
+Press **Enter** to commit a line to the program. **F2 Save** writes the
+committed source to the open file, including when editing is off. It is
+available only while the source differs from the last successful read or save.
+Program retains UTF-8 byte order marks and existing line endings.
+
+Selecting a replacement file or choosing **F8 Back** with unsaved changes
+opens a [workspace dialog](dialogs.md#basedialog-and-modaldialog). **Save**
+continues after a successful write. **Discard** proceeds without writing.
+**Cancel** keeps the editor open. A failed save displays the error and keeps
+the changes available for retry.
+
+![Program in read-only mode](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-editor-view/1024x720.png)
+![Program with editing enabled](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-editor-edit/1024x720.png)
+
+## Shared editor workspace
+
+Program and MDI each own an independent [G-code editor](gcode-editor.md).
+`mode.shared.ProgramEditor` lays out the editor and the upper-right
+[digital readout](machine-operations.md#digital-readout-and-work-coordinates).
+The readout occupies 40% of the workspace height with a 4:3 aspect ratio.
+CODE and NUM+ sit side by side beneath it with one grid unit between them.
+Program leaves that space empty in read-only mode. **F5 Previous**, **F6 Next**
+and **R5 Format** work in either mode. Formatting affects only the display.
+Switching modes retains source, editing state and keypad pages without prompting.
+
 ## Local MDI editor
 
-MDI uses the [G-code editor control](gcode-editor.md) with its default
-line validation, navigation and display softkeys. Saving a line is local.
-Switching modes preserves the buffer, editor state and keypad pages.
-
-The upper-right workspace shows the read-only
-[digital readout](machine-operations.md#digital-readout-and-work-coordinates)
-during editing and execution. Its height is 40% of the workspace height
-and its width follows a 4:3
-aspect ratio. CODE and NUM+ sit side by side beneath it, to the right of the
-editor, with one grid unit between them.
+MDI uses the editor's default line validation and display softkeys. Committing
+a line is local. The keypads remain visible during execution.
 
 ## MDI execution
 

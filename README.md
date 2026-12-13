@@ -15,8 +15,8 @@ on-screen softkeys and a G-code keypad inspired by industrial CNC controls.
 
 MDI edits and runs a temporary G-code buffer. It shows controller-reported
 execution separately from the line selected for editing. Program can browse
-configured native roots and mounted controller volumes, and open readable
-files in a local editor. Manual provides
+configured native roots and mounted controller volumes, open files read-only
+and save edits to writable programs. Manual provides
 local notes. Program execution and jogging are planned.
 
 | MDI | Terminal | QWERTY keypad |
