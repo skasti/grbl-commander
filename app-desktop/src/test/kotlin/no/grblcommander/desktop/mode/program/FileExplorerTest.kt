@@ -427,9 +427,12 @@ class FileExplorerTest {
         root.entries = listOf(file, other)
         ControllerFixture().use { fixture ->
             fixture.connect()
+            runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.owner))
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) }
+                CompositionLocalProvider(LocalController provides fixture.owner) {
+                    ExplorerShell(stack, shell = ShellState("Program", "Simulated controller", "CONNECTED"))
+                }
             }
             val start = onNodeWithTag("softkey-F1")
             start.assertIsNotEnabled()
@@ -453,9 +456,14 @@ class FileExplorerTest {
             onNodeWithTag("softkey-F8").assertIsNotEnabled()
             onNodeWithTag("softkey-F2").assertIsEnabled()
             onNodeWithTag("softkey-F3").assertIsEnabled()
-            awaitText("Running", substring = true)
+            val idle = fixture.transport.statusReport
+            fixture.transport.statusReport = "<Run|Ln:10|MPos:12,5,-3|WCO:2,1,0|WCS:G54>"
+            runBlocking { fixture.transport.emit("${fixture.transport.statusReport}\nok\n") }
+            awaitText("Executing line 1", substring = true)
+            onNodeWithTag("gcode-executing-line", useUnmergedTree = true).assertExists()
             screenshot("program-editor-running")
-            runBlocking { fixture.transport.emit("ok\n") }
+            fixture.transport.statusReport = idle
+            runBlocking { fixture.transport.emit("$idle\n") }
             awaitText("Completed")
             edit.assertIsSelected()
             input.assertTextContains("G90")
@@ -535,9 +543,13 @@ class FileExplorerTest {
     }
 
     @Composable
-    private fun ExplorerShell(active: ScreenStack, stacks: List<ScreenStack> = listOf(active)) {
+    private fun ExplorerShell(
+        active: ScreenStack,
+        stacks: List<ScreenStack> = listOf(active),
+        shell: ShellState = ShellState.startup().copy(title = "Program"),
+    ) {
         MaterialTheme(colorScheme = darkColorScheme()) {
-            AppShell(ShellState.startup().copy(title = "Program"), currentStack = { active }) {
+            AppShell(shell, currentStack = { active }) {
                 ScreenStackHost(stacks, active, Modifier.testTag("workspace"))
             }
         }
