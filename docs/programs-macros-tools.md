@@ -93,7 +93,7 @@ the Controller's manual command path in fresh Idle or eligible Alarm states.
 [Session alarm rules](grbl-session.md#alarms-and-command-correlation) still apply.
 Firmware checks the configuration and interlocks. Acknowledgment alone does
 not establish homing or alarm clearance. Neither action triggers another request.
-Failures appear in the editor.
+The editor displays the firmware error code on rejection and reports interrupted requests separately.
 
 F7 opens Soft Reset confirmation. A confirmed reset interrupts the operation.
 Starting another run requires an explicit Cycle Start.

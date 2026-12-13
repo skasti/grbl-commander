@@ -233,8 +233,7 @@ class FileExplorerTest {
         val valid = TestFile("valid.nc", mount, "; Program\nG0 X0")
         mount.entries = listOf(denied, unreadable, broken, valid)
         ControllerFixture().use { fixture ->
-            val editor = Editor({ emptyList() }, MutableStateFlow<Folder?>(mount), fixture.owner)
-            val program = ScreenStack(editor)
+            val program = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(mount), fixture.owner) { _, _ -> })
             val other = ScreenStack(LabelScreen("Other mode"))
             var active by mutableStateOf(program)
             setContent {

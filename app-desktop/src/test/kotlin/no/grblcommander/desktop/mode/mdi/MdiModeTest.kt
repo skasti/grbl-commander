@@ -384,7 +384,7 @@ class MdiModeTest {
             onNodeWithTag("softkey-F6").assertIsEnabled().performClick()
             assertEquals("\$X\n", fixture.nextCommand())
             fixture.receive("error:9")
-            waitUntilExactlyOneExists(hasText("Unlock failed", substring = true), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasText("Unlock rejected (error:9)"), timeoutMillis = 5_000)
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
         }
     }

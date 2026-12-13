@@ -102,7 +102,8 @@ abstract class ProgramEditor(
                 manualPending = true
                 controlError = null
                 try {
-                    controller.executeLine(command)
+                    val reply = controller.executeLine(command)
+                    if (!reply.accepted) controlError = "$name rejected (error:${reply.errorCode})"
                 } catch (failure: Exception) {
                     ensureActive()
                     controlError = "$name failed or outcome unknown. ${failure.message.orEmpty()}"
