@@ -36,7 +36,8 @@ Call `NativeRootConfiguration.folder()` to resolve a configured root and
 observe its metadata. An unavailable directory retains its saved label and
 slot. Call `folder()` again to refresh root metadata. A caller that needs a
 named handle before accessing a root can use `nativeRootHandle(directory, name)`.
-The first filesystem operation resolves the directory.
+The first filesystem operation resolves the directory. Listing the root refreshes
+its permissions so a writable root can be selected as a save destination.
 
 The native adapter runs JVM file I/O off the UI thread. It exposes regular
 files and directories and omits descendant symbolic links, junctions and

@@ -2,13 +2,13 @@
 
 This guide defines requirements for program handling, execution,
 controller-side macros and tools. MDI supports local editing and execution.
-Program opens and saves existing files through the [filesystem](filesystem.md).
-Controller-hosted execution, file creation, Save As, analysis, toolpaths, macro workflows
+Program opens, creates and saves files through the [filesystem](filesystem.md).
+Controller-hosted execution, Save As, analysis, toolpaths, macro workflows
 and tool management remain planned.
 
 ## Program File Explorer
 
-In **Program**, choose **Open editor**, then **R1 Open file** to open the
+On **Program** Welcome, only **R1 Open file** is enabled. It opens the
 shared [File Explorer dialog](dialogs.md#file-explorer). Each successful read
 shows the filename and opens the program read-only. Cancelling or failing to
 read a file preserves the current program and editor state.
@@ -16,6 +16,13 @@ read a file preserves the current program and editor state.
 In File Explorer, Program supplies the connected CNC's **Controller** folder at R1 and the
 configured native folders at R2–R4. The Controller folder lists mounted
 volumes. **Refresh** while viewing that folder rediscovers its volumes.
+
+From the editor, **R3 New** starts an editable, empty **Untitled** buffer.
+The first **R2 Save** asks for a writable folder in File Explorer. Browse
+to the destination, select **F1 Use folder**, enter a filename and choose
+**F1 Create**. This writes the committed lines without replacing an existing
+entry. Cancelling or failing either step keeps the editor and cancels pending
+navigation. After creation the file is the target of subsequent saves.
 
 **R7 Edit** toggles the input and keypads when both the file and its parent
 folder allow writing. Turning it off retains the selection, draft and caret.
@@ -25,7 +32,7 @@ available only while the source differs from the last successful read or save.
 Program retains UTF-8 byte order marks and existing line endings. Saving
 terminates an empty final row so it survives reopening.
 
-Selecting a replacement file or choosing **F8 Back** with unsaved changes
+Selecting a replacement file, **R3 New** or **F8 Back** with unsaved changes
 opens a [workspace dialog](dialogs.md#basedialog-and-modaldialog). **Save**
 continues after a successful write. **Discard** proceeds without writing.
 **Cancel** keeps the editor open. A failed save displays the error and keeps
@@ -68,7 +75,7 @@ positions. A trailing blank row still requires its acknowledgment followed by
 a fresh Idle report.
 
 Each editor retains its own progress across mode changes. The running editor
-locks edits until its operation ends. Program also disables Open, Save and
+locks edits until its operation ends. Program also disables Open, New, Save and
 Back during its run, then restores the previous edit mode with the draft and
 unsaved changes intact. Opening another file clears the previous run's status
 and markers. On Presentation Options, R6 and R7 toggle the executing and sent markers in both modes.

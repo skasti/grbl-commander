@@ -97,7 +97,7 @@ class GCodeEditor(
     fun insertAbove() {
         val index = selectedLine?.minus(1) ?: return
         if (readOnly) return
-        lines = lines.adding(index, "")
+        lines = lines.addingAt(index, "")
         updateDraft(TextFieldValue())
         listState.requestScrollToItem(index)
         keypadFocusRequest++

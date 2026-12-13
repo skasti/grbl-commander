@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.GCodeOperation
+import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.LocalController
@@ -56,7 +57,6 @@ class FileExplorerTest {
     fun browsesLiveControllerVolumesFromProgram() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             setContent { CommanderApp(fixture.owner, fixture.settings) }
-            onNodeWithTag("softkey-F1").performClick()
             onNodeWithTag("softkey-R1").performClick()
             awaitText("File Explorer")
             onNodeWithTag("softkey-R1").assertIsNotEnabled()
@@ -123,7 +123,7 @@ class FileExplorerTest {
         ))
         val caller = LabelScreen("Caller")
         val stack = ScreenStack(caller)
-        val results = mutableListOf<File?>()
+        val results = mutableListOf<FileSystemEntry?>()
         FileExplorer(roots).open(caller) { selected ->
             assertSame(caller, stack.top)
             results.add(selected)
@@ -196,7 +196,7 @@ class FileExplorerTest {
         val native = Files.createDirectories(directories.resolve("replacement"))
         Files.writeString(native.resolve("current.nc"), "G0")
         val stack = ScreenStack(LabelScreen("Caller"))
-        val results = mutableListOf<File?>()
+        val results = mutableListOf<FileSystemEntry?>()
         val local = nativeRootHandle(native.toString(), "Local")
         val roots = MutableStateFlow(listOf<Folder?>(mount, null, local))
         FileExplorer(roots).open(stack, results::add)
@@ -218,7 +218,7 @@ class FileExplorerTest {
             onNodeWithTag("entry-obsolete.nc").assertDoesNotExist()
             onNodeWithTag("entry-current.nc").assertExists()
             onNodeWithTag("softkey-F8").performClick()
-            runOnIdle { assertEquals(listOf<File?>(null), results) }
+            runOnIdle { assertEquals(listOf<FileSystemEntry?>(null), results) }
         } finally {
             release.complete(Unit)
         }
@@ -538,6 +538,93 @@ class FileExplorerTest {
             onNodeWithTag("softkey-F2").assert(hasText("Discard")).performClick()
             awaitText("Welcome")
             assertEquals("M30", second.contents)
+        }
+    }
+
+    @Test
+    fun welcomeOnlyEnablesOpenAndWaitsForSuccessfulRead() = runComposeUiTest {
+        val root = TestFolder("Jobs")
+        root.entries = listOf(TestFile("broken.nc", root, readError = IOException("Missing.")), TestFile("ok.nc", root))
+        ControllerFixture().use { fixture ->
+            fixture.connect()
+            val stack = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(root), fixture.owner) { _, _ -> })
+            setContent { CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) } }
+            val splash = onNodeWithContentDescription("GRBL Commander splash screen")
+            for (slot in (1..8).map { "F$it" } + (2..8).map { "R$it" }) {
+                onNodeWithTag("softkey-$slot").assertIsNotEnabled()
+            }
+            onNodeWithTag("softkey-R1").performTouchInput { click() }
+            awaitText("File Explorer")
+            onNodeWithTag("softkey-F8").performClick()
+            splash.assertIsDisplayed()
+            openProgram("broken.nc")
+            awaitText("Could not read broken.nc. Missing.")
+            splash.assertIsDisplayed()
+            openProgram("ok.nc")
+            awaitText("ok.nc")
+            onNodeWithTag("gcode-input").assertDoesNotExist()
+            onNodeWithTag("softkey-F8").performClick()
+            splash.assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun firstSaveCancelsRetriesWithoutOverwriteAndBindsTheCreatedFile() = runAtScreenshotSizes { screenshot ->
+        val directory = Files.createTempDirectory(directories, "jobs")
+        Files.writeString(directory.resolve("existing.nc"), "M30")
+        val destination = directory.resolve("part.nc")
+        ControllerFixture().use { fixture ->
+            val stack = ScreenStack(Welcome(
+                { listOf(NativeRootConfiguration(1, "Jobs", directory.toString())) },
+                MutableStateFlow(null), fixture.owner,
+            ) { _, _ -> })
+            setContent { CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) } }
+            openProgram("existing.nc")
+            awaitText("existing.nc")
+            onNodeWithTag("softkey-R3").performClick()
+            awaitText("Untitled")
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("M2")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            onNodeWithTag("softkey-R4").performClick()
+            onNodeWithTag("softkey-R6").performClick()
+            input.performTextReplacement("G90")
+            screenshot("program-insert")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            input.performTextReplacement("draft")
+            val confirm = onNodeWithTag("softkey-F1")
+            val back = onNodeWithTag("softkey-F8")
+            val save = onNodeWithTag("softkey-R2")
+            back.performClick()
+            confirm.assert(hasText("Save")).performClick()
+            awaitTag("entry-existing.nc")
+            screenshot("program-destination")
+            back.performClick()
+            input.assertTextContains("draft")
+            onNodeWithTag("softkey-R3").performClick()
+            confirm.performClick()
+            awaitTag("entry-existing.nc")
+            confirm.assert(hasText("Use folder")).performClick()
+            val name = onNodeWithTag("program-filename")
+            name.performTextReplacement("existing.nc")
+            confirm.performClick()
+            awaitText("Could not save existing.nc.", substring = true)
+            assertEquals("M30", Files.readString(directory.resolve("existing.nc")))
+            input.assertTextContains("draft")
+            save.assertIsEnabled().performClick()
+            awaitTag("entry-existing.nc")
+            confirm.performClick()
+            name.performTextReplacement("part.nc")
+            screenshot("program-filename")
+            confirm.assert(hasText("Create")).performClick()
+            awaitText("part.nc")
+            assertEquals("G90\nM2", Files.readString(destination))
+            save.assertIsNotEnabled()
+            replaceLastLine("M30")
+            save.performClick()
+            waitUntilExactlyOneExists(hasTestTag("softkey-R7") and isEnabled(), timeoutMillis = 5_000)
+            assertEquals("G90\nM30", Files.readString(destination))
+            save.assertIsNotEnabled()
         }
     }
 

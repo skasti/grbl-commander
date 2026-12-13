@@ -63,7 +63,8 @@ calling mode, as in the [connection form](controller-connection.md#connection-fo
 on the calling screen's mode stack. The caller supplies an observable ordered
 list of `Folder` handles. Each handle's name labels its right softkey. Null
 entries leave their slots disabled. **Open** returns
-the selected `File` handle. **Cancel** returns `null`. Each caller decides how
+the selected `File` handle. In folder selection mode **Use folder**
+returns the current writable `Folder` after its listing succeeds. **Cancel** returns `null`. Each caller decides how
 to use the result after its screen is restored.
 
 Select a folder in either pane to browse its immediate entries. Use the
@@ -75,7 +76,7 @@ roots' tree and folder state while open, including across mode switches.
 | Softkey | Action |
 | --- | --- |
 | R1–R4 | Root folders in the order supplied by the caller |
-| F1 | Open the selected readable file |
+| F1 | Open the selected readable file or choose the current destination folder |
 | F5 | Refresh the current listing or retry loading file sources |
 | F8 | Cancel and return to the caller |
 

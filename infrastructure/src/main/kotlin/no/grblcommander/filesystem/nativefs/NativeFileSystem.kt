@@ -12,6 +12,8 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
+import kotlin.time.Instant
+import kotlin.time.toKotlinInstant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -20,8 +22,6 @@ import no.grblcommander.filesystem.FileExtension
 import no.grblcommander.filesystem.FileSystemEntry
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.Permissions
-import kotlin.time.Instant
-import kotlin.time.toKotlinInstant
 
 /** Checks the host path syntax without accessing the configured directory. */
 fun validateNativeRootDirectory(directory: String) {
@@ -136,11 +136,15 @@ private class NativeFileSystem(private val configured: Path) {
         override val folder: NativeFolder?,
         metadata: Metadata,
     ) : Folder {
-        override val permissions = metadata.permissions
+        @Volatile
+        override var permissions = metadata.permissions
+            private set
         override val modifiedAt = metadata.modifiedAt
 
         override suspend fun list(): List<FileSystemEntry> = withContext(Dispatchers.IO) {
             val path = checkedFolder(this@NativeFolder)
+            // A named root has no observed write permission until it is browsed.
+            if (folder == null) permissions = metadata(path, attributes(path), directory = true).permissions
             Files.newDirectoryStream(path).use { children ->
                 try {
                     children.mapNotNull { child ->

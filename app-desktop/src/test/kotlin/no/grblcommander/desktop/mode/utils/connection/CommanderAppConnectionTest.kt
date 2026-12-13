@@ -114,12 +114,9 @@ class CommanderAppConnectionTest {
             val settings = DesktopConnectionSettings(owner, ControllerSettings(ControllerEndpointPreferences(ConnectionTestPreferences())), scope)
             setContent { CommanderApp(owner, settings) }
             onNodeWithContentDescription("GRBL Commander splash screen").assertIsDisplayed()
-            onNodeWithTag("softkey-F1").assertTextContains("F1")
-                .assertTextContains("Open editor").assertIsEnabled()
-            val unassignedSlots = (2..8).map { "F$it" } + (1..8).map { "R$it" }
-            for (slot in unassignedSlots) {
-                onNodeWithTag("softkey-$slot").assertIsDisplayed().assertTextContains(slot).assertIsNotEnabled()
-            }
+            onNodeWithTag("softkey-R1").assertTextContains("Open file").assertIsEnabled()
+            val disabled = (1..8).map { "F$it" } + (2..8).map { "R$it" }
+            for (slot in disabled) onNodeWithTag("softkey-$slot").assertIsDisplayed().assertIsNotEnabled()
             val viewport = onRoot().getUnclippedBoundsInRoot()
             val firstKey = onNodeWithTag("softkey-F1").getUnclippedBoundsInRoot()
             val lastRightKey = onNodeWithTag("softkey-R8").getUnclippedBoundsInRoot()

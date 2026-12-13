@@ -167,8 +167,7 @@ popping and mode selection select the current effective bindings without
 saving/restoring any callback state.
 `AppShell` uses the same `SoftkeyTile` for both banks, preserving all eight
 bottom
-and eight right positions and their dimensions. Blank tiles normally hide their slot identifiers. The welcome screen uses
-`showUnassignedSoftkeyLabels` to display these identifiers on inactive tiles. Disabled labelled tiles retain label, icon and
+and eight right positions and their dimensions. Blank tiles hide their slot identifiers by default. Welcome reuses the editor’s main bindings with only Open enabled. Disabled labelled tiles retain label, icon and
 hint. Active tiles use an accent outline/background and selected semantics.
 Compose evaluates enabled/active predicates during composition, observing state
 reads even when a modifier has retained the predicates from another definition.
