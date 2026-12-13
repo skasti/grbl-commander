@@ -61,6 +61,32 @@ type `ALARM` and codes `3` and `5`. The raw `executionState` retains the full
 token, including suffixes that are not numeric. Unknown mode names remain
 available in the raw token and map to type `UNKNOWN`.
 
+### G-code parser state
+
+`MachineSnapshot.parserState` contains the latest confirmed observations for
+the session. The reader processes every complete `[GC:...]` information line,
+including unsolicited and late reports. A pending command still collects the
+line and waits for its own acknowledgment. An error does not undo observations.
+Modal reports do not advance status timestamps, line timing or report sequence.
+
+| Group | Recognized words |
+| --- | --- |
+| Active work coordinate system | G54–G59, G59.1–G59.3 |
+| Plane | G17 XY, G18 ZX, G19 YZ |
+| Program units | G20 inches, G21 millimeters |
+| Distance | G90 absolute, G91 incremental |
+| Feed | G93 inverse time, G94 units/minute, G95 units/revolution |
+
+Groups start unknown. Missing and unrecognized words leave each group unchanged.
+Program units do not establish status report units. Clearing status at a startup
+banner, alarm line, lease handover or Stop invalidation clears modal context.
+Session termination clears parser state. A replacement starts independently.
+
+The report formats follow [grblHAL Core 0d157514](https://github.com/grblHAL/core/blob/0d157514154d489cd5422518dcfec1059380ecc7/report.c#L761)
+and [flexihal_nov e22aa46c](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L699).
+[ioSender de79d400](https://github.com/terjeio/ioSender/blob/de79d40036b06b7139659584e6b54530dd2bb10f/CNC%20Core/CNC%20Core/GrblViewModel.cs#L1007)
+also updates parser WCS from realtime status.
+
 ### Coordinate observations
 
 `MachineSnapshot.status` exposes the current report's positions in controller
@@ -69,7 +95,10 @@ position axis by axis using `MPos = WPos + WCO`. It never carries positions
 forward. The parser and the status `fields` map describe only the wire report.
 
 The session retains the effective `workCoordinateOffset` and the active
-`activeWorkCoordinateSystem` (G54 through G59.3) independently. A newly
+`activeWorkCoordinateSystem` (G54 through G59.3) independently. Modal and realtime WCS observations
+update the same selection in receipt order. A modal change immediately drops
+positions derived with the old offset and preserves the raw status fields.
+An invalid explicit realtime WCS clears the selection. A newly
 observed or changed WCS or diameter mode without a simultaneous WCO discards
 the prior offset. A malformed offset or incompatible axis count also clears
 it. Direct readings remain available. Without a compatible offset the missing

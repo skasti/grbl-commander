@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import no.grblcommander.machine.protocol.GCodeParserState
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import java.io.IOException
@@ -29,6 +30,66 @@ import kotlin.time.Duration.Companion.seconds
 private val fileListingLines = List(300) { index -> "[FILE:/program-$index.nc|SIZE:42]" }
 
 class GrblMachineSessionTest {
+    @Test fun `manual and late modal reports update observations independently of acknowledgment`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                val before = session.state.value
+                val query = async { session.executeLine("\$G") }
+                assertEquals("\$G\n", transport.writes.receive())
+                val line = "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]"
+                transport.emit("$line\n")
+                val observed = session.state.first { it.parserState.plane == GCodeParserState.Plane.XY }
+                assertEquals(WorkCoordinateSystem.G54, observed.status?.activeWorkCoordinateSystem)
+                assertEquals(before.reportedAt, observed.reportedAt)
+                assertEquals(before.reportSequence, observed.reportSequence)
+                assertFalse(query.isCompleted)
+                transport.emit("error:20\n")
+                val reply = query.await()
+                assertEquals(20, reply.errorCode)
+                assertEquals(listOf(line), reply.responseLines)
+                assertEquals(observed.parserState, session.state.value.parserState)
+
+                transport.emit("[GC:G55 G20]\n")
+                val late = session.state.first { it.parserState.units == GCodeParserState.Units.INCHES }
+                assertEquals(WorkCoordinateSystem.G55, late.status?.activeWorkCoordinateSystem)
+                assertEquals(GCodeParserState.Plane.XY, late.parserState.plane)
+                assertEquals(before.reportSequence, late.reportSequence)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
+    @Test fun `modal and realtime WCS follow receipt order and invalidate derived positions`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                transport.emit("[GC:G55 G21]\n")
+                session.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G55 }
+                transport.statusReport = "<Idle|MPos:2,3|WCO:1,1>"
+                assertEquals(WorkCoordinateSystem.G55, session.queryStatus().activeWorkCoordinateSystem)
+                transport.emit("[GC:G55 G20]\n")
+                val same = session.state.first { it.parserState.units == GCodeParserState.Units.INCHES }
+                assertEquals(listOf(1.0, 2.0), same.status?.workPosition)
+                transport.emit("[GC:G59.1]\n")
+                val changed = session.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G59_1 }
+                val status = assertNotNull(changed.status)
+                assertEquals(listOf(2.0, 3.0), status.machinePosition)
+                assertEquals(null, status.workCoordinateOffset)
+                assertEquals(null, status.workPosition)
+                assertEquals(same.status?.fields, status.fields)
+                transport.statusReport = "<Idle|WPos:1,2|WCS:G56|WCO:2,3>"
+                assertNotNull(session.queryStatus().machinePosition)
+                assertEquals(WorkCoordinateSystem.G56, session.state.value.parserState.activeWorkCoordinateSystem)
+                transport.emit("[GC:G54]\n")
+                val next = session.state.first { it.status?.activeWorkCoordinateSystem == WorkCoordinateSystem.G54 }
+                assertEquals(null, next.status?.machinePosition)
+                assertEquals(listOf(1.0, 2.0), next.status?.workPosition)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
     @Test fun `coordinates use current positions and independently retained context`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
@@ -74,7 +135,10 @@ class GrblMachineSessionTest {
                 transport.statusReport = "<Idle|MPos:1,2,3|WCO:1,2,3|WCS:G55>"
                 assertNotNull(session.queryStatus().workPosition)
                 transport.statusReport = "<Idle|MPos:1,2,3>"
+                transport.emit("[GC:G55 G21]\n")
+                session.state.first { it.parserState.units != null }
                 assertIs<RealtimeOutcome.Success>(session.reset())
+                assertEquals(GCodeParserState(), session.state.value.parserState)
                 val reset = assertNotNull(session.state.value.status)
                 assertEquals(null, reset.activeWorkCoordinateSystem)
                 assertEquals(null, reset.workPosition)
@@ -83,6 +147,7 @@ class GrblMachineSessionTest {
             } finally { session.close(); session.awaitClosed() }
             val replacement = connected(this, InMemoryTransport())
             try {
+                assertEquals(GCodeParserState(), replacement.state.value.parserState)
                 val status = assertNotNull(replacement.state.value.status)
                 assertEquals(null, status.activeWorkCoordinateSystem)
                 assertEquals(null, status.workPosition)

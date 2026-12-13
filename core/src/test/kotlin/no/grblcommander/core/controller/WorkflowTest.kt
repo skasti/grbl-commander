@@ -18,6 +18,7 @@ import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.firmware.FirmwareOption
 import no.grblcommander.machine.firmware.FirmwarePlugin
 import no.grblcommander.machine.firmware.OptionKey
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
@@ -145,8 +146,11 @@ class WorkflowTest {
         assertEquals("\$#\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertEquals("\$G\n", transport.nextNonStatusWrite())
-        transport.emit("ok\n")
+        val modal = "[GC:G0 G58 G17 G21 G90 G94 M5 M9 T0 F0 S0]"
+        transport.emit("$modal\nok\n")
         controller.activeOperation.first { it == null }
+        controller.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G58 }
+        controller.awaitTraffic { it.direction == CommunicationEvent.Direction.RX && it.text == modal }
 
         val report = session.firmwareInfo
         assertEquals("grblHAL", report.name)

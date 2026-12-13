@@ -1,12 +1,13 @@
 package no.grblcommander.machine.session
 
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import java.util.Collections
 
-internal fun ControllerStatus.resolveCoordinates(previous: ControllerStatus?): ControllerStatus {
-    val wcs = if ("WCS" in fields) activeWorkCoordinateSystem else previous?.activeWorkCoordinateSystem
+internal fun ControllerStatus.resolveCoordinates(previous: ControllerStatus?, previousWcs: WorkCoordinateSystem?): ControllerStatus {
+    val wcs = if ("WCS" in fields) activeWorkCoordinateSystem else previousWcs
     val diameter = if ("D" in fields) diameterMode else previous?.diameterMode
-    val contextChanged = ("WCS" in fields && (wcs == null || wcs != previous?.activeWorkCoordinateSystem)) ||
+    val contextChanged = ("WCS" in fields && (wcs == null || wcs != previousWcs)) ||
         ("D" in fields && (diameter == null || diameter != previous?.diameterMode))
     val retained = if ("WCO" in fields || contextChanged) null else previous?.workCoordinateOffset
     val offset = (workCoordinateOffset ?: retained)?.takeIf {
@@ -28,3 +29,12 @@ internal fun ControllerStatus.resolveCoordinates(previous: ControllerStatus?): C
         diameterMode = diameter,
     )
 }
+
+/** A modal report has no simultaneous WCO. Keep only positions supplied on the wire. */
+internal fun ControllerStatus.withWorkCoordinateSystem(wcs: WorkCoordinateSystem?): ControllerStatus =
+    if (wcs == activeWorkCoordinateSystem) this else copy(
+        activeWorkCoordinateSystem = wcs,
+        workCoordinateOffset = null,
+        machinePosition = machinePosition.takeIf { "MPos" in fields },
+        workPosition = workPosition.takeIf { "WPos" in fields },
+    )

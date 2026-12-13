@@ -26,6 +26,7 @@ The public `Controller` owns one machine session. `state` publishes the
 session's `MachineSnapshot`, including connection health and the timestamp of
 the last observation. `statusIsFresh()` requires a connected snapshot with a
 [fresh observation](grbl-session.md#status-freshness).
+`state.value.parserState` exposes the [session modal observations](grbl-session.md#g-code-parser-state).
 `firmwareInfo` reads build metadata directly from the active session. It
 returns `FirmwareInfo.NotQueried` while closing or without a session. Metadata
 can arrive independently of a status report and is separate from the snapshot.
