@@ -71,7 +71,10 @@ panels show one axis per row. The axis list scrolls when it exceeds the availabl
 height, with the WCS row and status still visible. The standalone MDI fixture
 uses the width of the CODE and NUM+ keypads and the space above them. The
 [production MDI workspace](programs-macros-tools.md#local-mdi-editor) uses the
-shared desktop mapping during editing and execution.
+shared `ui.DigitalReadout(controller, modifier)` during editing and execution.
+Screens provide placement and sizing. This overload observes Controller state,
+checks freshness and firmware axes even when reports stop, and passes the
+mapped state to the presentation control. It sends no status requests.
 
 The mapping pairs confirmed firmware axis labels in report order with the
 [session's resolved positions](grbl-session.md#protocol-framing) by index.
