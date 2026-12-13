@@ -42,6 +42,24 @@ class TerminalTest {
 
     private fun ComposeUiTest.enter() = onNodeWithTag("terminal-prompt").performKeyInput { pressKey(Key.Enter) }
 
+    @Test fun `Enter sends an empty prompt as one LF`() = submitBlankPrompt("")
+
+    @Test fun `Enter preserves spaces in a blank prompt`() = submitBlankPrompt("   ")
+
+    private fun submitBlankPrompt(line: String) = runComposeUiTest {
+        Fixture().use { f ->
+            f.connect(); host(f)
+            val prompt = onNodeWithTag("terminal-prompt")
+            prompt.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            if (line.isNotEmpty()) prompt.performTextInput(line)
+            prompt.assertIsFocused().assertPromptText(line)
+            enter()
+            assertEquals("$line\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            runBlocking { f.transport.emit("ok\n") }
+            waitUntilExactlyOneExists(hasText("RX ACKNOWLEDGMENT  ok", substring = true), timeoutMillis = 5_000)
+        }
+    }
+
     @Test fun `Enter submits once without echo duplication and incoming output preserves draft caret`() = runComposeUiTest {
         Fixture().use { f ->
             f.connect(); host(f)

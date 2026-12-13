@@ -10,8 +10,11 @@ internal class SourceFormat(
         if (bom) append('\uFEFF')
         source.forEachIndexed { index, line ->
             append(line)
-            if (index < source.lastIndex || terminated) {
-                append(endings.getOrNull(index) ?: endings.lastOrNull() ?: "\n")
+            // An empty final row needs its own terminator to survive reopening.
+            if (index < source.lastIndex || terminated || line.isEmpty()) {
+                val ending = endings.getOrNull(index) ?: endings.lastOrNull() ?: "\n"
+                // Clearing a row between CR and LF must not merge them into a single CRLF.
+                append(if (ending == "\n" && lastOrNull() == '\r') "\r\n" else ending)
             }
         }
     }.encodeToByteArray()

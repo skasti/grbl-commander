@@ -57,7 +57,6 @@ object GrblProtocol {
 
     /** Returns a framing error for a command that cannot be sent as an ordinary GRBL line. */
     fun commandValidationError(command: String): String? = when {
-        command.isBlank() -> "Command must not be blank"
         command.length > MAX_COMMAND_LENGTH -> "Command exceeds conservative GRBL line capacity ($MAX_COMMAND_LENGTH bytes)"
         command.any { it.code !in 32..126 || it in "?!~" } ->
             "Use one ASCII line without embedded real-time commands"

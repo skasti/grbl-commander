@@ -2,34 +2,33 @@ package no.grblcommander.desktop.mode.utils.terminal
 
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.desktop.DesktopConnectionSettings
-import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.*
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 import kotlin.test.*
-import kotlin.time.Duration.Companion.milliseconds
 
 class TerminalHandoffTest {
-    @Test fun `real handoff reaches command history before acknowledgment and remains on controller error or timeout`() = runBlocking<Unit> {
+    @Test fun `real handoff reaches command history before acknowledgment and remains on controller error or cancellation`() = runBlocking<Unit> {
         withTimeout(10_000) {
             for (response in listOf("ok\n", "error:2\n", null)) {
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 val transport = ConnectionTestTransport()
-                val owner = Controller(scope, { _, child -> GrblMachineSession(transport, child, commandTimeout = 500.milliseconds) })
+                val owner = Controller(scope, { _, child -> GrblMachineSession(transport, child) })
                 val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(), scope))
                 val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
                 try {
                     owner.connect(ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions()))
-                    val command = async { runCatching { owner.executeLine("G4 P1") } }
+                    val command = async { owner.executeLine("G4 P1") }
                     assertEquals("G4 P1\n", transport.nextNonStatusWrite())
                     while (terminal.commandHistory.isEmpty()) yield()
                     assertFalse(command.isCompleted)
                     assertEquals("G4 P1", terminal.commandHistory.single())
-                    response?.let { transport.emit(it) }
-                    val result = command.await()
-                    if (response == null) assertIs<CommandOutcomeUnknownException>(result.exceptionOrNull())
-                    else assertEquals(response == "ok\n", result.getOrThrow().accepted)
+                    if (response == null) command.cancelAndJoin()
+                    else {
+                        transport.emit(response)
+                        assertEquals(response == "ok\n", command.await().accepted)
+                    }
                     assertEquals(listOf("G4 P1"), terminal.commandHistory.toList())
                     assertEquals(1, owner.diagnosticSnapshot().count { it.event.category == CommunicationEvent.Category.COMMAND })
                 } finally { observer.cancelAndJoin(); owner.close(); scope.cancel() }

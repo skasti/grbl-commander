@@ -1,8 +1,8 @@
 package no.grblcommander.machine.firmware
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -15,24 +15,19 @@ import no.grblcommander.machine.session.RealtimeOutcome
 import no.grblcommander.machine.session.SESSION_TEST_TIMEOUT
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 class FirmwareInfoTest {
     private fun scenario(
-        commandTimeout: Duration = 1.seconds,
         test: suspend CoroutineScope.(GrblMachineSession, InMemoryTransport) -> Unit,
     ) = runBlocking {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
-            val session = GrblMachineSession(transport, this, commandTimeout = commandTimeout)
+            val session = GrblMachineSession(transport, this)
             try {
                 session.connect()
                 assertEquals("?", transport.writes.receive())
@@ -272,11 +267,12 @@ class FirmwareInfoTest {
         }
     }
 
-    @Test fun `timeout reports command failure while firmware observations continue`() = scenario(200.milliseconds) { session, transport ->
-        val command = async { assertFailsWith<TimeoutCancellationException> { session.executeLine("\$I+") } }
+    @Test fun `firmware observations continue after caller cancellation`() = scenario { session, transport ->
+        val command = async { session.executeLine("\$I+") }
         assertEquals("\$I+\n", transport.writes.receive())
         transport.emit("[VER:1.1f:]\n")
-        command.await()
+        session.state.first { it.lastMessage == "[VER:1.1f:]" }
+        command.cancelAndJoin()
         assertEquals("1.1f", session.firmwareInfo.version)
         transport.emit("[NEWOPT:SD]\n[PLUGIN:SDCARD v1.14]\nok\n")
         session.state.first { it.normalCommandsSynchronized }

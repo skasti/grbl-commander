@@ -67,11 +67,16 @@ class GrblProtocolTest {
         assertFailsWith<IOException> { GrblLineDecoder(3).accept("abcd".toByteArray(), 4) {} }
     }
 
+    @Test fun `blank commands retain spaces and receive exactly one line feed`() {
+        assertEquals("\n", GrblProtocol.encodeCommand("").decodeToString())
+        assertEquals("   \n", GrblProtocol.encodeCommand("   ").decodeToString())
+    }
+
     @Test fun `normal command validation excludes line and realtime injection`() {
         assertEquals("\$I\n", GrblProtocol.encodeCommand("\$I").decodeToString())
         val maximumLengthLine = "a".repeat(120)
         assertEquals("$maximumLengthLine\n", GrblProtocol.encodeCommand(maximumLengthLine).decodeToString())
-        for (line in listOf("", "G0 X1\nG0 X2", "G0 X1\r", "?", "!", "~", "\u0018", "é", "a".repeat(121))) {
+        for (line in listOf("\t", "G0 X1\nG0 X2", "G0 X1\r", "?", "!", "~", "\u0018", "é", "a".repeat(121))) {
             assertFailsWith<IllegalArgumentException> { GrblProtocol.encodeCommand(line) }
         }
     }

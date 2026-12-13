@@ -22,7 +22,8 @@ folder allow writing. Turning it off retains the selection, draft and caret.
 Press **Enter** to commit a line to the program. **R2 Save** writes the
 committed source to the open file, including when editing is off. It is
 available only while the source differs from the last successful read or save.
-Program retains UTF-8 byte order marks and existing line endings.
+Program retains UTF-8 byte order marks and existing line endings. Saving
+terminates an empty final row so it survives reopening.
 
 Selecting a replacement file or choosing **F8 Back** with unsaved changes
 opens a [workspace dialog](dialogs.md#basedialog-and-modaldialog). **Save**
@@ -58,7 +59,10 @@ uses `CommandSource.MDI` for the temporary buffer and `CommandSource.Program(fil
 for an open file. Press Enter to include the current input draft in the source
 before starting. Program streams from memory even for controller files. It
 neither saves nor reloads the file. Read-only files can run. The same line
-validation applies in both modes, so a blank or invalid row blocks the run.
+validation applies in both modes. An empty buffer cannot start. Blank rows
+are sent and acknowledged in order, so markers and errors retain their source
+positions. A trailing blank row still requires its acknowledgment followed by
+a fresh Idle report.
 
 Each editor retains its own progress across mode changes. The running editor
 locks edits until its operation ends. Program also disables Open, Save and

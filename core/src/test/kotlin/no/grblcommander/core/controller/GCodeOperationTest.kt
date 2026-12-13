@@ -32,10 +32,46 @@ class GCodeOperationTest {
 
     @Test fun validatesAndKeepsTheOriginalSource() {
         assertFailsWith<IllegalArgumentException> { GCodeOperation(listOf("G1 X1", "?"), CommandSource.MDI) }
+        assertFailsWith<IllegalArgumentException> { GCodeOperation(emptyList(), CommandSource.MDI) }
+        assertEquals(listOf(""), GCodeOperation(listOf(""), CommandSource.MDI).lines)
         val lines = mutableListOf("N7 G1 X1", "N7 G1 X2", "N9 G1 X3")
         val op = GCodeOperation(lines, CommandSource.MDI)
         lines.clear()
         assertEquals(3, op.lines.size)
+    }
+
+    @Test fun blankRowsKeepTheirPositionsAndRequireFinalAcknowledgmentThenIdle() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val lines = listOf("", "N7 G1 X1", "", "  ", "M2", "")
+        val operation = GCodeOperation(lines, CommandSource.Program("spacing.nc"))
+        controller.run(operation)
+        for ((index, line) in lines.withIndex()) {
+            assertEquals("$line\n", transport.nextNonStatusWrite())
+            if (index == lines.lastIndex) {
+                report(controller, transport, "Idle")
+                assertEquals(GCodeOperation.Phase.RUNNING, operation.progress.value.phase)
+            }
+            transport.emit("ok\n")
+            operation.progress.first { it.acknowledged == index + 1 }
+            if (index == 1) {
+                report(controller, transport, "Run|Ln:7")
+                operation.progress.first { it.executing == 2 }
+            }
+        }
+        assertEquals(GCodeOperation.Phase.RUNNING, operation.progress.value.phase)
+        report(controller, transport, "Idle")
+        controller.activeOperation.first { it == null }
+        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
+    }
+
+    @Test fun rejectionAfterABlankUsesTheOriginalRow() = scenario { controller, transport ->
+        val operation = GCodeOperation(listOf("", "G999"), CommandSource.MDI)
+        controller.run(operation)
+        assertEquals("\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("G999\n", transport.nextNonStatusWrite())
+        transport.emit("error:20\n")
+        assertEquals(2, operation.progress.first { it.phase == GCodeOperation.Phase.FAILED }.failedLine)
     }
 
     @Test fun indexesOnlyUnambiguousSourceNumbers() {

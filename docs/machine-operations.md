@@ -162,11 +162,12 @@ or an explicit failure. A newer report is required before subsequent admission.
 An acknowledgment can precede physical completion.
 
 Post-connect runs firmware, parameter and parser-state queries in configured
-order. The procedure may intentionally reset after explicit manual consent,
+order. Like other normal lines, these queries wait for a reply without a
+deadline. The procedure may intentionally reset after explicit manual consent,
 keep its reservation while the reset handshake runs, and create a fresh
 buffer from the epoch returned by the session. Failure skips queries.
 A correlated query rejection is recorded before the next query. An
-interruption, external reset, alarm, timeout or ambiguous result ends the
+interruption, external reset, alarm or ambiguous result ends the
 sequence. Callers that hold the workflow can read its results. Firmware replies
 are available in the [session traffic](grbl-session.md#communication-events).
 The machine snapshot exposes connection health and command synchronization.
