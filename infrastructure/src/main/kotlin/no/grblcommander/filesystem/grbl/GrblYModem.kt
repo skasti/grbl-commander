@@ -5,22 +5,71 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
 import no.grblcommander.machine.protocol.GrblMessage
 import no.grblcommander.machine.protocol.GrblProtocol
+import no.grblcommander.machine.session.CommandCorrelationException
+import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.transport.TransportLease
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-/** One file on the grblHAL SD/FS stream dialect, using an already acquired lease. */
-internal class GrblYModem(private val lease: TransportLease) {
+/** Owns grblHAL YModem transfers on one machine session. */
+internal class GrblYModem(private val session: MachineSession) {
+    fun supportsReceivePath(path: String): Boolean =
+        '\\' !in path && GrblProtocol.commandValidationError(receiveCommand(path)) == null
+
+    suspend fun receive(path: String, expectedEpoch: Long): ByteArray =
+        withLease(expectedEpoch, path, writing = false) { receive(receiveCommand(path), path) }
+
+    suspend fun send(path: String, content: ByteArray, expectedEpoch: Long) =
+        withLease(expectedEpoch, path, writing = true) { send(path, content) }
+
+    private fun receiveCommand(path: String) = "\$YUP=$path"
+
+    private suspend fun <T> withLease(
+        expectedEpoch: Long,
+        path: String,
+        writing: Boolean,
+        transfer: suspend YModemExchange.() -> T,
+    ): T {
+        // A previous lease invalidates the cached report. Query through the
+        // ordinary session before borrowing the stream. Admission remains there.
+        session.queryStatus()
+        var exchange: YModemExchange? = null
+        val lease = session.acquireTransportLease(cleanup = { exchange?.recover() })
+        val result = try {
+            // Grant advances the epoch once. A reset before grant invalidates
+            // any metadata checked while preparing this exchange.
+            if (session.normalCommandEpoch != expectedEpoch + 1) {
+                throw CommandCorrelationException("The controller file transfer belongs to an expired command epoch")
+            }
+            val activeExchange = YModemExchange(lease)
+            exchange = activeExchange
+            activeExchange.transfer()
+        } catch (error: IOException) {
+            if (error is GrblStorageException) throw error
+            val kind = if (writing) Kind.WRITE_UNCONFIRMED else Kind.TRANSFER_FAILED
+            val message = if (writing) "Could not confirm controller write to" else "Could not read controller file"
+            throw GrblStorageException(kind, "$message $path. ${error.message}", cause = error)
+        } finally {
+            lease.close()
+            withContext(NonCancellable) { lease.awaitReleased() }
+        }
+        currentCoroutineContext().ensureActive()
+        return result
+    }
+}
+
+/** Packet state for one file on an acquired lease. */
+private class YModemExchange(private val lease: TransportLease) {
     private val input = ByteArray(LONG_PAYLOAD + 5)
     private var inputOffset = 0
     private var inputSize = 0
 
-    var needsRecovery = false
-        private set
+    private var needsRecovery = false
 
     suspend fun receive(command: String, path: String): ByteArray {
         needsRecovery = true
@@ -193,7 +242,20 @@ internal class GrblYModem(private val lease: TransportLease) {
             ?: invalid("Timed out writing YModem data")
     }
 
-    companion object {
+    suspend fun recover() {
+        if (!needsRecovery) return
+        // CAN is only recognized in some firmware phases. Extra input in an
+        // unknown phase can complete a partial packet or extend its deadline.
+        // Both supported revisions exit after eleven one-second timeout ticks.
+        val deadline = TimeSource.Monotonic.markNow() + FIRMWARE_RECOVERY
+        val buffer = ByteArray(LONG_PAYLOAD + 5)
+        while (!deadline.hasPassedNow() && lease.read(buffer) >= 0) {
+            // Discard remaining transfer bytes, including the receiver's timeout NAKs.
+        }
+    }
+
+
+    private companion object {
         private const val SOH = 1
         private const val STX = 2
         private const val EOT = 4
@@ -207,17 +269,6 @@ internal class GrblYModem(private val lease: TransportLease) {
         private const val MAX_PACKET_ATTEMPTS = 3
         private val RESPONSE_TIMEOUT = 3.seconds
         private val FIRMWARE_RECOVERY = 12.seconds
-
-        suspend fun recover(lease: TransportLease) {
-            // CAN is only recognized in some firmware phases. Extra input in an
-            // unknown phase can complete a partial packet or extend its deadline.
-            // Both supported revisions exit after eleven one-second timeout ticks.
-            val deadline = TimeSource.Monotonic.markNow() + FIRMWARE_RECOVERY
-            val buffer = ByteArray(LONG_PAYLOAD + 5)
-            while (!deadline.hasPassedNow() && lease.read(buffer) >= 0) {
-                // Discard remaining transfer bytes, including the receiver's timeout NAKs.
-            }
-        }
 
         private fun invalid(message: String): Nothing = throw IOException(message)
 

@@ -130,9 +130,11 @@ the file immediately. A failed or interrupted write can leave an empty or
 partial file. Protocol completion confirms the exchange. Durability and
 atomic replacement are outside the firmware contract.
 
-The filesystem borrows the same session's
-[exclusive transport lease](grbl-session.md#exclusive-transport-leases)
-after ordinary preparation. For reads the lease includes `$YUP`, its reply,
+Each `GrblFileSystem` owns one `GrblYModem` bound to the same session.
+After filesystem preparation, `GrblYModem` borrows and returns the
+[exclusive transport lease](grbl-session.md#exclusive-transport-leases).
+It checks that the preparation's command epoch was current at handover.
+For reads the lease includes `$YUP`, its reply,
 the CRC request, validated sequence numbers and CRCs, the advertised byte
 count and the final EOT acknowledgment. The firmware advances after each
 ACK and can send an extra padding block when the VFS discovers EOF on a
@@ -142,7 +144,7 @@ ACK and C after EOT. An empty write sends block zero and EOT without any
 data packets. Each exchange ends before subsequent ordinary filesystem
 commands. An uncertain outcome does not trigger a new write.
 
-On an incomplete exchange with unknown framing, the filesystem stops
+On an incomplete exchange with unknown framing, `GrblYModem` stops
 sending bytes and holds the lease while draining transfer output for the
 inspected plugins' inactivity timeout, with a 12-second recovery window.
 Firmware phases differ in when they recognize CAN. The recovery window

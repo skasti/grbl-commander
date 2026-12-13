@@ -18,7 +18,6 @@ import no.grblcommander.machine.firmware.OptionKey
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.MachineSession
-import java.io.IOException
 
 private enum class StorageProtocol { VFS, LEGACY_SD }
 
@@ -43,6 +42,7 @@ private fun storageProtocol(info: FirmwareInfo): StorageProtocol {
 /** Filesystem handles and directory navigation for a single machine session. */
 class GrblFileSystem(private val session: MachineSession) {
     private val directoryAccess = Mutex()
+    private val ymodem = GrblYModem(session)
 
     val root: Folder = object : Folder {
         override val name = "Controller"
@@ -195,7 +195,7 @@ class GrblFileSystem(private val session: MachineSession) {
                 throw GrblStorageException(Kind.FILE_NOT_FOUND, "No controller file to replace at $path")
             }
 
-            transfer(epoch, path, writing = true) { send(path, content) }
+            ymodem.send(path, content, epoch)
             GrblFile(name, content.size.toLong(), folder)
         }
 
@@ -207,41 +207,6 @@ class GrblFileSystem(private val session: MachineSession) {
         if (actual?.path != expected.path || !actual.name.equals(expected.name, ignoreCase = true)) {
             throw GrblStorageException(Kind.NOT_MOUNTED, "The ${expected.name} mount at ${expected.path} changed")
         }
-    }
-
-    private suspend fun <T> transfer(
-        epoch: Long,
-        path: String,
-        writing: Boolean,
-        exchange: suspend GrblYModem.() -> T,
-    ): T {
-        // A previous lease invalidates the cached report. Query through the
-        // ordinary session before borrowing the stream. Admission remains there.
-        session.queryStatus()
-        var protocol: GrblYModem? = null
-        val lease = session.acquireTransportLease(cleanup = { lease ->
-            if (protocol?.needsRecovery == true) GrblYModem.recover(lease)
-        })
-        val result = try {
-            // Grant advances the epoch once. A reset before grant invalidates
-            // any metadata checked while preparing this exchange.
-            if (session.normalCommandEpoch != epoch + 1) {
-                throw CommandCorrelationException("The controller file transfer belongs to an expired command epoch")
-            }
-            val ymodem = GrblYModem(lease)
-            protocol = ymodem
-            ymodem.exchange()
-        } catch (error: IOException) {
-            if (error is GrblStorageException) throw error
-            val kind = if (writing) Kind.WRITE_UNCONFIRMED else Kind.TRANSFER_FAILED
-            val message = if (writing) "Could not confirm controller write to" else "Could not read controller file"
-            throw GrblStorageException(kind, "$message $path. ${error.message}", cause = error)
-        } finally {
-            lease.close()
-            withContext(NonCancellable) { lease.awaitReleased() }
-        }
-        currentCoroutineContext().ensureActive()
-        return result
     }
 
     private fun unsupportedTransfer(action: String): Nothing =
@@ -302,26 +267,23 @@ class GrblFileSystem(private val session: MachineSession) {
         override val folder: GrblFolder,
     ) : File {
         private val path = folder.childPath(name)
-        private val uploadCommand = "\$YUP=$path"
         override val modifiedAt = null
         override val extension = if (name.lastIndexOf('.') > 0) FileExtension(name.substringAfterLast('.'))
         else FileExtension.NONE
         override val permissions = Permissions(
-            read = folder.supportsRead() && readPathSupported(),
+            read = folder.supportsRead() && ymodem.supportsReceivePath(path),
             write = folder.permissions.write && folder.writePathSupported(name),
             delete = false,
         )
 
-        private fun readPathSupported() = '\\' !in path && GrblProtocol.commandValidationError(uploadCommand) == null
-
         override suspend fun load(): ByteArray = directoryAccess.withLock {
             if (!folder.supportsRead()) unsupportedTransfer("Reading")
-            if (!readPathSupported()) {
+            if (!ymodem.supportsReceivePath(path)) {
                 throw GrblStorageException(Kind.INVALID_PATH, "Cannot read controller path: $path")
             }
             val epoch = session.normalCommandEpoch
             verifyMount(folder.mount, path, epoch)
-            transfer(epoch, path, writing = false) { receive(uploadCommand, path) }
+            ymodem.receive(path, epoch)
         }
 
         override suspend fun save(content: ByteArray) {
