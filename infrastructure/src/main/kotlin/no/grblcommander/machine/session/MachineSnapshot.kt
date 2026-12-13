@@ -4,6 +4,7 @@ import no.grblcommander.machine.protocol.ControllerAlarm
 import no.grblcommander.machine.protocol.ControllerState
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.protocol.GCodeParserState
 import java.time.Duration
 import java.time.Instant
 
@@ -30,6 +31,7 @@ data class MachineSnapshot(
     /** Ordinary command generation associated with this published state. */
     val commandEpoch: Long = 0,
     val executingLineChangedAt: Instant? = null,
+    val parserState: GCodeParserState = GCodeParserState(),
 ) {
     val alarm: ControllerAlarm? get() = alarmCode?.let { ControllerAlarm.fromCode(it, alarmDescription) }
 

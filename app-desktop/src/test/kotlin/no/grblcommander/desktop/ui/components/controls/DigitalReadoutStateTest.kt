@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.protocol.GCodeParserState
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -18,9 +19,10 @@ class DigitalReadoutStateTest {
         workPosition = listOf(-3.0),
         workCoordinateOffset = null,
         fields = emptyMap(),
-        activeWorkCoordinateSystem = WorkCoordinateSystem.G55,
     )
-    private val connected = MachineSnapshot(Connection.CONNECTED, status)
+    private val connected = MachineSnapshot(
+        Connection.CONNECTED, status, parserState = GCodeParserState(activeWorkCoordinateSystem = WorkCoordinateSystem.G55),
+    )
 
     @Test fun mapsIndependentReadingsInFirmwareOrder() {
         val live = connected.digitalReadoutState(axes, fresh = true)
@@ -40,9 +42,9 @@ class DigitalReadoutStateTest {
         val unknown = connected.digitalReadoutState(emptyList(), fresh = true)
         assertTrue(unknown.axes.isEmpty())
         assertEquals(ReadoutAvailability.Unavailable, unknown.availability)
-        val missing = connected.copy(status = status.copy(activeWorkCoordinateSystem = null))
+        val missing = connected.copy(parserState = GCodeParserState())
         assertNull(missing.digitalReadoutState(axes, fresh = true).activeWorkCoordinateSystem)
-        val extended = connected.copy(status = status.copy(activeWorkCoordinateSystem = WorkCoordinateSystem.G59_2))
+        val extended = connected.copy(parserState = GCodeParserState(activeWorkCoordinateSystem = WorkCoordinateSystem.G59_2))
         val live = extended.digitalReadoutState(axes, fresh = true)
         assertEquals("G59.2", live.activeWorkCoordinateSystem)
         assertTrue("G59.2" in live.availableWorkCoordinateSystems)
@@ -59,5 +61,6 @@ class DigitalReadoutStateTest {
         }
         val waiting = connected.copy(status = null).digitalReadoutState(axes, fresh = false)
         assertEquals(ReadoutAvailability.Unavailable, waiting.availability)
+        assertNull(waiting.activeWorkCoordinateSystem)
     }
 }

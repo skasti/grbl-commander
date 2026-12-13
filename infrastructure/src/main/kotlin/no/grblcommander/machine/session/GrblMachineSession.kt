@@ -358,7 +358,7 @@ class GrblMachineSession(
                     unownedAcknowledgment = false
                     val snapshot = state.value
                     refreshSynchronization(if (snapshot.follows(attempt)) snapshot
-                        else snapshot.copy(status = null, reportedAt = null, executingLineChangedAt = null))
+                        else snapshot.withoutObservations())
                 } else refreshSynchronization()
             }
         }
@@ -421,6 +421,13 @@ class GrblMachineSession(
         val sequence = attempt.bannerReportSequence ?: return false
         return resetAttempt === attempt && state.value.status != null && state.value.reportSequence > sequence
     }
+
+    private fun MachineSnapshot.withoutObservations() = copy(
+        status = null,
+        parserState = GCodeParserState(),
+        reportedAt = null,
+        executingLineChangedAt = null,
+    )
 
     private fun invalidateForReset(attempt: ResetAttempt) {
         if (!attempt.invalidated) {
@@ -547,7 +554,7 @@ class GrblMachineSession(
         ).also {
             transportLease = it
             commandEpoch++
-            refreshSynchronization(state.value.copy(status = null, reportedAt = null, executingLineChangedAt = null))
+            refreshSynchronization(state.value.withoutObservations())
         }
 
     private suspend fun readLoop() {
@@ -596,6 +603,18 @@ class GrblMachineSession(
 
     private fun handleInformationMessage(line: String) {
         currentFirmwareInfo.accept(line)
+        GCodeParserState.parse(line)?.let { report ->
+            val previous = state.value
+            val merged = previous.parserState.merge(report)
+            if (merged != previous.parserState) {
+                mutableState.value = previous.copy(
+                    parserState = merged,
+                    status = if (merged.activeWorkCoordinateSystem != previous.parserState.activeWorkCoordinateSystem) {
+                        previous.status?.withoutWorkCoordinateOffset()
+                    } else previous.status,
+                )
+            }
+        }
         if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
         if (line == "[MSG:Stop]") {
             stopAttempt?.takeIf { it.writeStarted && it.feedbackSequence == null }?.let {
@@ -631,11 +650,8 @@ class GrblMachineSession(
         discardPending(CommandCorrelationException("Startup banner invalidated the outstanding line"))
         blockingAlarmLatched = false
         unownedAcknowledgment = false
-        mutableState.value = state.value.copy(
+        mutableState.value = state.value.withoutObservations().copy(
             lastMessage = line,
-            status = null,
-            reportedAt = null,
-            executingLineChangedAt = null,
             alarmCode = null,
             alarmDescription = null,
         )
@@ -643,11 +659,8 @@ class GrblMachineSession(
     }
 
     private fun handleAlarmMessage(line: String, message: GrblMessage.Alarm) {
-        val observed = state.value.copy(
+        val observed = state.value.withoutObservations().copy(
             lastMessage = line,
-            status = null,
-            reportedAt = null,
-            executingLineChangedAt = null,
             alarmCode = message.code,
             alarmDescription = alarmDescriptions[message.code],
         )
@@ -661,8 +674,16 @@ class GrblMachineSession(
         val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
         val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
         val lineNumber = message.report.executingLineNumber
+        val reportedWcs = message.report.fields["WCS"]
+        val parser = reportedWcs?.let {
+            previous.parserState.copy(activeWorkCoordinateSystem = WorkCoordinateSystem.fromCode(it))
+        } ?: previous.parserState
+        val wcsChanged = reportedWcs != null && (parser.activeWorkCoordinateSystem == null ||
+            parser.activeWorkCoordinateSystem != previous.parserState.activeWorkCoordinateSystem)
         val observed = previous.copy(
-            status = message.report.resolveCoordinates(previous.status), reportedAt = receivedAt,
+            status = message.report.resolveCoordinates(previous.status, wcsChanged),
+            parserState = parser,
+            reportedAt = receivedAt,
             executingLineChangedAt = when (lineNumber) {
                 null -> null
                 previous.status?.executingLineNumber -> previous.executingLineChangedAt ?: receivedAt
@@ -813,6 +834,7 @@ class GrblMachineSession(
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             currentFirmwareInfo.clear()
             mutableState.value = state.value.copy(
+                parserState = GCodeParserState(),
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,
             )
