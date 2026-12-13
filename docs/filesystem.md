@@ -66,10 +66,10 @@ the selected folder. Returned handles keep their immediate parent and retain
 the observed name and byte size. grblHAL's listing has no modification time.
 A file with an `UNUSABLE` marker still appears by its reported name.
 
-| Observed plugin | Root discovery | Directory listings |
-| --- | --- | --- |
-| `FS stream v1.17` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types |
-| `SDCARD v1.14` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children |
+| Observed plugin | Root discovery | Directory listings | Transfer candidates with `YM` |
+| --- | --- | --- | --- |
+| `FS stream v1.17` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | Read FatFs and LittleFS via `$YUP`. Create and replace on FatFs mounts. |
+| `SDCARD v1.14` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children | Create and replace on the SD volume. |
 
 Selection uses [passive firmware observations](grbl-session.md#firmware-information).
 The `SD`, `FS` and `YM` options are hints and may vary by build. The adapter
@@ -98,15 +98,70 @@ with only non-root mounts. Paths that cannot be encoded as a single ordinary
 command are unavailable for navigation. Reset, transport loss or loss of
 command correlation can prevent restoration.
 
-Folder read permission describes the ability to list. File reads, writes,
-deletes and child creation are unavailable and raise `NotImplementedError`.
-The backend does not send listing commands with arguments, which can start
-execution on the firmware. The session-bound **Controller** folder lists
-mounted roots as its children. Program uses it as a
+Folder read permission describes the ability to list. The backend sends
+argument-free listing commands because arguments can start execution. The
+session-bound **Controller** folder lists mounted roots and disallows
+creation. Mounted folders and files advertise the supported transfer
+directions for their plugin, mount and encodable paths. Directory creation,
+deletion and text-dump reads are unavailable. Program uses **Controller** as a
 [File Explorer source](programs-macros-tools.md#program-file-explorer).
+
+### YModem file transfers
+
+`File.load()` returns the file's bytes. `Folder.createFile()` and `File.save()`
+send bytes to FatFs using the receiver implemented by the plugins above.
+Reads depend on the controller accepting `$YUP` and opening the file. The
+inspected PosixFs adapter returns item counts to YModem where it expects byte
+counts, which can corrupt file content. Other mount types require
+verification before enabling transfers. The filesystem checks that a
+retained handle still points to its observed mount. For writes it checks the
+current listing, compares FatFs names case-insensitively and rejects a listed
+create destination or a save destination without a listed file. Callers
+obtain operator approval before invoking a controller overwrite. Transfer
+paths use ASCII. The legacy receiver accepts at most 31 bytes for the complete
+destination path.
+
+The filesystem coordinates its own directory access throughout preparation
+and transfer. Any listing-related CWD change is restored before leasing.
+Absolute paths identify transfer targets. Listings omit some entries and
+do not report FatFs aliases. Independent clients can change the filesystem
+between the listing and a write. Accepting block zero can create or truncate
+the file immediately. A failed or interrupted write can leave an empty or
+partial file. Protocol completion confirms the exchange. Durability and
+atomic replacement are outside the firmware contract.
+
+The filesystem borrows the same session's
+[exclusive transport lease](grbl-session.md#exclusive-transport-leases)
+after ordinary preparation. For reads the lease includes `$YUP`, its reply,
+the CRC request, validated sequence numbers and CRCs, the advertised byte
+count and the final EOT acknowledgment. The firmware advances after each
+ACK and can send an extra padding block when the VFS discovers EOF on a
+subsequent read. For writes the host initiates with binary block zero,
+waits for ACK and C, sends data blocks, then consumes the receiver's final
+ACK and C after EOT. An empty write sends block zero and EOT without any
+data packets. Each exchange ends before subsequent ordinary filesystem
+commands. An uncertain outcome does not trigger a new write.
+
+On an incomplete exchange with unknown framing, the filesystem stops
+sending bytes and holds the lease while draining transfer output for the
+inspected plugins' inactivity timeout, with a 12-second recovery window.
+Firmware phases differ in when they recognize CAN. The recovery window
+does not verify framing on other firmware builds. Session disposal revokes
+the lease. Ordinary polling and software realtime commands are unavailable
+while the transfer holds the lease. Use the independent physical emergency
+stop in an emergency.
+
+Deterministic byte-stream fixtures cover both dialects, including empty
+files, a 100,000-line read, failure and handover. Installed firmware and
+storage compatibility require separate hardware verification.
 
 Protocol references are the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c),
 [grblHAL VFS at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/vfs.c),
 [legacy SD plugin at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c)
 and the [FlexiHAL VFS compatibility reference at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/vfs.c).
-Those references do not identify the plugin installed on a particular controller.
+Transfer framing and timeout behavior come from [YModem at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/ymodem.c)
+and [YModem at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/ymodem.c).
+See the [FatFs](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_fatfs.c),
+[LittleFS](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_littlefs.c)
+and [PosixFs](https://github.com/grblHAL/Simulator/blob/69ca5198e1697c026049ee74c7d6a124f6d34846/src/fs_posix.c)
+adapters for mount behavior. These references do not identify the plugin installed on a particular controller.

@@ -52,7 +52,7 @@ class ControllerStorageTest {
     }
 
     @Test
-    fun browsesHierarchicalRecordsAndReportsObservedMetadata() = scenario(currentPlugin) { controller, transport ->
+    fun browsesHierarchicalRecordsAndReportsObservedMetadata() = scenario(currentPlugin.replace(",YM", "")) { controller, transport ->
         val root = discoverCurrent(controller, transport, "[FS:fatfs@/ size 7.45 GB, free 5.03 GB]")
         assertNull(root.folder)
         assertEquals(Permissions(read = true, write = false, delete = false), root.permissions)
@@ -92,9 +92,9 @@ class ControllerStorageTest {
         assertTrue(emptyList.await().isEmpty())
 
         assertFailsWith<NotImplementedError> { root.createFolder("unused") }
-        assertFailsWith<NotImplementedError> { root.createFile("unused") }
-        assertFailsWith<NotImplementedError> { readme.load() }
-        assertFailsWith<NotImplementedError> { readme.save(byteArrayOf()) }
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { root.createFile("unused") }.kind)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { readme.load() }.kind)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { readme.save(byteArrayOf()) }.kind)
         assertFailsWith<NotImplementedError> { readme.delete() }
         assertTrue(transport.drainWrites().all { it == "?" })
     }
@@ -230,6 +230,13 @@ class ControllerStorageTest {
     fun replacedSessionRejectsOldHandlesBeforeSendingAnything() = scenario(currentPlugin) { controller, transport ->
         val originalSession = checkNotNull(controller.sessionIdentity.value)
         val root = discoverCurrent(controller, transport, "[FS:fatfs@/]")
+        val files = async { root.list() }
+        transport.reply("\$PWD", "[CWD:/]")
+        transport.reply("\$F+", "[FILE:/part.nc|SIZE:1]")
+        val file = assertIs<File>(files.await().single())
+        assertTrue(file.permissions.read)
+        assertTrue(file.permissions.write)
+
         val listing = async { runCatching { root.list() } }
         transport.reply("\$PWD", "[CWD:/jobs]")
         transport.reply("\$CWD=/")
@@ -244,6 +251,9 @@ class ControllerStorageTest {
         assertNull(controller.storageRoot(originalSession))
         assertEquals("/", discoverCurrent(controller, replacement, "[FS:fatfs@/]").name)
         assertFailsWith<IOException> { root.list() }
+        assertFailsWith<IOException> { file.load() }
+        assertFailsWith<IOException> { file.save(byteArrayOf(1)) }
+        assertFailsWith<IOException> { root.createFile("new.nc", byteArrayOf(1)) }
         assertTrue(transport.drainWrites().all { it == "?" })
         assertTrue(replacement.drainWrites().all { it == "?" })
     }

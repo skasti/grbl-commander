@@ -5,13 +5,18 @@ import no.grblcommander.filesystem.grbl.GrblStorageException.Kind.MALFORMED_RESP
 internal object GrblStorageReports {
     data class Entry(val path: String, val size: Long?)
 
-    private val mount = Regex("""\[FS:[^@]+@(/.*?)(?: size \d+(?:\.\d+)? [KMGT]?B, free \d+(?:\.\d+)? [KMGT]?B)?\]""")
+    data class Mount(val name: String, val path: String) {
+        val isFatFs: Boolean get() = name.equals("FatFs", ignoreCase = true)
+        val isLittleFs: Boolean get() = name.equals("LittleFS", ignoreCase = true)
+    }
+
+    private val mount = Regex("""\[FS:([^@]+)@(/.*?)(?: size \d+(?:\.\d+)? [KMGT]?B, free \d+(?:\.\d+)? [KMGT]?B)?\]""")
     private val entry = Regex("""\[FILE:(.+)\|SIZE:(-1|[0-9]+)(?:\|UNUSABLE)?\]""")
 
-    fun mounts(lines: List<String>): List<String> = lines.filter { it.startsWith("[FS:") }.map { line ->
-        val path = mount.matchEntire(line)?.groupValues?.get(1) ?: malformed(line)
-        absolutePath(path)
-    }.distinct()
+    fun mounts(lines: List<String>): List<Mount> = lines.filter { it.startsWith("[FS:") }.map { line ->
+        val (name, path) = mount.matchEntire(line)?.destructured ?: malformed(line)
+        Mount(name, absolutePath(path))
+    }.distinctBy(Mount::path)
 
     fun workingDirectory(lines: List<String>): String {
         val line = lines.filter { it.startsWith("[CWD:") }.singleOrNull()

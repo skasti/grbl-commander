@@ -3,9 +3,11 @@
 This guide defines requirements for program handling, execution,
 controller-side macros and tools. MDI supports local editing and execution.
 Program browses configured native roots and mounted controller volumes. It
-opens readable files into a local draft. Controller content transfer, program
-execution, file mutations, analysis, toolpaths, macro workflows and tool
-management remain planned.
+opens readable files into a local draft. The
+[filesystem backend](filesystem.md#ymodem-file-transfers) provides controller
+file reads and, where supported, file creation and replacement. Program
+execution, file mutation controls, analysis, toolpaths, macro workflows and
+tool management remain planned.
 
 ## Program File Explorer
 
