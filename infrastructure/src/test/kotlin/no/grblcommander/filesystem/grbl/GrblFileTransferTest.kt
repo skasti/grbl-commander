@@ -14,6 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
+import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
@@ -220,6 +221,21 @@ class GrblFileTransferTest {
         peer.status = "<Run>"
         assertFailsWith<IOException> { file.load() }
         peer.assertNoTransferWrites()
+    }
+
+    @Test
+    fun expiredPreparationEpochRejectsWriteBeforeInitiation() = scenario {
+        val preparedEpoch = session.normalCommandEpoch
+        session.acquireTransportLease().also {
+            it.close()
+            it.awaitReleased()
+        }
+
+        assertFailsWith<CommandCorrelationException> {
+            GrblYModem(session).send("/part.nc", byteArrayOf(1), preparedEpoch)
+        }
+        peer.assertNoTransferWrites()
+        assertTrue(session.executeLine("\$G").accepted)
     }
 
     @Test

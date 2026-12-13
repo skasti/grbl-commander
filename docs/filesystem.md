@@ -133,7 +133,8 @@ atomic replacement are outside the firmware contract.
 Each `GrblFileSystem` owns one `GrblYModem` bound to the same session.
 After filesystem preparation, `GrblYModem` borrows and returns the
 [exclusive transport lease](grbl-session.md#exclusive-transport-leases).
-It checks that the preparation's command epoch was current at handover.
+It checks that the preparation's command epoch was current at handover. A
+rejected lease or expired preparation fails before any transfer bytes are sent.
 For reads the lease includes `$YUP`, its reply,
 the CRC request, validated sequence numbers and CRCs, the advertised byte
 count and the final EOT acknowledgment. The firmware advances after each

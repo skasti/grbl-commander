@@ -21,18 +21,36 @@ internal class GrblYModem(private val session: MachineSession) {
     fun supportsReceivePath(path: String): Boolean =
         '\\' !in path && GrblProtocol.commandValidationError(receiveCommand(path)) == null
 
-    suspend fun receive(path: String, expectedEpoch: Long): ByteArray =
-        withLease(expectedEpoch, path, writing = false) { receive(receiveCommand(path), path) }
+    suspend fun receive(path: String, expectedEpoch: Long): ByteArray = withLease(expectedEpoch) {
+        try {
+            receive(receiveCommand(path), path)
+        } catch (error: IOException) {
+            if (error is GrblStorageException) throw error
+            throw GrblStorageException(
+                Kind.TRANSFER_FAILED,
+                "Could not read controller file $path. ${error.message}",
+                cause = error,
+            )
+        }
+    }
 
-    suspend fun send(path: String, content: ByteArray, expectedEpoch: Long) =
-        withLease(expectedEpoch, path, writing = true) { send(path, content) }
+    suspend fun send(path: String, content: ByteArray, expectedEpoch: Long): Unit = withLease(expectedEpoch) {
+        try {
+            send(path, content)
+        } catch (error: IOException) {
+            if (error is GrblStorageException) throw error
+            throw GrblStorageException(
+                Kind.WRITE_UNCONFIRMED,
+                "Could not confirm controller write to $path. ${error.message}",
+                cause = error,
+            )
+        }
+    }
 
     private fun receiveCommand(path: String) = "\$YUP=$path"
 
     private suspend fun <T> withLease(
         expectedEpoch: Long,
-        path: String,
-        writing: Boolean,
         transfer: suspend YModemExchange.() -> T,
     ): T {
         // A previous lease invalidates the cached report. Query through the
@@ -49,11 +67,6 @@ internal class GrblYModem(private val session: MachineSession) {
             val activeExchange = YModemExchange(lease)
             exchange = activeExchange
             activeExchange.transfer()
-        } catch (error: IOException) {
-            if (error is GrblStorageException) throw error
-            val kind = if (writing) Kind.WRITE_UNCONFIRMED else Kind.TRANSFER_FAILED
-            val message = if (writing) "Could not confirm controller write to" else "Could not read controller file"
-            throw GrblStorageException(kind, "$message $path. ${error.message}", cause = error)
         } finally {
             lease.close()
             withContext(NonCancellable) { lease.awaitReleased() }
