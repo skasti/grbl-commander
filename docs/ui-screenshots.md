@@ -35,7 +35,7 @@ when changing visible UI.
 | `welcome` | Program welcome screen at startup |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
-| `program-editor-view`, `program-editor-edit` | Writable program with Edit and Format off, then both on with modified source and second keypad pages |
+| `program-editor-view`, `program-editor-edit` | Writable program with Edit, Format, Executing and Sent off, then all on with modified source and second keypad pages |
 | `program-editor-running` | Program streaming a modified buffer with editing and replacement locked |
 | `program-editor-confirm`, `program-editor-save-error` | Unsaved changes dialog and failed save retaining edits |
 | `terminal` | Util Terminal with the first letter and number pages |

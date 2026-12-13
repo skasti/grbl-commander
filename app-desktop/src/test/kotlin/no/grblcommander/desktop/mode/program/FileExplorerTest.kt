@@ -378,6 +378,8 @@ class FileExplorerTest {
             onNodeWithTag("softkey-F6").performClick()
             onNodeWithTag("gcode-line-2").assertIsSelected()
             save.assertIsNotEnabled()
+            onNodeWithTag("softkey-R6").performClick().assertIsNotSelected()
+            onNodeWithTag("softkey-R7").performClick().assertIsNotSelected()
             screenshot("program-editor-view")
             edit.performClick().assertIsSelected()
             assertEquals(bounds, dro.fetchSemanticsNode().boundsInRoot)
@@ -402,6 +404,8 @@ class FileExplorerTest {
             save.assertIsNotEnabled()
             replaceLastLine("M2")
             onNodeWithTag("softkey-R5").performClick()
+            onNodeWithTag("softkey-R6").performClick().assertIsSelected()
+            onNodeWithTag("softkey-R7").performClick().assertIsSelected()
             screenshot("program-editor-edit")
             openProgram("broken.nc")
             awaitText("Unsaved changes")
@@ -464,6 +468,10 @@ class FileExplorerTest {
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             start.performClick()
             assertEquals(CommandSource.Program(other.name), (fixture.owner.activeOperation.value as GCodeOperation).source)
+            assertEquals("N10 G91\n", runBlocking { withTimeout(5_000) { fixture.transport.nextNonStatusWrite() } })
+            runBlocking { fixture.transport.emit("ok\n") }
+            awaitText("Completed")
+            input.assertDoesNotExist()
         }
     }
 
