@@ -96,9 +96,10 @@ report units. Direct readings take precedence. The session computes a missing
 position axis by axis using `MPos = WPos + WCO`. It never carries positions
 forward. The parser and the status `fields` map describe only the wire report.
 
-The session retains the effective `workCoordinateOffset` and the active
-`activeWorkCoordinateSystem` (G54 through G59.3) independently. Modal and realtime WCS observations
-update the same selection in receipt order. A modal change immediately drops
+`MachineSnapshot.parserState.activeWorkCoordinateSystem` holds the active WCS
+(G54 through G59.3). Modal and realtime WCS observations update this selection
+in receipt order. `ControllerStatus` retains the effective `workCoordinateOffset`.
+A report containing both WCS and WCO applies both together. A modal change immediately drops
 positions derived with the old offset and preserves the raw status fields.
 An invalid explicit realtime WCS clears the selection. A newly
 observed or changed WCS or diameter mode without a simultaneous WCO discards

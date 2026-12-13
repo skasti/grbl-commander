@@ -42,7 +42,7 @@ data class GCodeParserState(
                     "G94" -> result.copy(feedMode = FeedMode.UNITS_PER_MINUTE)
                     "G95" -> result.copy(feedMode = FeedMode.UNITS_PER_REVOLUTION)
                     else -> {
-                        val wcs = WorkCoordinateSystem.entries.firstOrNull { it.code == word } ?: continue
+                        val wcs = WorkCoordinateSystem.fromCode(word) ?: continue
                         result.copy(activeWorkCoordinateSystem = wcs)
                     }
                 }

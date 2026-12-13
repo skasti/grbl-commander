@@ -609,7 +609,9 @@ class GrblMachineSession(
             if (merged != previous.parserState) {
                 mutableState.value = previous.copy(
                     parserState = merged,
-                    status = previous.status?.withWorkCoordinateSystem(merged.activeWorkCoordinateSystem),
+                    status = if (merged.activeWorkCoordinateSystem != previous.parserState.activeWorkCoordinateSystem) {
+                        previous.status?.withoutWorkCoordinateOffset()
+                    } else previous.status,
                 )
             }
         }
@@ -672,10 +674,15 @@ class GrblMachineSession(
         val wasAlarm = previous.alarmCode != null || previous.status?.isAlarm == true
         val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
         val lineNumber = message.report.executingLineNumber
-        val status = message.report.resolveCoordinates(previous.status, previous.parserState.activeWorkCoordinateSystem)
+        val reportedWcs = message.report.fields["WCS"]
+        val parser = reportedWcs?.let {
+            previous.parserState.copy(activeWorkCoordinateSystem = WorkCoordinateSystem.fromCode(it))
+        } ?: previous.parserState
+        val wcsChanged = reportedWcs != null && (parser.activeWorkCoordinateSystem == null ||
+            parser.activeWorkCoordinateSystem != previous.parserState.activeWorkCoordinateSystem)
         val observed = previous.copy(
-            status = status,
-            parserState = previous.parserState.copy(activeWorkCoordinateSystem = status.activeWorkCoordinateSystem),
+            status = message.report.resolveCoordinates(previous.status, wcsChanged),
+            parserState = parser,
             reportedAt = receivedAt,
             executingLineChangedAt = when (lineNumber) {
                 null -> null

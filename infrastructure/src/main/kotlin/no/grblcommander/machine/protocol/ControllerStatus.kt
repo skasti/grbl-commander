@@ -2,7 +2,11 @@ package no.grblcommander.machine.protocol
 
 enum class WorkCoordinateSystem(val code: String) {
     G54("G54"), G55("G55"), G56("G56"), G57("G57"), G58("G58"), G59("G59"),
-    G59_1("G59.1"), G59_2("G59.2"), G59_3("G59.3"),
+    G59_1("G59.1"), G59_2("G59.2"), G59_3("G59.3");
+
+    companion object {
+        internal fun fromCode(code: String): WorkCoordinateSystem? = entries.firstOrNull { it.code == code }
+    }
 }
 
 /** The session resolves coordinates across reports. [fields] always contains only the current report. */
@@ -13,9 +17,6 @@ data class ControllerStatus(
     val workCoordinateOffset: List<Double>?,
     /** Includes optional/unknown grblHAL fields without assuming capability support. */
     val fields: Map<String, String>,
-    val activeWorkCoordinateSystem: WorkCoordinateSystem? = WorkCoordinateSystem.entries.firstOrNull {
-        it.code == fields["WCS"]
-    },
     val diameterMode: Boolean? = when (fields["D"]) {
         "1" -> true
         "0" -> false

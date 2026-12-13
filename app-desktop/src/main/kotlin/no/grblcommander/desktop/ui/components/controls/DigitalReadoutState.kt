@@ -30,7 +30,7 @@ internal fun MachineSnapshot.digitalReadoutState(axes: List<String>, fresh: Bool
         axes.isEmpty() -> ReadoutAvailability.Unavailable
         else -> ReadoutAvailability.Live
     }
-    val active = observation?.activeWorkCoordinateSystem
+    val active = parserState.activeWorkCoordinateSystem.takeIf { observation != null }
     val systems = if (active != null && active !in standardSystems) standardSystems + active else standardSystems
     return DigitalReadoutState(
         axes = axes.mapIndexed { index, label ->
