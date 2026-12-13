@@ -26,7 +26,8 @@ Each editor retains its scroll position, selection, draft and caret while its
 view is absent. An owner can switch between editor instances at the same
 rendering site by retaining one instance per source.
 
-Enter appends the new-line draft or replaces the selected row. The default
+Enter appends the new-line draft or replaces the selected row. With empty
+input this adds a blank row or clears the selected row in place. The default
 validator checks [GRBL line framing](grbl-session.md#protocol-framing). A caller
 can supply a `validate` callback to replace that policy, or call
 `GCodeEditor.validateGrblLine(line)` from the callback and check additional

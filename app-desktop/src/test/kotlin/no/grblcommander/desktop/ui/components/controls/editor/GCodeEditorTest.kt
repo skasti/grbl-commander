@@ -78,6 +78,16 @@ class GCodeEditorTest {
         )
     }
 
+    @Test fun `Enter appends an empty row and can clear a selected row`() = editorTest(listOf("M2")) { editor ->
+        val input = onNodeWithTag("gcode-input")
+        input.performKeyInput { pressKey(Key.Enter) }
+        runOnIdle { assertEquals(listOf("M2", ""), editor.source) }
+        onNodeWithTag("gcode-line-1").performClick()
+        input.performTextReplacement("")
+        input.performKeyInput { pressKey(Key.Enter) }
+        runOnIdle { assertEquals(listOf("", ""), editor.source) }
+    }
+
     @Test fun `invalid replacement preserves the saved row and draft`() = editorTest { editor ->
         val input = onNodeWithTag("gcode-input")
         assertFalse(editor.softKeys.previousLine.enabled())

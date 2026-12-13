@@ -40,9 +40,10 @@ remains unverified. Native adapter semantics follow the
 `GrblProtocol` parses acknowledgments, numeric errors/alarms, startup
 banners and status reports, retaining optional/unknown fields. Incremental
 CR/LF decoding bounds each response line to 4096 bytes. Normal commands are
-restricted to a nonblank line of at most 120 printable ASCII bytes before the
-line feed (`GrblProtocol.MAX_COMMAND_LENGTH`). Embedded realtime bytes are
-rejected.
+limited to 120 printable ASCII bytes before the line feed
+(`GrblProtocol.MAX_COMMAND_LENGTH`). Embedded realtime bytes are rejected.
+An empty command sends a single LF. Spaces are preserved. Each line, including
+a blank Terminal submission, requires its own acknowledgment.
 `MachineSession` defines the application-facing connection, line acknowledgment,
 real-time and status-query API. The session publishes immutable `MachineSnapshot` values via read-only
 `StateFlow`. Reports include execution state, optional machine and work
