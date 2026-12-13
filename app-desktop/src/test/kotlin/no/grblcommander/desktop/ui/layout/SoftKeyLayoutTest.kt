@@ -29,17 +29,17 @@ import kotlin.test.assertTrue
 class SoftKeyLayoutTest {
     @Test fun resizingDistributesSurplusBetweenFixedSlots() = verifyResize(
         1f,
-        Viewport(1024, 720, 92),
+        Viewport(1024, 720, 80),
         Viewport(1024, 1101, 92),
-        Viewport(1680, 1050, 144),
-        Viewport(2019, 1050, 144),
-        Viewport(1024, 720, 92),
+        Viewport(1680, 1050, 124),
+        Viewport(2019, 1050, 124),
+        Viewport(1024, 720, 80),
     )
 
     @Test fun fractionalDensityKeepsWholePixelInsetsAndGaps() = verifyResize(
         1.25f,
-        Viewport(1281, 901, 116),
-        Viewport(1787, 901, 116),
+        Viewport(1281, 901, 100),
+        Viewport(1787, 901, 100),
     )
 
     private data class Viewport(val width: Int, val height: Int, val tileWidth: Int)
@@ -63,7 +63,7 @@ class SoftKeyLayoutTest {
             fun px(dp: Int) = (dp * scale).roundToInt().toFloat()
             for ((width, height, tileWidth) in sizes) {
                 runOnIdle { viewport = Size(width / scale, height / scale) }
-                val right = (1..7).map { bounds("softkey-R$it") }
+                val right = (1..8).map { bounds("softkey-R$it") }
                 val bottom = (1..8).map { bounds("softkey-F$it") } + right.last()
                 val tileHeight = tileWidth * 3f / 4
                 val minimum = (tileHeight * .30f).roundToInt()

@@ -10,7 +10,7 @@ Compose Multiplatform Desktop.
 | Header | App identity, mode selection, current context, and connection health |
 | Workspace | Content from the active retained mode stack |
 | Bottom softkeys | Eight fixed positions, F1–F8 |
-| Right softkeys | Seven fixed positions, R1–R7 |
+| Right softkeys | Eight fixed positions, R1–R8 |
 
 The header spans the window. The right bank spans the workspace and bottom bank.
 The workspace and bottom bank share the remaining width. The header is 78 dp high.
@@ -18,8 +18,8 @@ Both banks use the same tile size at a 4:3 width-to-height ratio. Tiles grow to
 the largest whole-pixel size that fits both banks, including their gaps and padding.
 The minimum gap is 30% of the tile height, rounded to a whole pixel, matching
 the ordinary spacing ratio of the [touch keypads](keypads.md#sizing-and-spacing).
-F1–F8 and R7 align along the bottom. Surplus width is shared across all eight
-gaps, including F8–R7. Surplus height is shared across the six R1–R7 gaps.
+F1–F8 and R8 align along the bottom. Surplus width is shared across all eight
+gaps, including F8–R8. Surplus height is shared across the seven R1–R8 gaps.
 Gaps on each axis differ by at most one pixel.
 
 The left, right and bottom edge insets are 8 dp. R1 starts 9 dp below the

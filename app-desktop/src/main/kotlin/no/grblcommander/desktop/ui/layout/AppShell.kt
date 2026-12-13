@@ -74,7 +74,7 @@ fun AppShell(
         val (bottomPadding, rightPadding, rightBankWidth) = with(density) {
             val edge = bottomSoftkeyPadding.roundToPx()
             val tileWidth = softkeySize.width.roundToPx()
-            // Reserve one of the eight gaps for F8–R7. The row distributes the rest.
+            // Reserve one of the eight gaps for F8–R8. The row distributes the rest.
             val gapSpace = constraints.maxWidth - 2 * edge - (bottomKeys + 1) * tileWidth
             val lastGap = gapSpace.coerceAtLeast(0) / bottomKeys
             val rightBankStart = softkeyGap.roundToPx() / 2
