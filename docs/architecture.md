@@ -43,6 +43,7 @@ flowchart TD
     desktop --> mode["mode"]
     desktop --> ui["ui · CommanderApp and shared state utilities"]
     mode --> operator["mode.program · mode.manual · mode.mdi"]
+    mode --> shared["mode.shared · ProgramEditor"]
     mode --> utils["mode.utils"]
     utils --> connection["mode.utils.connection"]
     utils --> terminal["mode.utils.terminal"]

@@ -2,11 +2,12 @@
 
 ## Local capture
 
-Capture the welcome screen, Terminal, MDI, DRO and connection settings locally with
+Capture the welcome screen, Program, Terminal, MDI, DRO and connection settings locally with
 [JDK 21 and Gradle 9.8.2](testing.md#prerequisites):
 
 ```bash
 gradle :app-desktop:test -PuiScreenshots \
+  --tests 'no.grblcommander.desktop.mode.program.FileExplorerTest' \
   --tests 'no.grblcommander.desktop.mode.mdi.MdiModeTest' \
   --tests 'no.grblcommander.desktop.ui.components.controls.DigitalReadoutTest' \
   --tests 'no.grblcommander.desktop.mode.utils.terminal.TerminalTest' \
@@ -33,7 +34,9 @@ when changing visible UI.
 | --- | --- |
 | `welcome` | Program welcome screen at startup |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
-| `program-editor`, `program-editor-read-error` | Opened program draft and a failed file read with the previous draft retained |
+| `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
+| `program-editor-view`, `program-editor-edit` | Writable program with Edit and Format off, then both on with modified source and second keypad pages |
+| `program-editor-confirm`, `program-editor-save-error` | Unsaved changes dialog and failed save retaining edits |
 | `terminal` | Util Terminal with the first letter and number pages |
 | `terminal-page-2` | Both second pages with a focused command draft |
 | `terminal-command-interrupted` | Unknown command outcome after disconnection, with the edited prompt retained |
