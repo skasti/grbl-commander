@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import java.io.IOException
 import kotlin.test.Test
@@ -28,6 +29,67 @@ import kotlin.time.Duration.Companion.seconds
 private val fileListingLines = List(300) { index -> "[FILE:/program-$index.nc|SIZE:42]" }
 
 class GrblMachineSessionTest {
+    @Test fun `coordinates use current positions and independently retained context`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            suspend fun report(fields: String) = transport.run {
+                statusReport = "<Idle|$fields>"
+                session.queryStatus()
+            }
+            try {
+                assertEquals(null, session.state.value.status?.workPosition)
+                val first = report("MPos:5,3,2,90|WCO:2,-1,0,30|WCS:G54")
+                assertEquals(listOf(3.0, 4.0, 2.0, 60.0), first.workPosition)
+                val next = report("WPos:4,5,6,10")
+                assertEquals(listOf(6.0, 4.0, 6.0, 40.0), next.machinePosition)
+                assertEquals(WorkCoordinateSystem.G54, next.activeWorkCoordinateSystem)
+                assertEquals(setOf("WPos"), next.fields.keys)
+                assertEquals(null, report("WCO:1,2,3,4").machinePosition)
+                assertEquals(listOf(0.0, 0.0, 0.0, 0.0), report("MPos:1,2,3,4|WCS:G54").workPosition)
+                val changed = report("WCS:G59.1|MPos:1,2,3,4")
+                assertEquals(WorkCoordinateSystem.G59_1, changed.activeWorkCoordinateSystem)
+                assertEquals(null, changed.workPosition)
+                val both = report("MPos:1,2|WPos:3,4|WCO:0,0")
+                assertEquals(listOf(3.0, 4.0), both.workPosition)
+                assertEquals(listOf(1.0, 2.0), both.machinePosition)
+                assertEquals(null, report("MPos:1,2,3").workPosition)
+                assertEquals(null, report("MPos:1,2").workPosition)
+                report("WCO:1,2|D:0")
+                assertEquals(null, report("MPos:1,2|D:1").workPosition)
+                report("WCO:1,2")
+                val invalid = report("WPos:1,2|WCO:NaN,0")
+                assertEquals(listOf(1.0, 2.0), invalid.workPosition)
+                assertEquals(null, invalid.machinePosition)
+                assertEquals(null, report("WPos:1,2").machinePosition)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
+    @Test fun `reset and replacement sessions discard coordinate context`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                transport.statusReport = "<Idle|MPos:1,2,3|WCO:1,2,3|WCS:G55>"
+                assertNotNull(session.queryStatus().workPosition)
+                transport.statusReport = "<Idle|MPos:1,2,3>"
+                assertIs<RealtimeOutcome.Success>(session.reset())
+                val reset = assertNotNull(session.state.value.status)
+                assertEquals(null, reset.activeWorkCoordinateSystem)
+                assertEquals(null, reset.workPosition)
+                transport.statusReport = "<Idle|MPos:1,2,3|WCO:1,2,3|WCS:G56>"
+                assertNotNull(session.queryStatus().workPosition)
+            } finally { session.close(); session.awaitClosed() }
+            val replacement = connected(this, InMemoryTransport())
+            try {
+                val status = assertNotNull(replacement.state.value.status)
+                assertEquals(null, status.activeWorkCoordinateSystem)
+                assertEquals(null, status.workPosition)
+            } finally { replacement.close(); replacement.awaitClosed() }
+        }
+    }
+
     @Test fun `session timeouts must be finite and positive`() = runBlocking {
         for (invalid in listOf(Duration.ZERO, -1.milliseconds, Duration.INFINITE)) {
             assertFailsWith<IllegalArgumentException> {

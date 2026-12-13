@@ -662,7 +662,7 @@ class GrblMachineSession(
         val code = if (message.report.isAlarm) message.report.alarmCode ?: previous.alarmCode else null
         val lineNumber = message.report.executingLineNumber
         val observed = previous.copy(
-            status = message.report, reportedAt = receivedAt,
+            status = message.report.resolveCoordinates(previous.status), reportedAt = receivedAt,
             executingLineChangedAt = when (lineNumber) {
                 null -> null
                 previous.status?.executingLineNumber -> previous.executingLineChangedAt ?: receivedAt

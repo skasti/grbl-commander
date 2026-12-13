@@ -61,6 +61,30 @@ type `ALARM` and codes `3` and `5`. The raw `executionState` retains the full
 token, including suffixes that are not numeric. Unknown mode names remain
 available in the raw token and map to type `UNKNOWN`.
 
+### Coordinate observations
+
+`MachineSnapshot.status` exposes the current report's positions in controller
+report units. Direct readings take precedence. The session computes a missing
+position axis by axis using `MPos = WPos + WCO`. It never carries positions
+forward. The parser and the status `fields` map describe only the wire report.
+
+The session retains the effective `workCoordinateOffset` and the active
+`activeWorkCoordinateSystem` (G54 through G59.3) independently. A newly
+observed or changed WCS or diameter mode without a simultaneous WCO discards
+the prior offset. A malformed offset or incompatible axis count also clears
+it. Direct readings remain available. Without a compatible offset the missing
+position is null. Clearing status, including at a reset banner, or replacing
+the session discards this context.
+
+[Core 0d15751](https://github.com/grblHAL/core/blob/0d15751/report.c#L1533-L1550)
+and [FlexiHAL e22aa46](https://github.com/skasti/grblHal-core/blob/e22aa46/report.c#L1350-L1366)
+emit WCO and WCS conditionally. Position and offset share a report formatter.
+The session relies on firmware flagging WCO for refresh when report units
+change ([Core](https://github.com/grblHAL/core/blob/0d15751/settings.c#L875-L882),
+[FlexiHAL](https://github.com/skasti/grblHal-core/blob/e22aa46/settings.c#L1012-L1019)).
+The status stream does not independently identify a silent unit change.
+Program units do not determine report units.
+
 ### Status freshness
 
 `MachineSnapshot.isFresh()` requires a `reportedAt` timestamp from three
@@ -395,7 +419,7 @@ G65 macros and expressions, controller storage, tool changes, probing, tool
 setters and optional report fields.
 
 Capability-specific interpretation and streaming are planned. Richer machine models
-may expose the active work coordinate system, feed/spindle and overrides,
+may expose feed/spindle and overrides,
 tool selection, homing and probe state where the controller reports them.
 The controller remains authoritative. Preserve optional or unknown fields,
 and represent unavailable or stale values explicitly.

@@ -51,8 +51,7 @@ object GrblProtocol {
         val machine = position("MPos")
         val work = position("WPos")
         val offset = position("WCO")
-        if (("MPos" in fields && machine == null) || ("WPos" in fields && work == null) ||
-            ("WCO" in fields && offset == null)) return null
+        if (("MPos" in fields && machine == null) || ("WPos" in fields && work == null)) return null
         return ControllerStatus(parts[0], machine, work, offset, Collections.unmodifiableMap(fields))
     }
 
