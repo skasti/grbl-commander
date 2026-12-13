@@ -42,17 +42,21 @@ class TerminalTest {
 
     private fun ComposeUiTest.enter() = onNodeWithTag("terminal-prompt").performKeyInput { pressKey(Key.Enter) }
 
-    @Test fun `Enter sends empty and spaces-only prompts verbatim`() = runComposeUiTest {
+    @Test fun `Enter sends an empty prompt as one LF`() = submitBlankPrompt("")
+
+    @Test fun `Enter preserves spaces in a blank prompt`() = submitBlankPrompt("   ")
+
+    private fun submitBlankPrompt(line: String) = runComposeUiTest {
         Fixture().use { f ->
             f.connect(); host(f)
-            val prompt = onNodeWithTag("terminal-prompt").performClick()
-            for (line in listOf("   ", "")) {
-                if (line.isNotEmpty()) prompt.performTextInput(line)
-                enter()
-                assertEquals("$line\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
-                runBlocking { f.transport.emit("ok\n") }
-                waitUntil(timeoutMillis = 5_000) { f.terminal.prompt.text.isEmpty() }
-            }
+            val prompt = onNodeWithTag("terminal-prompt")
+            prompt.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            if (line.isNotEmpty()) prompt.performTextInput(line)
+            prompt.assertIsFocused().assertPromptText(line)
+            enter()
+            assertEquals("$line\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
+            runBlocking { f.transport.emit("ok\n") }
+            waitUntilExactlyOneExists(hasText("RX ACKNOWLEDGMENT  ok"), timeoutMillis = 5_000)
         }
     }
 
