@@ -4,8 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -72,22 +72,21 @@ fun AppShell(
             (softkeySize.height.roundToPx() + 2 * bottomSoftkeyPadding.roundToPx()).toDp()
         }
         val (bottomPadding, rightPadding, rightBankWidth) = with(density) {
-            val gap = softkeyGap.roundToPx()
-            val bottomRowWidth = (bottomKeys + 1) * softkeySize.width.roundToPx() + bottomKeys * gap
-            val outerSpace = (constraints.maxWidth - bottomRowWidth).coerceAtLeast(0)
-            val leftMargin = outerSpace / 2
-            val rightMargin = outerSpace - leftMargin
-            // Split the F8–R7 gap across the boundary of the two banks.
-            val rightBankStart = gap / 2
+            val edge = bottomSoftkeyPadding.roundToPx()
+            val tileWidth = softkeySize.width.roundToPx()
+            // Reserve one of the eight gaps for F8–R7. The row distributes the rest.
+            val gapSpace = constraints.maxWidth - 2 * edge - (bottomKeys + 1) * tileWidth
+            val lastGap = gapSpace.coerceAtLeast(0) / bottomKeys
+            val rightBankStart = softkeyGap.roundToPx() / 2
             val bottomPadding = PaddingValues(
-                start = leftMargin.toDp(), end = (gap - rightBankStart).toDp(),
+                start = bottomSoftkeyPadding, end = (lastGap - rightBankStart).toDp(),
                 top = bottomSoftkeyPadding, bottom = bottomSoftkeyPadding,
             )
             val rightPadding = PaddingValues(
-                start = rightBankStart.toDp(), end = rightMargin.toDp(),
+                start = rightBankStart.toDp(), end = bottomSoftkeyPadding,
                 top = rightSoftkeyTopPadding, bottom = bottomSoftkeyPadding,
             )
-            val rightWidth = (softkeySize.width.roundToPx() + rightBankStart + rightMargin).toDp()
+            val rightWidth = (tileWidth + rightBankStart + edge).toDp()
             Triple(bottomPadding, rightPadding, rightWidth)
         }
         val gridUnit = with(density) {
@@ -110,12 +109,12 @@ fun AppShell(
                             content()
                         }
                         BottomSoftkeys(
-                            stack, { liveStack.value() }, softkeySize, softkeyGap, bottomPadding,
+                            stack, { liveStack.value() }, softkeySize, bottomPadding,
                             Modifier.fillMaxWidth().height(bottomBankHeight),
                         )
                     }
                     RightSoftkeys(
-                        stack, { liveStack.value() }, softkeySize, softkeyGap, rightPadding,
+                        stack, { liveStack.value() }, softkeySize, rightPadding,
                         Modifier.width(rightBankWidth).fillMaxHeight(),
                     )
                 }
