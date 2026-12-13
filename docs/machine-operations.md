@@ -5,8 +5,8 @@
 Future workflows can represent homing, jogging, probing, controller-hosted
 program execution and other controller work through an operation. They can
 use completion criteria appropriate to the work involved. The desktop Manual
-screen uses local demo state. [MDI](programs-macros-tools.md#mdi-execution)
-uses line-based operations.
+screen uses local demo state. [Program and MDI](programs-macros-tools.md#editor-execution)
+use line-based operations.
 
 ## Global controls
 
@@ -109,8 +109,7 @@ Machine coordinates are read-only during normal operation.
 | Workspace | Planned responsibilities |
 | --- | --- |
 | Manual | Jogging, homing, positioning and coordinate setup |
-| MDI | Editing and executing a temporary program buffer |
-| Program | Program selection, editing, preview and execution |
+| Program | Toolpath preview and controller-hosted execution |
 | Probing | Macro-driven probing |
 | Macros | Discovery, editing, execution and synchronization |
 | Util | Further diagnostics |

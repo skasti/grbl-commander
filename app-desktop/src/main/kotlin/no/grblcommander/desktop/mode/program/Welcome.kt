@@ -11,8 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.filesystem.NativeRootSettings
 import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_splash
@@ -20,13 +20,18 @@ import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.filesystem.Folder
+import no.grblcommander.machine.session.RealtimeOutcome
 import org.jetbrains.compose.resources.painterResource
 
 class Welcome(
     private val nativeRootSettings: NativeRootSettings,
-    private val controllerRoot: StateFlow<Folder?> = MutableStateFlow(null),
+    private val controllerRoot: StateFlow<Folder?>,
+    private val controller: Controller,
+    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit,
 ) : Screen<Unit>(Unit) {
-    private fun openEditor() { Editor(nativeRootSettings::load, controllerRoot).open(this) }
+    private fun openEditor() {
+        Editor(nativeRootSettings::load, controllerRoot, controller, reportRealtimeOutcome).open(this)
+    }
 
     override val showUnassignedSoftkeyLabels = true
 

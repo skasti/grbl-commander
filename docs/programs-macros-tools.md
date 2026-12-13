@@ -3,7 +3,7 @@
 This guide defines requirements for program handling, execution,
 controller-side macros and tools. MDI supports local editing and execution.
 Program opens and saves existing files through the [filesystem](filesystem.md).
-Program execution, file creation, Save As, analysis, toolpaths, macro workflows
+Controller-hosted execution, file creation, Save As, analysis, toolpaths, macro workflows
 and tool management remain planned.
 
 ## Program File Explorer
@@ -49,17 +49,27 @@ Switching modes retains source, editing state and keypad pages without prompting
 MDI uses the editor's default line validation and display softkeys. Committing
 a line is local. The keypads remain visible during execution.
 
-## MDI execution
+## Editor execution
 
 F1 is labeled **Cycle Start**. When the controller is Idle and no operation is
 active, it starts a [G-code operation](machine-operations.md#g-code-operations)
-from the saved buffer. MDI shows why a new run is blocked when it cannot start.
-During an active run, MDI shows the saved rows in the editor's
-[read-only mode](gcode-editor.md#source-and-input) and retains the run across
-mode changes.
+from a snapshot of the committed editor lines. The shared `ProgramEditor` screen
+uses `CommandSource.MDI` for the temporary buffer and `CommandSource.Program(fileName)`
+for an open file. Press Enter to include the current input draft in the source
+before starting. Program streams from memory even for controller files. It
+neither saves nor reloads the file. Read-only files can run. The same line
+validation applies in both modes, so a blank or invalid row blocks the run.
+
+Each editor retains its own progress across mode changes. The running editor
+locks edits until its operation ends. Program also disables Open, Save and
+Back during its run, then restores the previous edit mode with the draft and
+unsaved changes intact. Opening another file clears the previous run's status
+and markers. R6 and R7 toggle the executing and sent markers in both modes.
+
+![Program running](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-editor-running/1024x720.png)
 
 F2 sends Feed Hold. F1 requests realtime Cycle Start when the machine reports
-Hold or the active MDI operation has paused dispatch. This includes an eligible
+Hold or the editor’s active operation has paused dispatch. This includes an eligible
 Idle after an external Cycle Start lets the firmware drain its queued moves.
 F1 is disabled during Run and while a Cycle Start request is pending.
 Controller, the operation and the session validate realtime requests.
@@ -70,7 +80,7 @@ Starting another run requires an explicit Cycle Start.
 A rejected or unconfirmed operator realtime command opens an acknowledgment
 dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
 
-MDI displays the executing line only for its exact active operation with fresh machine observations. The elapsed estimate uses wall-clock time since the session first observed the accepted Ln. Rejected starts preserve the displayed run.
+Each editor displays the executing line only for its exact active operation with fresh machine observations. The elapsed estimate uses wall-clock time since the session first observed the accepted Ln. Rejected starts preserve the displayed run.
 The last-sent marker stays available after completion while the row matches the
 sent source. Status reports leave the edit selection and draft intact. The
 status line shows sampled execution progress when available, reports when the

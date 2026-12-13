@@ -88,7 +88,7 @@ reports the loss and shows the first remaining available root.
 
 ## Realtime failure dialogs
 
-The application window presents failures from operator-triggered Terminal and
+The application window presents failures from operator-triggered Terminal, Program and
 MDI realtime commands in a Compose modal above the shell. The title names the
 action. The message includes the reason and says whether the command was unsent
 or its outcome could not be confirmed. The modal handles its own focus and input,

@@ -3,7 +3,7 @@
 ## Application connection ownership
 
 Desktop creates one [Controller](controller.md) above the retained mode stacks.
-MDI, Terminal, the header and connection settings observe the same session.
+Program, MDI, Terminal, the header and connection settings observe the same session.
 `CommanderApp` provides this instance through `LocalController`.
 
 `ControllerEndpoint.Tcp(host, port)` and `ControllerEndpoint.Serial(configuration)`

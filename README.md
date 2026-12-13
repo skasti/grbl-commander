@@ -16,8 +16,9 @@ on-screen softkeys and a G-code keypad inspired by industrial CNC controls.
 MDI edits and runs a temporary G-code buffer. It shows controller-reported
 execution separately from the line selected for editing. Program can browse
 configured native roots and mounted controller volumes, open files read-only
-and save edits to writable programs. Manual provides
-local notes. Program execution and jogging are planned.
+and save edits to writable programs. Cycle Start runs committed editor lines even
+when changes have not been saved to the file. Manual provides
+local notes. Jogging is planned.
 
 | MDI | Terminal | QWERTY keypad |
 | --- | --- | --- |

@@ -27,6 +27,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import no.grblcommander.core.commands.CommandSource
+import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.LocalController
@@ -229,11 +232,11 @@ class FileExplorerTest {
         val broken = TestFile("broken.nc", mount, readError = IOException("Media removed."))
         val valid = TestFile("valid.nc", mount, "; Program\nG0 X0")
         mount.entries = listOf(denied, unreadable, broken, valid)
-        val editor = Editor({ emptyList() }, MutableStateFlow<Folder?>(mount))
-        val program = ScreenStack(editor)
-        val other = ScreenStack(LabelScreen("Other mode"))
-        var active by mutableStateOf(program)
         ControllerFixture().use { fixture ->
+            val editor = Editor({ emptyList() }, MutableStateFlow<Folder?>(mount), fixture.owner)
+            val program = ScreenStack(editor)
+            val other = ScreenStack(LabelScreen("Other mode"))
+            var active by mutableStateOf(program)
             setContent {
                 CompositionLocalProvider(LocalController provides fixture.owner) {
                     ExplorerShell(active, listOf(program, other))
@@ -330,7 +333,7 @@ class FileExplorerTest {
             TestFile("both.nc", writable, writable = true),
         )
         ControllerFixture().use { fixture ->
-            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root)))
+            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.owner))
             setContent {
                 CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) }
             }
@@ -349,10 +352,10 @@ class FileExplorerTest {
         val root = TestFolder("Jobs", writable = true)
         val file = TestFile("plate.nc", root, "\uFEFFG0X0\r\nM30\r\n", writable = true)
         root.entries = listOf(file, TestFile("broken.nc", root, readError = IOException("Missing.")))
-        val program = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root)))
-        val other = ScreenStack(LabelScreen("Other mode"))
-        var active by mutableStateOf(program)
         ControllerFixture().use { fixture ->
+            val program = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.owner))
+            val other = ScreenStack(LabelScreen("Other mode"))
+            var active by mutableStateOf(program)
             setContent {
                 CompositionLocalProvider(LocalController provides fixture.owner) {
                     ExplorerShell(active, listOf(program, other))
@@ -412,6 +415,58 @@ class FileExplorerTest {
         }
     }
 
+    @Test
+    fun runsCommittedEditsWithoutSavingAndRestoresTheDraft() = runAtScreenshotSizes { screenshot ->
+        val root = TestFolder("Jobs", writable = true)
+        val file = TestFile("plate.nc", root, "N10 G90", writable = true)
+        val other = TestFile("other.nc", root, "N10 G91")
+        root.entries = listOf(file, other)
+        ControllerFixture().use { fixture ->
+            fixture.connect()
+            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.owner))
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) }
+            }
+            val start = onNodeWithTag("softkey-F1")
+            start.assertIsNotEnabled()
+            openProgram(file.name)
+            awaitText(file.name)
+            val edit = onNodeWithTag("softkey-R4")
+            edit.performClick()
+            replaceLastLine("N10 G91")
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("G90")
+            start.assertIsEnabled().performClick()
+            val run = fixture.owner.activeOperation.value as GCodeOperation
+            assertEquals(CommandSource.Program(file.name), run.source)
+            assertEquals(listOf("N10 G91"), run.lines)
+            assertEquals("N10 G91\n", runBlocking { withTimeout(5_000) { fixture.transport.nextNonStatusWrite() } })
+            assertEquals("N10 G90", file.contents)
+            assertEquals(1, file.reads)
+            input.assertDoesNotExist()
+            edit.assertIsNotEnabled()
+            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+            onNodeWithTag("softkey-F8").assertIsNotEnabled()
+            onNodeWithTag("softkey-F2").assertIsEnabled()
+            onNodeWithTag("softkey-F3").assertIsEnabled()
+            awaitText("Running", substring = true)
+            screenshot("program-editor-running")
+            runBlocking { fixture.transport.emit("ok\n") }
+            awaitText("Completed")
+            edit.assertIsSelected()
+            input.assertTextContains("G90")
+            onNodeWithTag("softkey-R2").assertIsEnabled()
+            openProgram(other.name)
+            onNodeWithTag("softkey-F2").assert(hasText("Discard")).performClick()
+            awaitText(other.name)
+            onNodeWithTag("program-operation-status").assertDoesNotExist()
+            edit.assertIsNotEnabled()
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            start.performClick()
+            assertEquals(CommandSource.Program(other.name), (fixture.owner.activeOperation.value as GCodeOperation).source)
+        }
+    }
+
     private fun ComposeUiTest.replaceLastLine(text: String) {
         onNodeWithTag("softkey-F5").performClick()
         onNodeWithTag("gcode-input").performTextReplacement(text)
@@ -425,8 +480,8 @@ class FileExplorerTest {
         val second = TestFile("part.nc", root, "M30", writable = true)
         root.entries = listOf(first, second)
         val stack = ScreenStack(LabelScreen("Welcome"))
-        Editor({ emptyList() }, MutableStateFlow(root)).open(stack)
         ControllerFixture().use { fixture ->
+            Editor({ emptyList() }, MutableStateFlow(root), fixture.owner).open(stack)
             setContent {
                 CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) }
             }
