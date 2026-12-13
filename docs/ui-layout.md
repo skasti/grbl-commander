@@ -57,7 +57,7 @@ controller execution unchanged.
 Util provides the live Terminal and controller connection settings. Program
 provides the welcome screen, [file browser and program editor](programs-macros-tools.md#program-file-explorer).
 Manual provides a details screen with local notes, and MDI provides a temporary
-buffer for [editing and execution](programs-macros-tools.md#mdi-execution).
+buffer for [editing and execution](programs-macros-tools.md#editor-execution).
 See the [machine operations guide](machine-operations.md) for shared execution.
 
 ## System guides
