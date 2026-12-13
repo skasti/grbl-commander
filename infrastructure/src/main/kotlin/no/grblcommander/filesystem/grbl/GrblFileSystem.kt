@@ -179,6 +179,13 @@ class GrblFileSystem(private val session: MachineSession) {
                 throw GrblStorageException(Kind.INVALID_PATH, "Cannot write controller path: $path")
             }
 
+            if (!replace && folder.protocol == StorageProtocol.VFS && !GrblStorageReports.canReportFile(path, name)) {
+                throw GrblStorageException(
+                    Kind.INVALID_PATH,
+                    "Cannot create $path because the controller may omit an existing file from its listing",
+                )
+            }
+
             val epoch = session.normalCommandEpoch
             val listing = when (folder.protocol) {
                 StorageProtocol.VFS -> {

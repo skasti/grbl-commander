@@ -121,6 +121,13 @@ obtain operator approval before invoking a controller overwrite. Transfer
 paths use ASCII. The legacy receiver accepts at most 31 bytes for the complete
 destination path.
 
+For `FS stream v1.17`, creation requires the candidate's absolute path to fit
+in the firmware's 80-byte listing buffer. The check allows for a ten-digit
+existing file size, the `|UNUSABLE` marker when applicable, CRLF and the
+terminating NUL. It uses the recursive listing format, which includes the full
+directory path. An otherwise valid name can therefore be too long to create
+in a nested directory. A replacement still requires a listed file.
+
 The filesystem coordinates its own directory access throughout preparation
 and transfer. Any listing-related CWD change is restored before leasing.
 Absolute paths identify transfer targets. Listings omit some entries and

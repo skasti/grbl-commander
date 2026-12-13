@@ -132,6 +132,63 @@ class GrblFileTransferTest {
     }
 
     @Test
+    fun rootCreateBudgetsForLargestFileAndUnusableMarker() = scenario {
+        val root = root()
+        val name = "a".repeat(41) + ".nc" // 79-byte record including CRLF with a ten-digit size and |UNUSABLE.
+        peer.listing = "[FILE:/$name|SIZE:4294967295|UNUSABLE]\r\n"
+        val exists = assertFailsWith<GrblStorageException> { root.createFile(name.uppercase()) }
+        assertEquals(Kind.FILE_EXISTS, exists.kind)
+
+        // An existing one-byte-longer name would be omitted at this size.
+        peer.listing = ""
+        val omitted = assertFailsWith<GrblStorageException> { root.createFile("${name}x") }
+        assertEquals(Kind.INVALID_PATH, omitted.kind)
+        peer.assertNoTransferWrites()
+
+        val created = async { root.createFile(name) }
+        peer.expectPacket(0, header("/$name", 0), 128)
+        peer.emit(ACK, CRC_REQUEST)
+        peer.expectControl(EOT)
+        peer.emit(ACK, CRC_REQUEST)
+        assertEquals(name, created.await().name)
+    }
+
+    @Test
+    fun nestedCreateBudgetsForFullPathAndLegacyRealtimeCharacters() = scenario {
+        val directory = "/long-directory"
+        peer.listing = "[FILE:$directory/part.nc|SIZE:1]\r\n"
+        val folder = assertIs<Folder>(root().list().single())
+        peer.listing = ""
+        val name = "a".repeat(35) + ".nc" // Absolute path is 54 bytes, the largest unmarked record path.
+        for (unreportable in listOf("${name}x", "!" + name.drop(1))) {
+            val failure = assertFailsWith<GrblStorageException> { folder.createFile(unreportable) }
+            assertEquals(Kind.INVALID_PATH, failure.kind)
+        }
+        peer.assertNoTransferWrites()
+
+        val created = async { folder.createFile(name) }
+        peer.expectPacket(0, header("$directory/$name", 0), 128)
+        peer.emit(ACK, CRC_REQUEST)
+        peer.expectControl(EOT)
+        peer.emit(ACK, CRC_REQUEST)
+        assertEquals(name, created.await().name)
+    }
+
+    @Test
+    fun replacesListedFileWhoseNameIsTooLongToCreate() = scenario {
+        val name = "a".repeat(42) + ".nc"
+        peer.listing = "[FILE:/$name|SIZE:1|UNUSABLE]\r\n"
+        val existing = file()
+
+        val saved = async { existing.save(byteArrayOf()) }
+        peer.expectPacket(0, header("/$name", 0), 128)
+        peer.emit(ACK, CRC_REQUEST)
+        peer.expectControl(EOT)
+        peer.emit(ACK, CRC_REQUEST)
+        saved.await()
+    }
+
+    @Test
     fun fatFsWriteRestoresDirectoryBeforeLeaseAndReportsPeerFailure() = scenario {
         peer.listing = "[FILE:/jobs/part.nc|SIZE:1]\r\n"
         val jobs = assertIs<Folder>(root().list().single())
