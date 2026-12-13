@@ -60,8 +60,10 @@ Axes appear in caller order, two to a row when space permits. Each group
 contains an axis label, a prominent work coordinate, and its machine coordinate
 in smaller type and parentheses. The digits are aligned and use three decimal
 places, or four when the caller requests inch precision. Missing and non-finite
-values appear as `—`. Normal readings have no extra status label. Stale
-readings are muted and labeled. Disconnected and unavailable states show
+values appear as `—`. Normal readings have no extra status label. A full-width
+warning bar above the WCS tiles centers black `STALE` text on yellow or white
+`DISCONNECTED` text on red. Stale readings stay visible in muted colors.
+Disconnected and unavailable states show
 placeholders for coordinates and clear the WCS highlight.
 
 The caller sizes and places the control with its Compose modifier. Narrow

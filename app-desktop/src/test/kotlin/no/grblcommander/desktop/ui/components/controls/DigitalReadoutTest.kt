@@ -85,7 +85,8 @@ class DigitalReadoutTest {
         setContent { ReadoutFixture(stale) }
         onNode(readoutText("G59")).assertIsSelected()
         onNode(readoutText("G54")).assertIsNotSelected()
-        listOf("Stale", "0.0000", "(1.2346)", "(-0.5000)", "2.0000", "—", "(—)")
+        assertWarningBar("STALE")
+        listOf("0.0000", "(1.2346)", "(-0.5000)", "2.0000", "—", "(—)")
             .forEach { assertVisibleText(it) }
         screenshot("dro-stale")
     }
@@ -93,7 +94,8 @@ class DigitalReadoutTest {
     @Test fun `disconnected and unavailable states hide earlier readings`() = runAtScreenshotSizes { screenshot ->
         val state = mutableStateOf(sampleReadout.copy(availability = ReadoutAvailability.Disconnected))
         setContent { ReadoutFixture(state.value) }
-        listOf("Disconnected", "X", "C").forEach { assertVisibleText(it) }
+        assertWarningBar("DISCONNECTED")
+        listOf("X", "C").forEach { assertVisibleText(it) }
         onNode(readoutText("G54")).assertIsNotSelected()
         onAllNodes(readoutText("—")).assertCountEquals(6)
         onAllNodes(readoutText("(—)")).assertCountEquals(6)
@@ -104,7 +106,7 @@ class DigitalReadoutTest {
             state.value = DigitalReadoutState(emptyList(), ReadoutAvailability.Unavailable)
         }
         listOf("Unavailable", "No axes available").forEach { assertVisibleText(it) }
-        listOf("Disconnected", "G54", "X").forEach { onNode(readoutText(it)).assertDoesNotExist() }
+        listOf("DISCONNECTED", "G54", "X").forEach { onNode(readoutText(it)).assertDoesNotExist() }
         screenshot("dro-unavailable")
     }
 
@@ -126,6 +128,17 @@ class DigitalReadoutTest {
     }
 
     private fun readoutText(value: String) = hasText(value) and hasAnyAncestor(hasTestTag("readout-panel"))
+
+    private fun ComposeUiTest.assertWarningBar(label: String) {
+        val panel = onNodeWithTag("readout-panel").fetchSemanticsNode().boundsInRoot
+        val bar = onNode(readoutText(label)).assertIsDisplayed().assertHasNoClickAction()
+            .fetchSemanticsNode().boundsInRoot
+        val wcs = onNode(readoutText("G54")).fetchSemanticsNode().boundsInRoot
+        assertEquals(panel.top, bar.top)
+        assertEquals(panel.left, bar.left)
+        assertEquals(panel.right, bar.right)
+        assertTrue(bar.bottom <= wcs.top)
+    }
 
     private fun ComposeUiTest.assertVisibleText(value: String) {
         val layouts = mutableListOf<TextLayoutResult>()

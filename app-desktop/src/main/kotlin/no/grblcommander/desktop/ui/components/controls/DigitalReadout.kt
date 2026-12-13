@@ -14,6 +14,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -51,15 +52,38 @@ private const val missingReading = "—"
 @Composable
 fun DigitalReadout(state: DigitalReadoutState, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(6.dp)
+    Column(
+        modifier.clip(shape).background(ShellColors.frame).border(1.dp, ShellColors.outline, shape),
+    ) {
+        ReadoutWarning(state.availability)
+        ReadoutContent(state)
+    }
+}
+
+@Composable
+private fun ReadoutWarning(availability: ReadoutAvailability) {
+    val (label, background, foreground) = when (availability) {
+        ReadoutAvailability.Stale -> Triple("STALE", Color(0xFFFFD740), Color.Black)
+        ReadoutAvailability.Disconnected -> Triple("DISCONNECTED", Color(0xFFB71C1C), Color.White)
+        ReadoutAvailability.Live, ReadoutAvailability.Unavailable -> return
+    }
+    Text(
+        label,
+        Modifier.fillMaxWidth().background(background).padding(vertical = 4.dp),
+        color = foreground,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun ReadoutContent(state: DigitalReadoutState) {
     val showReadings = state.availability == ReadoutAvailability.Live ||
         state.availability == ReadoutAvailability.Stale
     val workColor = if (state.availability == ReadoutAvailability.Live) ShellColors.text else ShellColors.muted
     val decimals = if (state.inchCoordinates) 4 else 3
-    BoxWithConstraints(
-        modifier.background(ShellColors.frame, shape)
-            .border(1.dp, ShellColors.outline, shape)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
+    BoxWithConstraints(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
         val panelWidth = if (constraints.hasBoundedWidth) maxWidth else 0.dp
         val columns = if (panelWidth >= 450.dp) 2 else 1
         val spacious = panelWidth >= 600.dp
@@ -79,7 +103,14 @@ fun DigitalReadout(state: DigitalReadoutState, modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            ReadoutStatus(state.availability)
+            if (state.availability == ReadoutAvailability.Unavailable) {
+                Text(
+                    "Unavailable",
+                    Modifier.padding(bottom = 4.dp),
+                    color = ShellColors.muted,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
             if (state.axes.isEmpty()) {
                 Text(
                     "No axes available",
@@ -143,22 +174,6 @@ private fun CoordinateSystems(systems: List<String>, activeSystem: String?, widt
             }
         }
     }
-}
-
-@Composable
-private fun ReadoutStatus(availability: ReadoutAvailability) {
-    val (label, color) = when (availability) {
-        ReadoutAvailability.Live -> return
-        ReadoutAvailability.Stale -> "Stale" to MaterialTheme.colorScheme.tertiary
-        ReadoutAvailability.Disconnected -> "Disconnected" to MaterialTheme.colorScheme.error
-        ReadoutAvailability.Unavailable -> "Unavailable" to ShellColors.muted
-    }
-    Text(
-        label,
-        Modifier.padding(bottom = 4.dp),
-        color = color,
-        style = MaterialTheme.typography.labelLarge,
-    )
 }
 
 @Composable
