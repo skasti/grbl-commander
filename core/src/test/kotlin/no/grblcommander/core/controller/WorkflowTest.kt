@@ -282,11 +282,12 @@ class WorkflowTest {
         assertNull(controller.activeOperation.value)
     }
 
-    @Test fun missingQueryReplyEndsSetupEvenAfterItsReplyArrivesLate() = scenario { controller, _ ->
+    @Test fun interruptedSetupDoesNotResumeOnALateReply() = scenario { controller, _ ->
         val transport = ConnectionTestTransport()
-        val session = GrblMachineSession(transport, this, commandTimeout = 150.milliseconds)
+        val session = GrblMachineSession(transport, this)
         controller.connect(session, PostConnectActions())
         assertEquals("\$I\n", transport.nextNonStatusWrite())
+        assertNotNull(controller.activeOperation.value).interrupt("Cancel setup")
         controller.activeOperation.first { it == null }
         controller.state.first { !it.normalCommandsSynchronized }
         transport.emit("ok\n")

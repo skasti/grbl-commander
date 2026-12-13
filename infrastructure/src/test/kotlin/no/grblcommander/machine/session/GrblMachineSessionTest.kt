@@ -166,13 +166,13 @@ class GrblMachineSessionTest {
                 GrblMachineSession(InMemoryTransport(), this, handshakeTimeout = invalid)
             }
             assertFailsWith<IllegalArgumentException> {
-                GrblMachineSession(InMemoryTransport(), this, commandTimeout = invalid)
+                GrblMachineSession(InMemoryTransport(), this, statusQueryTimeout = invalid)
             }
         }
     }
 
     private suspend fun connected(scope: CoroutineScope, transport: InMemoryTransport): GrblMachineSession {
-        val session = GrblMachineSession(transport, scope, commandTimeout = 1.seconds)
+        val session = GrblMachineSession(transport, scope, statusQueryTimeout = 1.seconds)
         session.connect()
         assertEquals("?", transport.writes.receive())
         return session
@@ -344,7 +344,7 @@ class GrblMachineSessionTest {
         }
     }
 
-    @Test fun `large file listing without acknowledgment times out and drains a late error`() = runBlocking<Unit> {
+    @Test fun `large file listing cancelled before acknowledgment and drains a late error`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
@@ -352,7 +352,9 @@ class GrblMachineSessionTest {
                 transport.onWrite = { command ->
                     if (command == "\$F+\n") transport.emit(fileListingLines.joinToString("\n", postfix = "\n"))
                 }
-                assertFailsWith<TimeoutCancellationException> { session.executeLine("\$F+") }
+                val listing = async { session.executeLine("\$F+") }
+                session.state.first { it.lastMessage == fileListingLines.last() }
+                listing.cancelAndJoin()
                 assertEquals("\$F+\n", transport.writes.receive())
                 assertEquals(fileListingLines.last(), session.state.value.lastMessage)
                 assertEquals(Connection.CONNECTED, session.state.value.connection)

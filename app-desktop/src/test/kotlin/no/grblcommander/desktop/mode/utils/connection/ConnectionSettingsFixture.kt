@@ -66,7 +66,6 @@ internal class ConnectionSettingsFixture : AutoCloseable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val preferences = ConnectionTestPreferences()
     var autoStatus = true
-    var commandTimeout = 5.seconds
     val transports = java.util.concurrent.CopyOnWriteArrayList<ConnectionTestTransport>()
     val awaitEntered = AtomicInteger()
     var releaseClose: CompletableDeferred<Unit>? = null
@@ -74,7 +73,7 @@ internal class ConnectionSettingsFixture : AutoCloseable {
         val transport = ConnectionTestTransport().apply { autoStatus = this@ConnectionSettingsFixture.autoStatus }
         transports += transport
         val session = GrblMachineSession(
-            transport, child, handshakeTimeout = 30.seconds, commandTimeout = commandTimeout,
+            transport, child, handshakeTimeout = 30.seconds,
         )
         object : MachineSession by session {
             override suspend fun awaitClosed() {

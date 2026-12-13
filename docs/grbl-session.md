@@ -128,9 +128,9 @@ observation as live.
 ## Handshake and command acknowledgment
 
 `GrblMachineSession` accepts finite, positive `kotlin.time.Duration` values for
-`handshakeTimeout` and `commandTimeout`, each defaulting to five seconds. The
-handshake timeout applies to connect and reset. The command timeout applies to
-normal line execution and explicit status queries once admitted. Connect and
+`handshakeTimeout` and `statusQueryTimeout`, each defaulting to five seconds. The
+handshake timeout applies to connect, reset and Stop recovery. The status query
+timeout applies only to explicit `queryStatus()` calls once admitted. Connect and
 reset wait up to 150 ms for their handshake condition between status requests.
 
 `GrblMachineSession` owns one transport and one reader. It connects by requesting
@@ -143,8 +143,14 @@ the controller state and application admission. Normal lines are
 serialized with one acknowledgment outstanding. `CommandAcknowledgment` reports
 acceptance or an error code, plus all information lines observed during that
 request in receipt order. Response collection has no aggregate line or size
-limit. The command timeout and per-line decoder limit still apply. These lines
-may include unsolicited controller notifications. The acknowledgment is not an
+limit. The per-line decoder limit still applies. These lines may include
+unsolicited controller notifications.
+
+Normal lines have no acknowledgment deadline. A dwell or tool change can delay
+a reply indefinitely. Transport writes remain bounded. Status reports do not
+replace an outstanding `ok` or `error`. If a reply is lost, the caller can
+remain blocked until cancellation, session invalidation or disconnection.
+An acknowledgment is not an
 operation-completion result. Real-time writes bypass normal admission and its
 acknowledgment wait. Writes are serialized per bounded line/real-time byte,
 without holding the write lock during the acknowledgment wait. A caller
@@ -228,7 +234,7 @@ with no known code blocks normal writes until identified or explicitly reset.
 Non-critical alarms interrupt an active line and invalidate already queued lines.
 A transmitted line retains its response slot: `normalCommandsSynchronized` is
 false until that line's late `ok`/`error` is consumed. The same applies to a
-normal-command timeout, cancellation or uncertain write. If no response arrives,
+cancellation of a transmitted line or an uncertain write. If no response arrives,
 `reset()` provides an explicit recovery path.
 An alarm with no outstanding line creates no response expectation. A
 non-critical alarm such as homing-required (11) permits explicitly requested

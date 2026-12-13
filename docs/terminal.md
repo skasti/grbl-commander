@@ -126,5 +126,5 @@ core history are unaffected. Persistent/file logging is not implemented.
 
 In-memory command recall records ordinary command TX handoffs before acknowledgment.
 Local transport rejection removes its exact session/attempt entry. Controller error,
-timeout and uncertain handoff retain it. The command operation still awaits its
+cancellation and uncertain handoff retain it. The command operation still awaits its
 acknowledgment. No synthetic TX echo, automatic retry or replay is introduced.

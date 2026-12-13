@@ -26,7 +26,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class GrblMachineSessionRecoveryTest {
     private suspend fun connected(scope: CoroutineScope, transport: InMemoryTransport): GrblMachineSession {
-        val session = GrblMachineSession(transport, scope, commandTimeout = 1.seconds)
+        val session = GrblMachineSession(transport, scope, statusQueryTimeout = 1.seconds)
         session.connect()
         assertEquals("?", transport.writes.receive())
         return session
@@ -382,7 +382,7 @@ class GrblMachineSessionRecoveryTest {
     @Test fun `missed status report does not prevent a later hold or status query`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
-            val session = GrblMachineSession(transport, this, commandTimeout = 100.milliseconds)
+            val session = GrblMachineSession(transport, this, statusQueryTimeout = 100.milliseconds)
             session.connect()
             assertEquals("?", transport.writes.receive())
             try {

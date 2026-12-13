@@ -28,12 +28,12 @@ class GrblMachineSession(
     private val transport: MachineTransport,
     parentScope: CoroutineScope,
     private val handshakeTimeout: Duration = 5.seconds,
-    private val commandTimeout: Duration = 5.seconds,
+    private val statusQueryTimeout: Duration = 5.seconds,
     communicationBufferCapacity: Int = 256,
 ) : MachineSession {
     init {
         require(handshakeTimeout.isFinite() && handshakeTimeout.isPositive())
-        require(commandTimeout.isFinite() && commandTimeout.isPositive())
+        require(statusQueryTimeout.isFinite() && statusQueryTimeout.isPositive())
     }
 
     private class Pending {
@@ -157,28 +157,26 @@ class GrblMachineSession(
             val request = Pending()
             var locallyRejected = false
             try {
-                withTimeout(commandTimeout) {
-                    writes.withLock {
-                        currentCoroutineContext().ensureActive()
-                        synchronized(gate) {
-                            checkNormalCommands()
-                            if (epoch != commandEpoch) {
-                                throw CommandCorrelationException("Line invalidated before transmission")
-                            }
-                            pending = request
-                            request.transmissionStarted = true
+                writes.withLock {
+                    currentCoroutineContext().ensureActive()
+                    synchronized(gate) {
+                        checkNormalCommands()
+                        if (epoch != commandEpoch) {
+                            throw CommandCorrelationException("Line invalidated before transmission")
                         }
-                        try {
-                            writeObserved(bytes, CommunicationEvent.Category.COMMAND)
-                        } catch (error: Throwable) {
-                            locallyRejected = error is IllegalArgumentException
-                            if (!locallyRejected) onUncertainWrite()
-                            throw error
-                        }
-                        onSent()
+                        pending = request
+                        request.transmissionStarted = true
                     }
-                    request.response.await()
+                    try {
+                        writeObserved(bytes, CommunicationEvent.Category.COMMAND)
+                    } catch (error: Throwable) {
+                        locallyRejected = error is IllegalArgumentException
+                        if (!locallyRejected) onUncertainWrite()
+                        throw error
+                    }
+                    onSent()
                 }
+                request.response.await()
             } catch (error: Throwable) {
                 if (!transport.isConnected) terminate(error)
                 else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
@@ -454,7 +452,7 @@ class GrblMachineSession(
                 state.value.reportSequence
             }
             try {
-                withTimeout(commandTimeout) {
+                withTimeout(statusQueryTimeout) {
                     writeRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
                     val observed = state.first { (it.reportSequence > sequence && it.status != null) || isTerminal(it.connection) }
                     synchronized(gate) {

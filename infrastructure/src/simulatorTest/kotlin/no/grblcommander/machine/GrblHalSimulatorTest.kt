@@ -56,7 +56,6 @@ class GrblHalSimulatorTest {
                 check(process.isAlive) { "Simulator exited with ${process.exitValue()}" }
                 val session = GrblMachineSession(
                     TcpTransport("127.0.0.1", port, connectTimeout = 500.milliseconds), scope,
-                    handshakeTimeout = 5.seconds, commandTimeout = 5.seconds,
                 )
                 try {
                     session.connect()
@@ -190,6 +189,23 @@ class GrblHalSimulatorTest {
                 } finally { simulator.close() }
             }
             assertFalse(simulator.process.isAlive)
+        }
+    }
+
+    @Test fun `a long dwell keeps its acknowledgment until the controller replies`() = runBlocking<Unit> {
+        Simulator(directory).use { simulator ->
+            val session = simulator.connect(this)
+            try {
+                withTimeout(15.seconds) {
+                    if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                    assertTrue(session.executeLine("G4 P6").accepted)
+                    assertTrue(session.state.value.normalCommandsSynchronized)
+                    assertTrue(session.executeLine("\$G").accepted)
+                }
+            } finally {
+                session.close()
+                withContext(NonCancellable) { session.awaitClosed() }
+            }
         }
     }
 

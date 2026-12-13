@@ -418,7 +418,7 @@ class GrblMachineSessionLeaseTest {
     ) = runBlocking {
         withTimeout(5.seconds) {
             val transport = InMemoryTransport(readPollTimeout = 20.milliseconds)
-            val session = GrblMachineSession(transport, this, commandTimeout = 500.milliseconds)
+            val session = GrblMachineSession(transport, this)
             try {
                 session.connect()
                 assertEquals("?", transport.writes.receive())
