@@ -77,7 +77,9 @@ Modal reports do not advance status timestamps, line timing or report sequence.
 | Distance | G90 absolute, G91 incremental |
 | Feed | G93 inverse time, G94 units/minute, G95 units/revolution |
 
-Groups start unknown. Missing and unrecognized words leave each group unchanged.
+Groups start unknown. `GCodeParserState.parse` returns only the groups recognized
+in a single complete report, or `null` when there are none. The session uses
+`merge` to retain previous observations for missing or unrecognized groups.
 Program units do not establish status report units. Clearing status at a startup
 banner, alarm line, lease handover or Stop invalidation clears modal context.
 Session termination clears parser state. A replacement starts independently.

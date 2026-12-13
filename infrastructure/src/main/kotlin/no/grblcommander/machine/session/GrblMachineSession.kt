@@ -603,13 +603,15 @@ class GrblMachineSession(
 
     private fun handleInformationMessage(line: String) {
         currentFirmwareInfo.accept(line)
-        val previous = state.value
-        val parser = previous.parserState.accept(line)
-        if (parser != previous.parserState) {
-            mutableState.value = previous.copy(
-                parserState = parser,
-                status = previous.status?.withWorkCoordinateSystem(parser.activeWorkCoordinateSystem),
-            )
+        GCodeParserState.parse(line)?.let { report ->
+            val previous = state.value
+            val merged = previous.parserState.merge(report)
+            if (merged != previous.parserState) {
+                mutableState.value = previous.copy(
+                    parserState = merged,
+                    status = previous.status?.withWorkCoordinateSystem(merged.activeWorkCoordinateSystem),
+                )
+            }
         }
         if (line == "[FIRMWARE:grblHAL]") grblHalIdentified = true
         if (line == "[MSG:Stop]") {
