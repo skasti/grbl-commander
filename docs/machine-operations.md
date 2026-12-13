@@ -70,9 +70,21 @@ The caller sizes and places the control with its Compose modifier. Narrow
 panels show one axis per row. The axis list scrolls when it exceeds the available
 height, with the WCS row and status still visible. The standalone MDI fixture
 uses the width of the CODE and NUM+ keypads and the space above them. The
-[production MDI workspace](programs-macros-tools.md#local-mdi-editor) uses a
-placeholder. Live DRO integration, placement across modes, and feed,
-spindle and override readouts are planned.
+[production MDI workspace](programs-macros-tools.md#local-mdi-editor) uses the
+shared desktop mapping during editing and execution.
+
+The mapping pairs confirmed firmware axis labels in report order with the
+[session's resolved positions](grbl-session.md#protocol-framing) by index.
+It uses the existing status updates and [Controller freshness policy](controller.md#session-and-execution-ownership).
+While connecting, waiting for a report or missing axis metadata, the panel
+shows unavailable data. A failed or closed connection counts as disconnected.
+No axis labels are inferred from position counts or carried across sessions.
+
+The row offers G54–G59 and includes an extended system when confirmed active.
+Only the reported active system is selected. Report units are unknown to the
+desktop, so the readout uses its three-place default. Modal G20/G21 cannot
+establish report precision. Placement in other modes and feed, spindle and
+override readouts are planned.
 
 ### Planned coordinate editing
 

@@ -40,7 +40,8 @@ when changing visible UI.
 | `terminal-realtime-unavailable`, `terminal-realtime-unconfirmed` | Window-level realtime failure dialogs for an unsent control and an unconfirmed control over Connection Settings |
 | `terminal-acknowledged` | Command acknowledged while simulated execution is Run |
 | `terminal-idle-first-letter` | Idle following Run and the first post-command keypress |
-| `mdi` | New-line draft and saved MDI line with the DRO placeholder and first keypad pages |
+| `mdi` | New-line draft and saved MDI line with live work and machine readings, selected G55 and first keypad pages |
+| `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
 | `mdi-running-display-off` | Running MDI program with all three display toggles off |

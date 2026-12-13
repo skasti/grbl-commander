@@ -26,6 +26,9 @@ The public `Controller` owns one machine session. `state` publishes the
 session's `MachineSnapshot`, including connection health and the timestamp of
 the last observation. `statusIsFresh()` requires a connected snapshot with a
 [fresh observation](grbl-session.md#status-freshness).
+`firmwareInfo` reads build metadata directly from the active session. It
+returns `FirmwareInfo.NotQueried` while closing or without a session. Metadata
+can arrive independently of a status report and is separate from the snapshot.
 `sessionIdentity` identifies the last attempted session and
 `selectedEndpoint` tracks the selected endpoint. `disconnect()` closes the
 connection and retains its endpoint. `reconfigure(endpoint)` selects an

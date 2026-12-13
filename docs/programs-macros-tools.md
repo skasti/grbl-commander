@@ -26,8 +26,10 @@ MDI uses the [G-code editor control](gcode-editor.md) with its default
 line validation, navigation and display softkeys. Saving a line is local.
 Switching modes preserves the buffer, editor state and keypad pages.
 
-The upper-right workspace contains a placeholder digital readout labeled
-`DRO`. Its height is 40% of the workspace height and its width follows a 4:3
+The upper-right workspace shows the read-only
+[digital readout](machine-operations.md#digital-readout-and-work-coordinates)
+during editing and execution. Its height is 40% of the workspace height
+and its width follows a 4:3
 aspect ratio. CODE and NUM+ sit side by side beneath it, to the right of the
 editor, with one grid unit between them.
 

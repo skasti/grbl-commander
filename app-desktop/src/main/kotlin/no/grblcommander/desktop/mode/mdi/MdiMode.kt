@@ -1,8 +1,6 @@
 package no.grblcommander.desktop.mode.mdi
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,6 +13,7 @@ import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
+import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps
@@ -22,8 +21,8 @@ import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
+import no.grblcommander.desktop.ui.digitalReadoutState
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
-import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
@@ -137,6 +136,12 @@ class MdiMode(
         val active by controller.activeOperation.collectAsState(context = Dispatchers.Main)
         val time = rememberCurrentTime()
         val statusFresh = controller.statusIsFresh()
+        // A replacement session may already be ahead of the collected snapshot.
+        val axes = controller.firmwareInfo.axes
+        val readout = currentConnection.digitalReadoutState(
+            axes.takeIf { controller.state.value === currentConnection }.orEmpty(),
+            statusFresh,
+        )
         val run = operation
         val progress = run?.progress?.collectAsState(context = Dispatchers.Main)?.value
         val editingLocked = run != null && active === run
@@ -186,13 +191,7 @@ class MdiMode(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Box(
-                            Modifier.size(droWidth, droHeight).testTag("mdi-dro")
-                                .border(1.dp, ShellColors.accent, RoundedCornerShape(6.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("DRO", style = MaterialTheme.typography.titleMedium)
-                        }
+                        DigitalReadout(readout, Modifier.size(droWidth, droHeight).testTag("mdi-dro"))
                         Row(horizontalArrangement = Arrangement.spacedBy(gridUnit)) {
                             KeyCluster(letters, editor::onKeypadAction)
                             KeyCluster(numbers, editor::onKeypadAction)

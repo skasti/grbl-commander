@@ -1,0 +1,65 @@
+package no.grblcommander.desktop.ui
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import no.grblcommander.desktop.ui.components.controls.ReadoutAvailability
+import no.grblcommander.desktop.ui.components.controls.ReadoutAxis
+import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
+import no.grblcommander.machine.session.MachineSnapshot
+import no.grblcommander.machine.session.MachineSnapshot.Connection
+
+class DigitalReadoutStateTest {
+    private val axes = listOf("Z", "X", "A")
+    private val status = ControllerStatus(
+        executionState = "Idle",
+        machinePosition = listOf(12.0, 4.0),
+        workPosition = listOf(-3.0),
+        workCoordinateOffset = null,
+        fields = emptyMap(),
+        activeWorkCoordinateSystem = WorkCoordinateSystem.G55,
+    )
+    private val connected = MachineSnapshot(Connection.CONNECTED, status)
+
+    @Test fun mapsIndependentReadingsInFirmwareOrder() {
+        val live = connected.digitalReadoutState(axes, fresh = true)
+        assertEquals(ReadoutAvailability.Live, live.availability)
+        assertEquals(
+            listOf(ReadoutAxis("Z", -3.0, 12.0), ReadoutAxis("X", null, 4.0), ReadoutAxis("A", null, null)),
+            live.axes,
+        )
+        assertEquals(listOf("G54", "G55", "G56", "G57", "G58", "G59"), live.availableWorkCoordinateSystems)
+        assertEquals("G55", live.activeWorkCoordinateSystem)
+        assertFalse(live.inchCoordinates)
+        val stale = connected.digitalReadoutState(axes, fresh = false)
+        assertEquals(live.copy(availability = ReadoutAvailability.Stale), stale)
+    }
+
+    @Test fun requiresConfirmedAxesAndWorkSystem() {
+        val unknown = connected.digitalReadoutState(emptyList(), fresh = true)
+        assertTrue(unknown.axes.isEmpty())
+        assertEquals(ReadoutAvailability.Unavailable, unknown.availability)
+        val missing = connected.copy(status = status.copy(activeWorkCoordinateSystem = null))
+        assertNull(missing.digitalReadoutState(axes, fresh = true).activeWorkCoordinateSystem)
+        val extended = connected.copy(status = status.copy(activeWorkCoordinateSystem = WorkCoordinateSystem.G59_2))
+        val live = extended.digitalReadoutState(axes, fresh = true)
+        assertEquals("G59.2", live.activeWorkCoordinateSystem)
+        assertTrue("G59.2" in live.availableWorkCoordinateSystems)
+    }
+
+    @Test fun hidesRetainedReportsOutsideTheConnection() {
+        for (connection in listOf(Connection.DISCONNECTED, Connection.FAILED, Connection.CLOSED, Connection.CONNECTING)) {
+            val state = connected.copy(connection = connection).digitalReadoutState(axes, fresh = false)
+            val expected = if (connection == Connection.CONNECTING) ReadoutAvailability.Unavailable
+                else ReadoutAvailability.Disconnected
+            assertEquals(expected, state.availability)
+            assertNull(state.activeWorkCoordinateSystem)
+            assertTrue(state.axes.all { it.machine == null && it.work == null })
+        }
+        val waiting = connected.copy(status = null).digitalReadoutState(axes, fresh = false)
+        assertEquals(ReadoutAvailability.Unavailable, waiting.availability)
+    }
+}
