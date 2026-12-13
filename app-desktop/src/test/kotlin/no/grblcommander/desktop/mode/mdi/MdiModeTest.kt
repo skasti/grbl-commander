@@ -22,6 +22,13 @@ class MdiModeTest {
             fixture.connect()
             setContent { CommanderApp(fixture.owner, fixture.settings) }
             onNode(hasText("MDI") and hasClickAction()).performClick()
+            onNode(readoutText("No axes available")).assertIsDisplayed()
+            screenshot("mdi-unavailable")
+            fixture.receive("[AXS:3:XYZ]")
+            fixture.report("<Idle|MPos:12,5,-3|WCO:2,1,0|WCS:G55>")
+            waitUntilExactlyOneExists(readoutText("10.000"), timeoutMillis = 5_000)
+            onNode(readoutText("G55")).assertIsSelected()
+            onNode(readoutText("(12.000)")).assertIsDisplayed()
             val input = onNodeWithTag("gcode-input")
             input.performClick().performTextInput("!")
             input.performKeyInput { pressKey(Key.Enter) }
@@ -34,14 +41,12 @@ class MdiModeTest {
             onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("M2")))
             val workspace = onNodeWithTag("mdi-workspace").fetchSemanticsNode().boundsInRoot
             val dro = onNodeWithTag("mdi-dro").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val label = onNodeWithText("DRO", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val firstLetter = onNodeWithTag("keypad-CODE-0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val lastLetter = onNodeWithTag("keypad-CODE-3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val firstNumber = onNodeWithTag("keypad-NUM+-0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val lastNumber = onNodeWithTag("keypad-NUM+-3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
             assertEquals(workspace.height * 0.40f, dro.height, absoluteTolerance = 1f)
-            assertTrue((dro.center - label.center).getDistance() <= 1f)
             assertEquals(lastNumber.right, dro.right)
             assertEquals(dro.height * (4f / 3f), dro.width, absoluteTolerance = 1.5f)
             assertEquals(firstLetter.top, firstNumber.top)
@@ -65,6 +70,22 @@ class MdiModeTest {
             onNodeWithTag("gcode-input").assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
             )
+        }
+    }
+
+    @Test fun `MDI distinguishes stale readings from a disconnected session`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            fixture.report("<Idle|MPos:25,5,1|WCO:1,0,0|WCS:G54>")
+            waitUntilExactlyOneExists(readoutText("STALE"), timeoutMillis = 6_000)
+            onNode(readoutText("24.000")).assertIsDisplayed()
+            screenshot("mdi-stale")
+            runBlocking { fixture.owner.disconnect() }
+            waitUntilExactlyOneExists(readoutText("DISCONNECTED"), timeoutMillis = 5_000)
+            onNode(readoutText("24.000")).assertDoesNotExist()
+            onNode(readoutText("G54")).assertIsNotSelected()
+            screenshot("mdi-disconnected")
         }
     }
 
@@ -103,7 +124,8 @@ class MdiModeTest {
             waitUntil(timeoutMillis = 5_000) {
                 operation.progress.value.sent == 5 && operation.progress.value.acknowledged == 4
             }
-            fixture.report("<Run|Ln:30>")
+            fixture.report("<Run|Ln:30|MPos:18,0,0|WCO:2,0,0|WCS:G54>")
+            waitUntilExactlyOneExists(readoutText("16.000"), timeoutMillis = 5_000)
             val sent = hasTestTag("gcode-sent-line") and hasAnyAncestor(hasTestTag("gcode-line-5"))
             val executing = hasTestTag("gcode-executing-line") and hasAnyAncestor(hasTestTag("gcode-line-3"))
             waitUntil(timeoutMillis = 5_000) {
@@ -340,8 +362,11 @@ class MdiModeTest {
         }
     }
 
+    private fun readoutText(value: String) = hasText(value) and hasAnyAncestor(hasTestTag("mdi-dro"))
+
     private fun ComposeUiTest.openMdi(fixture: ControllerFixture) {
         fixture.connect()
+        fixture.receive("[AXS:3:XYZ]")
         setContent { CommanderApp(fixture.owner, fixture.settings) }
         onNode(hasText("MDI") and hasClickAction()).performClick()
     }

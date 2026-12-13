@@ -1,0 +1,32 @@
+package no.grblcommander.desktop.ui
+
+import no.grblcommander.desktop.ui.components.controls.DigitalReadoutState
+import no.grblcommander.desktop.ui.components.controls.ReadoutAvailability
+import no.grblcommander.desktop.ui.components.controls.ReadoutAxis
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
+import no.grblcommander.machine.session.MachineSnapshot
+import no.grblcommander.machine.session.MachineSnapshot.Connection
+
+private val standardSystems = WorkCoordinateSystem.entries.takeWhile { it <= WorkCoordinateSystem.G59 }
+
+internal fun MachineSnapshot.digitalReadoutState(axes: List<String>, fresh: Boolean): DigitalReadoutState {
+    val observation = status.takeIf { connection == Connection.CONNECTED }
+    val availability = when {
+        connection == Connection.DISCONNECTED || connection == Connection.FAILED || connection == Connection.CLOSED ->
+            ReadoutAvailability.Disconnected
+        observation == null -> ReadoutAvailability.Unavailable
+        !fresh -> ReadoutAvailability.Stale
+        axes.isEmpty() -> ReadoutAvailability.Unavailable
+        else -> ReadoutAvailability.Live
+    }
+    val active = observation?.activeWorkCoordinateSystem
+    val systems = if (active != null && active !in standardSystems) standardSystems + active else standardSystems
+    return DigitalReadoutState(
+        axes = axes.mapIndexed { index, label ->
+            ReadoutAxis(label, observation?.workPosition?.getOrNull(index), observation?.machinePosition?.getOrNull(index))
+        },
+        availability = availability,
+        availableWorkCoordinateSystems = systems.map { it.code },
+        activeWorkCoordinateSystem = active?.code,
+    )
+}
