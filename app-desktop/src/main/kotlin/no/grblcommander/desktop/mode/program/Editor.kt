@@ -51,7 +51,7 @@ class Editor(
         ),
     )
 
-    override val rightKeys = super.rightKeys + mapOf(
+    override val programKeys = mapOf(
         RightSoftKeySlot.R1 to SoftKeyDefinition(
             "Open file", enabled = { available }, action = ::openFile, repeatable = false,
         ),
@@ -59,7 +59,7 @@ class Editor(
             "Save", enabled = { available && writable && modified },
             action = { save() }, repeatable = false,
         ),
-        RightSoftKeySlot.R4 to SoftKeyDefinition(
+        RightSoftKeySlot.R7 to SoftKeyDefinition(
             "Edit", enabled = { available && writable }, active = { editing && available },
             action = { editing = !editing }, repeatable = false,
         ),

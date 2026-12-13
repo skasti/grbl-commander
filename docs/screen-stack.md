@@ -210,6 +210,7 @@ When a bank needs several sets of contextual actions, group related actions
 into pages. Use **F8** to page the bottom bank and **R8** to page the right
 bank when that bank is paginated. The **Next page** softkey shows the current
 page and total, such as **1/2**, and wraps from the last page to the first.
+A named two-page toggle can use a fixed label with selected state on the second page.
 A single page has no paging button. Common actions keep their slots on
 every page.
 

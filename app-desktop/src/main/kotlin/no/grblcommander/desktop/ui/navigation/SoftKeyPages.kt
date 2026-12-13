@@ -9,6 +9,7 @@ class SoftKeyPages<S : SoftKeySlot>(
     pages: List<Map<S, SoftKeyOverride>>,
     nextSlot: S,
     commonKeys: Map<S, SoftKeyOverride> = emptyMap(),
+    nextLabel: String? = null,
 ) {
     init {
         require(pages.isNotEmpty()) { "At least one softkey page is required" }
@@ -24,7 +25,10 @@ class SoftKeyPages<S : SoftKeySlot>(
     val pageCount = pages.size
     private val bindings = pages.mapIndexed { index, page ->
         commonKeys + page + if (pageCount > 1) mapOf(
-            nextSlot to SoftKeyDefinition("Next page\n${index + 1}/$pageCount", action = ::next, repeatable = false),
+            nextSlot to SoftKeyDefinition(
+                nextLabel ?: "Next page\n${index + 1}/$pageCount",
+                action = ::next, active = { nextLabel != null && index != 0 }, repeatable = false,
+            ),
         ) else emptyMap()
     }
 

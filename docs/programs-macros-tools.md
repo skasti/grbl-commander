@@ -17,7 +17,7 @@ In File Explorer, Program supplies the connected CNC's **Controller** folder at 
 configured native folders at R2–R4. The Controller folder lists mounted
 volumes. **Refresh** while viewing that folder rediscovers its volumes.
 
-**R4 Edit** toggles the input and keypads when both the file and its parent
+**R7 Edit** toggles the input and keypads when both the file and its parent
 folder allow writing. Turning it off retains the selection, draft and caret.
 Press **Enter** to commit a line to the program. **R2 Save** writes the
 committed source to the open file, including when editing is off. It is
@@ -41,8 +41,11 @@ Program and MDI each own an independent [G-code editor](gcode-editor.md).
 [digital readout](machine-operations.md#digital-readout-and-work-coordinates).
 The readout occupies 40% of the workspace height with a 4:3 aspect ratio.
 CODE and NUM+ sit side by side beneath it with one grid unit between them.
-Program leaves that space empty in read-only mode. **F5 Previous**, **F6 Next**
-and **R5 Format** work in either mode. Formatting affects only the display.
+Program leaves that space empty in read-only mode. **R4 Previous** and **R5 Next** navigate in either mode.
+**R6 Insert** adds a blank line above the selection when editing.
+**R8 Presentation Options** switches the right bank to display controls.
+R8 stays selected on that page and returns to the main page. Each editor
+retains its page independently. **R5 Format** affects only the display.
 Switching modes retains source, editing state and keypad pages without prompting.
 
 ## Local MDI editor
@@ -68,7 +71,7 @@ Each editor retains its own progress across mode changes. The running editor
 locks edits until its operation ends. Program also disables Open, Save and
 Back during its run, then restores the previous edit mode with the draft and
 unsaved changes intact. Opening another file clears the previous run's status
-and markers. R6 and R7 toggle the executing and sent markers in both modes.
+and markers. On Presentation Options, R6 and R7 toggle the executing and sent markers in both modes.
 
 ![Program running](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-editor-running/1024x720.png)
 
@@ -78,7 +81,14 @@ Idle after an external Cycle Start lets the firmware drain its queued moves.
 F1 is disabled during Run and while a Cycle Start request is pending.
 Controller, the operation and the session validate realtime requests.
 
-F3 opens Soft Reset confirmation. A confirmed reset interrupts the operation.
+F3 and F4 are empty. F5 Home requests `$H` and F6 Unlock requests `$X` through
+the Controller's manual command path in fresh Idle or eligible Alarm states.
+[Session alarm rules](grbl-session.md#alarms-and-command-correlation) still apply.
+Firmware checks the configuration and interlocks. Acknowledgment alone does
+not establish homing or alarm clearance. Neither action triggers another request.
+Failures appear in the editor.
+
+F7 opens Soft Reset confirmation. A confirmed reset interrupts the operation.
 Starting another run requires an explicit Cycle Start.
 
 A rejected or unconfirmed operator realtime command opens an acknowledgment

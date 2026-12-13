@@ -10,7 +10,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.collections.immutable.toPersistentList
 import no.grblcommander.desktop.ui.components.controls.KeypadAction
 import no.grblcommander.desktop.ui.components.controls.editWithKeypad
-import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.machine.protocol.GrblProtocol
 
@@ -54,11 +53,12 @@ class GCodeEditor(
     val canSelectNext get() = selectedLine != null
 
     val softKeys = GCodeEditorSoftKeys(this)
-    val bottomKeys = mapOf(
-        BottomSoftKeySlot.F5 to softKeys.previousLine,
-        BottomSoftKeySlot.F6 to softKeys.nextLine,
-    )
     val rightKeys = mapOf(
+        RightSoftKeySlot.R4 to softKeys.previousLine,
+        RightSoftKeySlot.R5 to softKeys.nextLine,
+        RightSoftKeySlot.R6 to softKeys.insert,
+    )
+    val presentationKeys = mapOf(
         RightSoftKeySlot.R5 to softKeys.format,
         RightSoftKeySlot.R6 to softKeys.executing,
         RightSoftKeySlot.R7 to softKeys.sent,
@@ -92,6 +92,15 @@ class GCodeEditor(
     fun nextLine() {
         val line = selectedLine ?: return
         selectLine((line + 1).takeIf { it <= lines.size })
+    }
+
+    fun insertAbove() {
+        val index = selectedLine?.minus(1) ?: return
+        if (readOnly) return
+        lines = lines.adding(index, "")
+        updateDraft(TextFieldValue())
+        listState.requestScrollToItem(index)
+        keypadFocusRequest++
     }
 
     fun toggleFormat() { autoFormat = !autoFormat }

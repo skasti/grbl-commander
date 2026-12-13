@@ -242,13 +242,13 @@ class FileExplorerTest {
                     ExplorerShell(active, listOf(program, other))
                 }
             }
-            onNodeWithTag("softkey-R4").assertIsNotEnabled()
+            onNodeWithTag("softkey-R7").assertIsNotEnabled()
             openProgram("valid.nc")
             awaitText("valid.nc")
             onNodeWithTag("gcode-line-2").assertTextContains("G0 X0")
-            onNodeWithTag("softkey-R4").assertIsNotEnabled()
+            onNodeWithTag("softkey-R7").assertIsNotEnabled()
             screenshot("program-editor")
-            onNodeWithTag("softkey-F5").performClick()
+            onNodeWithTag("softkey-R4").performClick()
 
             onNodeWithTag("softkey-R1").performClick()
             awaitTag("entry-Protected")
@@ -340,7 +340,7 @@ class FileExplorerTest {
             for (name in listOf("folder.nc", "file.nc", "both.nc")) {
                 openProgram(name)
                 awaitText(name)
-                val edit = onNodeWithTag("softkey-R4")
+                val edit = onNodeWithTag("softkey-R7")
                 if (name == "both.nc") edit.assertIsEnabled() else edit.assertIsNotEnabled()
                 onNodeWithTag("softkey-R2").assertIsNotEnabled()
             }
@@ -363,7 +363,7 @@ class FileExplorerTest {
             }
             openProgram(file.name)
             awaitText(file.name)
-            val edit = onNodeWithTag("softkey-R4")
+            val edit = onNodeWithTag("softkey-R7")
             val save = onNodeWithTag("softkey-R2").assert(hasText("Save"))
             val input = onNodeWithTag("gcode-input")
             val dro = onNodeWithTag("program-dro")
@@ -371,15 +371,20 @@ class FileExplorerTest {
             input.assertDoesNotExist()
             onNodeWithTag("keypad-CODE-0").assertDoesNotExist()
             onNodeWithTag("gcode-line-1").assertTextContains("G0 X0")
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
             onNodeWithTag("softkey-R5").performClick()
             onNodeWithTag("gcode-line-1").assertTextContains("G0X0")
-            onNodeWithTag("softkey-F5").performClick()
-            onNodeWithTag("softkey-F5").performClick()
-            onNodeWithTag("softkey-F6").performClick()
+            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
+            onNodeWithTag("softkey-R4").performClick()
+            onNodeWithTag("softkey-R4").performClick()
+            onNodeWithTag("softkey-R5").performClick()
             onNodeWithTag("gcode-line-2").assertIsSelected()
             save.assertIsNotEnabled()
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
             onNodeWithTag("softkey-R6").performClick().assertIsNotSelected()
             onNodeWithTag("softkey-R7").performClick().assertIsNotSelected()
+            screenshot("program-presentation")
+            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
             screenshot("program-editor-view")
             edit.performClick().assertIsSelected()
             assertEquals(bounds, dro.fetchSemanticsNode().boundsInRoot)
@@ -403,9 +408,11 @@ class FileExplorerTest {
             replaceLastLine("M30")
             save.assertIsNotEnabled()
             replaceLastLine("M2")
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
             onNodeWithTag("softkey-R5").performClick()
             onNodeWithTag("softkey-R6").performClick().assertIsSelected()
             onNodeWithTag("softkey-R7").performClick().assertIsSelected()
+            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
             screenshot("program-editor-edit")
             openProgram("broken.nc")
             awaitText("Unsaved changes")
@@ -413,7 +420,7 @@ class FileExplorerTest {
             awaitText("Could not read broken.nc. Missing.")
             edit.assertIsSelected().performClick()
             save.assertIsEnabled().performClick()
-            waitUntilExactlyOneExists(hasTestTag("softkey-R4") and isEnabled(), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasTestTag("softkey-R7") and isEnabled(), timeoutMillis = 5_000)
             save.assertIsNotEnabled()
             assertEquals("\uFEFFG0X0\r\nM2\r\n", file.contents)
         }
@@ -438,7 +445,7 @@ class FileExplorerTest {
             start.assertIsNotEnabled()
             openProgram(file.name)
             awaitText(file.name)
-            val edit = onNodeWithTag("softkey-R4")
+            val edit = onNodeWithTag("softkey-R7")
             edit.performClick()
             replaceLastLine("N10 G91")
             val input = onNodeWithTag("gcode-input")
@@ -455,7 +462,7 @@ class FileExplorerTest {
             onNodeWithTag("softkey-R1").assertIsNotEnabled()
             onNodeWithTag("softkey-F8").assertIsNotEnabled()
             onNodeWithTag("softkey-F2").assertIsEnabled()
-            onNodeWithTag("softkey-F3").assertIsEnabled()
+            onNodeWithTag("softkey-F7").assertIsEnabled()
             val idle = fixture.transport.statusReport
             fixture.transport.statusReport = "<Run|Ln:10|MPos:12,5,-3|WCO:2,1,0|WCS:G54>"
             runBlocking { fixture.transport.emit("${fixture.transport.statusReport}\nok\n") }
@@ -484,7 +491,7 @@ class FileExplorerTest {
     }
 
     private fun ComposeUiTest.replaceLastLine(text: String) {
-        onNodeWithTag("softkey-F5").performClick()
+        onNodeWithTag("softkey-R4").performClick()
         onNodeWithTag("gcode-input").performTextReplacement(text)
         onNodeWithTag("keypad-NUM+-15").performClick()
     }
@@ -503,7 +510,7 @@ class FileExplorerTest {
             }
             openProgram(first.name)
             awaitText(first.name)
-            val edit = onNodeWithTag("softkey-R4")
+            val edit = onNodeWithTag("softkey-R7")
             val back = onNodeWithTag("softkey-F8")
             edit.performClick()
             replaceLastLine("G1X5")

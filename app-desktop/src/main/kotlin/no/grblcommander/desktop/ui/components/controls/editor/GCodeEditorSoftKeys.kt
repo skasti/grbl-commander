@@ -9,6 +9,10 @@ class GCodeEditorSoftKeys internal constructor(editor: GCodeEditor) {
     val nextLine = SoftKeyDefinition(
         "↓\nNext", action = editor::nextLine, enabled = { editor.canSelectNext },
     )
+    val insert = SoftKeyDefinition(
+        "Insert", action = editor::insertAbove, enabled = { !editor.readOnly && editor.selectedLine != null },
+        repeatable = false,
+    )
     val format = SoftKeyDefinition(
         "💄\nFormat", action = editor::toggleFormat, active = { editor.autoFormat }, repeatable = false,
     )

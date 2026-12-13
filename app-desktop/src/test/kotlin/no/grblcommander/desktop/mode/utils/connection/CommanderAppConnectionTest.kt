@@ -3,6 +3,13 @@ package no.grblcommander.desktop.mode.utils.connection
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import java.util.UUID
+import java.util.prefs.Preferences
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,13 +24,6 @@ import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import java.util.UUID
-import java.util.prefs.Preferences
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class CommanderAppConnectionTest {
@@ -116,17 +116,17 @@ class CommanderAppConnectionTest {
             onNodeWithContentDescription("GRBL Commander splash screen").assertIsDisplayed()
             onNodeWithTag("softkey-F1").assertTextContains("F1")
                 .assertTextContains("Open editor").assertIsEnabled()
-            val unassignedSlots = (2..8).map { "F$it" } + (1..7).map { "R$it" }
+            val unassignedSlots = (2..8).map { "F$it" } + (1..8).map { "R$it" }
             for (slot in unassignedSlots) {
                 onNodeWithTag("softkey-$slot").assertIsDisplayed().assertTextContains(slot).assertIsNotEnabled()
             }
             val viewport = onRoot().getUnclippedBoundsInRoot()
             val firstKey = onNodeWithTag("softkey-F1").getUnclippedBoundsInRoot()
-            val lastRightKey = onNodeWithTag("softkey-R7").getUnclippedBoundsInRoot()
+            val lastRightKey = onNodeWithTag("softkey-R8").getUnclippedBoundsInRoot()
             assertEquals(8.dp, firstKey.left - viewport.left)
             assertEquals(8.dp, viewport.right - lastRightKey.right)
             assertEquals(8.dp, viewport.bottom - lastRightKey.bottom)
-            assertEquals(firstKey.bottom, lastRightKey.bottom, "R7 aligns with the bottom softkeys")
+            assertEquals(firstKey.bottom, lastRightKey.bottom, "R8 aligns with the bottom softkeys")
             screenshot("welcome")
             onNodeWithContentDescription("Util").performClick().assertIsSelected()
             onNodeWithText("R1").assertDoesNotExist()

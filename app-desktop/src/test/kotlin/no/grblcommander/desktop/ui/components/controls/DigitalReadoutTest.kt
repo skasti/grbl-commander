@@ -170,7 +170,6 @@ private fun ReadoutFixture(state: DigitalReadoutState) {
     val editor = remember { GCodeEditor(listOf("G90", "G0 X0 Y0", "G1 X20 F480", "G1 Y15", "M2")) }
     val stack = remember {
         ScreenStack(object : Screen<Unit>(Unit) {
-            override val bottomKeys = editor.bottomKeys
             override val rightKeys = editor.rightKeys
 
             @Composable override fun Content() = Unit

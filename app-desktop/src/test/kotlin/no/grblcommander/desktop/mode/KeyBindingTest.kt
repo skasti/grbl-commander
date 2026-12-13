@@ -61,8 +61,14 @@ class KeyBindingTest {
             runBlocking { repeat(300) { f.transport.emit("[EXT:$it]\n") } }
             waitUntil(timeoutMillis = 5_000) { f.owner.diagnosticSnapshot().any { it.event.text == "[EXT:299]" } }
             waitUntil(timeoutMillis = 5_000) { f.terminal.history.any { it.event.text == "[EXT:299]" } }
-            onNodeWithTag("softkey-F5").performClick()
+            onNodeWithTag("softkey-R4").performClick()
             onNodeWithTag("gcode-input").performTextReplacement("unfinished")
+            onNodeWithTag("gcode-input").performKeyInput {
+                keyDown(Key.ShiftLeft)
+                pressKey(Key.F8)
+                keyUp(Key.ShiftLeft)
+            }
+            onNodeWithTag("softkey-R8").assertIsSelected()
             runOnIdle { active = f.util }
             onNodeWithText("CODE 2/2 ▸").assertExists()
             onNodeWithText("NUM+ 2/2 ▸").assertExists()
@@ -93,6 +99,7 @@ class KeyBindingTest {
             onNodeWithTag("softkey-R6").assertIsNotSelected()
             onNodeWithText("⌨\nTerminal").assertDoesNotExist()
             runOnIdle { active = mdi }
+            onNodeWithTag("softkey-R8").assertIsSelected().performClick().assertIsNotSelected()
             onNodeWithTag("gcode-line-1").assertIsSelected()
             onNodeWithTag("gcode-input").assertPromptText("unfinished")
         }
