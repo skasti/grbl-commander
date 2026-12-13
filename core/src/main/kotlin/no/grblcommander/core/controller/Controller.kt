@@ -98,9 +98,12 @@ class Controller(
         val reset = resetConfigured && intent == ConnectionIntent.MANUAL
         val suppressed = resetConfigured && intent == ConnectionIntent.STARTUP
         check(!reset || resetConfirmed) { "Confirm controller reset for this connection attempt" }
+        val fullStatus = actions?.fullStatus == true
         val queries = actions?.queries().orEmpty()
         replace(endpoint, intent, createSetup = {
-            if (resetConfigured || queries.isNotEmpty()) postConnectOperation(reset, queries, suppressed) else null
+            if (resetConfigured || fullStatus || queries.isNotEmpty()) {
+                postConnectOperation(reset, queries, suppressed, fullStatus)
+            } else null
         }, create = create)
     }
 

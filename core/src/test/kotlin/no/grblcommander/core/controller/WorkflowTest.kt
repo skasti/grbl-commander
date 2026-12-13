@@ -14,6 +14,7 @@ import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.PostConnectActions
+import no.grblcommander.core.connection.noPostConnectActions
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.firmware.FirmwareOption
 import no.grblcommander.machine.firmware.FirmwarePlugin
@@ -136,6 +137,14 @@ class WorkflowTest {
         }
     }
 
+    @Test fun fullStatusCanRunAloneWithoutAnAcknowledgment() = scenario { controller, _ ->
+        val transport = ConnectionTestTransport()
+        val actions = noPostConnectActions().copy(fullStatus = true)
+        controller.connect(GrblMachineSession(transport, this), actions)
+        controller.activeOperation.first { it == null }
+        assertEquals(listOf("\u0087"), transport.drainWrites().filterNot { it == "?" })
+    }
+
     @Test fun ordinaryPostConnectQueryPublishesFullFirmwareInfoForItsSession() = scenario { controller, _ ->
         val transport = ConnectionTestTransport()
         val session = GrblMachineSession(transport, this)
@@ -169,8 +178,9 @@ class WorkflowTest {
     @Test fun configuredResetKeepsSetupReservedAndStartsQueriesOnItsNewEpoch() = scenario { controller, _ ->
         val transport = ConnectionTestTransport()
         val session = GrblMachineSession(transport, this)
-        controller.connect(session, PostConnectActions(resetController = true), resetConfirmed = true)
+        controller.connect(session, PostConnectActions(resetController = true, fullStatus = true), resetConfirmed = true)
         assertEquals("\u0018", transport.nextNonStatusWrite())
+        assertEquals("\u0087", transport.nextNonStatusWrite())
         assertEquals("\$I\n", transport.nextNonStatusWrite())
         val setup = assertNotNull(controller.activeOperation.value)
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }

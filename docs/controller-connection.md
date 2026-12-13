@@ -38,7 +38,8 @@ JVM per-user preferences, at node `no/grblcommander/controller`, key `endpoint`.
 The v2 record retains v1 endpoint fields and adds post-connect choices and the complete
 saved form, including unselected transport fields. Valid v1 records remain readable
 with explicit DTR/RTS preserved. Missing post-connect fields use normal defaults
-only for v1. Incomplete/invalid v2 records restore defaults. The endpoint field names and representation are stable. Storage does not interpret or
+only for v1, except that a missing `post.fullStatus` defaults to off in both versions.
+Other incomplete or invalid v2 records restore defaults. The endpoint field names and representation are stable. Storage does not interpret or
 validate endpoint models. This small string boundary keeps infrastructure
 independent of core without duplicating models or introducing a repository
 framework. Storage/flush failures propagate through core. Core dispatches storage
@@ -74,7 +75,7 @@ against repeated activation.
 
 ## Post-connect policy and connection drafts
 
-Both endpoint types use `PostConnectActions`. Reset defaults off. Firmware info
+Both endpoint types use `PostConnectActions`. Reset and the grblHAL full status request default off. Firmware info
 defaults to $I, and $# and $G queries default on. Desktop requires consent for
 each manually requested reset. The Controller reserves its
 [post-connect workflow](machine-operations.md#manual-commands-and-post-connect-work)
@@ -150,7 +151,8 @@ values immediately or asks before discarding changed values. Initial values use
 the [serial defaults](#application-connection-ownership).
 
 The shared Post-Connect Actions screen uses F1 reset Off/On, F2 firmware info
-Off → $I → $I+ → Off, F3 parameters $#, F4 parser state $G, F7 Save & return
+Off → $I → $I+ → Off, F3 parameters $#, F4 parser state $G, F5 Full status Off/On,
+F7 Save & return
 and F8 Cancel. Initial values follow the [post-connect defaults](#post-connect-policy-and-connection-drafts).
 Saving returns choices to the parent draft. Cancellation discards local edits.
 The screen shows the reset consequences. Manual connection with reset selected

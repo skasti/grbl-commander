@@ -6,6 +6,7 @@ data class PostConnectActions(
     val firmwareInfo: FirmwareInfo = FirmwareInfo.BASIC,
     val parameters: Boolean = true,
     val parserState: Boolean = true,
+    val fullStatus: Boolean = false,
 ) {
     enum class FirmwareInfo(val command: String?) { OFF(null), BASIC("\$I"), EXTENDED("\$I+") }
     fun queries(): List<String> = buildList {

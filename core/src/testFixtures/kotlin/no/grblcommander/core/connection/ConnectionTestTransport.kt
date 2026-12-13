@@ -44,11 +44,12 @@ class ConnectionTestTransport : MachineTransport {
             throw IOException("write failed")
         }
         localWriteFailure?.let { localWriteFailure = null; throw it }
-        val text = bytes.decodeToString()
+        val fullStatus = bytes.contentEquals(byteArrayOf(0x87.toByte()))
+        val text = if (fullStatus) "\u0087" else bytes.decodeToString()
         writes.send(text)
         onWrite?.invoke(text)
         if (text == "\u0018" && autoReset) emit("GrblHAL 1.1f ['$' for help]\r\n")
-        if ((text == "?" || bytes.contentEquals(byteArrayOf(0x87.toByte()))) && autoStatus) emit("$statusReport\r\n")
+        if ((text == "?" || fullStatus) && autoStatus) emit("$statusReport\r\n")
     }
     suspend fun emit(text: String) { input.send(text.toByteArray()) }
     fun disconnect() { connected = false; input.close() }
