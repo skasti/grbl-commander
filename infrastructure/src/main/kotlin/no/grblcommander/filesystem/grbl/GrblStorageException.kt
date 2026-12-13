@@ -18,5 +18,9 @@ class GrblStorageException internal constructor(
         MALFORMED_RESPONSE,
         INVALID_PATH,
         RESTORE_FAILED,
+        FILE_EXISTS,
+        FILE_NOT_FOUND,
+        TRANSFER_FAILED,
+        WRITE_UNCONFIRMED,
     }
 }

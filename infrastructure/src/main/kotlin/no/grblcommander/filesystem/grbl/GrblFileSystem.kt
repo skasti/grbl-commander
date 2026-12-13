@@ -21,6 +21,9 @@ import no.grblcommander.machine.session.MachineSession
 
 private enum class StorageProtocol { VFS, LEGACY_SD }
 
+private const val LEGACY_YMODEM_PATH_LENGTH = 31 // Space for a NUL in the firmware's 32-byte field.
+private const val VFS_YMODEM_PATH_LENGTH = 1012 // A 1 KiB block zero also holds the length and two NULs.
+
 private fun storageProtocol(info: FirmwareInfo): StorageProtocol {
     val plugins = info.plugins.orEmpty()
     if (FirmwarePlugin("FS stream", "1.17") in plugins) return StorageProtocol.VFS
@@ -39,6 +42,7 @@ private fun storageProtocol(info: FirmwareInfo): StorageProtocol {
 /** Filesystem handles and directory navigation for a single machine session. */
 class GrblFileSystem(private val session: MachineSession) {
     private val directoryAccess = Mutex()
+    private val ymodem = GrblYModem(session)
 
     val root: Folder = object : Folder {
         override val name = "Controller"
@@ -49,7 +53,7 @@ class GrblFileSystem(private val session: MachineSession) {
         override suspend fun list(): List<Folder> = discoverRoots(parent = this)
 
         override suspend fun createFile(name: String, content: ByteArray): File =
-            throw NotImplementedError("Creating controller files is not implemented")
+            throw NotImplementedError("The Controller folder only lists mounted volumes")
 
         override suspend fun createFolder(name: String): Folder =
             throw NotImplementedError("Creating controller folders is not implemented")
@@ -57,18 +61,18 @@ class GrblFileSystem(private val session: MachineSession) {
 
     suspend fun discoverRoots(): List<Folder> = discoverRoots(parent = null)
 
-    private suspend fun discoverRoots(parent: Folder?): List<Folder> {
+    private suspend fun discoverRoots(parent: Folder?): List<Folder> = directoryAccess.withLock {
         val epoch = session.normalCommandEpoch
         val protocol = storageProtocol(session.firmwareInfo)
         val paths = when (protocol) {
             StorageProtocol.VFS -> GrblStorageReports.mounts(session.request("\$FI", epoch))
             StorageProtocol.LEGACY_SD -> {
                 session.legacyEntries(epoch) // Verify the command even when the card reports no files.
-                listOf("/")
+                listOf(GrblStorageReports.Mount("FatFs", "/"))
             }
         }
-        val hasMountedRoot = "/" in paths
-        return paths.map { GrblFolder(it, it, parent, protocol, hasMountedRoot) }
+        val hasMountedRoot = paths.any { it.path == "/" }
+        paths.map { GrblFolder(it.path, it.path, parent, protocol, hasMountedRoot, it) }
     }
 
     private suspend fun readEntries(epoch: Long) = GrblStorageReports.entries(session.request("\$F+", epoch))
@@ -151,7 +155,7 @@ class GrblFileSystem(private val session: MachineSession) {
             val name = parts.first()
             if (name !in children) {
                 children[name] = if (parts.size > 1 || size == null) {
-                    GrblFolder(prefix + name, name, folder, folder.protocol, folder.hasMountedRoot)
+                    GrblFolder(prefix + name, name, folder, folder.protocol, folder.hasMountedRoot, folder.mount)
                 } else {
                     GrblFile(name, size, folder)
                 }
@@ -167,39 +171,131 @@ class GrblFileSystem(private val session: MachineSession) {
     private fun directoryPathSupported(path: String): Boolean =
         '\\' !in path && GrblProtocol.commandValidationError("\$CWD=$path") == null
 
+    private suspend fun writeFile(folder: GrblFolder, name: String, content: ByteArray, replace: Boolean): File =
+        directoryAccess.withLock {
+            if (!folder.supportsWrite()) unsupportedTransfer("Writing")
+            val path = folder.childPath(name)
+            if (!folder.writePathSupported(name)) {
+                throw GrblStorageException(Kind.INVALID_PATH, "Cannot write controller path: $path")
+            }
+
+            if (!replace && folder.protocol == StorageProtocol.VFS && !GrblStorageReports.canReportFile(path, name)) {
+                throw GrblStorageException(
+                    Kind.INVALID_PATH,
+                    "Cannot create $path because the controller may omit an existing file from its listing",
+                )
+            }
+
+            val epoch = session.normalCommandEpoch
+            val listing = when (folder.protocol) {
+                StorageProtocol.VFS -> {
+                    verifyMount(folder.mount, path, epoch)
+                    listCurrent(folder, epoch)
+                }
+                StorageProtocol.LEGACY_SD -> listLegacy(folder, epoch)
+            }
+            val existing = listing.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            if (!replace && existing != null) {
+                throw GrblStorageException(Kind.FILE_EXISTS, "A controller entry already exists at $path")
+            }
+            if (replace && existing !is File) {
+                throw GrblStorageException(Kind.FILE_NOT_FOUND, "No controller file to replace at $path")
+            }
+
+            ymodem.send(path, content, epoch)
+            GrblFile(name, content.size.toLong(), folder)
+        }
+
+    private suspend fun verifyMount(expected: GrblStorageReports.Mount, target: String, epoch: Long) {
+        // Retained handles can outlive a mount. The deepest mount owns an absolute path.
+        val actual = GrblStorageReports.mounts(session.request("\$FI", epoch))
+            .filter { target == it.path || target.startsWith(it.path.trimEnd('/') + "/") }
+            .maxByOrNull { it.path.length }
+        if (actual?.path != expected.path || !actual.name.equals(expected.name, ignoreCase = true)) {
+            throw GrblStorageException(Kind.NOT_MOUNTED, "The ${expected.name} mount at ${expected.path} changed")
+        }
+    }
+
+    private fun unsupportedTransfer(action: String): Nothing =
+        throw GrblStorageException(Kind.UNSUPPORTED, "$action files is unavailable on this controller storage")
+
     private inner class GrblFolder(
         val path: String,
         override val name: String,
         override val folder: Folder?,
         val protocol: StorageProtocol,
         val hasMountedRoot: Boolean,
+        val mount: GrblStorageReports.Mount,
     ) : Folder {
         override val modifiedAt = null
         override val permissions = Permissions(
-            read = protocol == StorageProtocol.LEGACY_SD || directoryPathSupported(path), write = false, delete = false,
+            read = protocol == StorageProtocol.LEGACY_SD || directoryPathSupported(path),
+            write = supportsWrite() && (protocol == StorageProtocol.LEGACY_SD || directoryPathSupported(path)),
+            delete = false,
         )
 
-        override suspend fun list(): List<FileSystemEntry> = when (protocol) {
-            StorageProtocol.VFS -> directoryAccess.withLock { listCurrent(this, session.normalCommandEpoch) }
-            StorageProtocol.LEGACY_SD -> listLegacy(this, session.normalCommandEpoch)
+        override suspend fun list(): List<FileSystemEntry> = directoryAccess.withLock {
+            val epoch = session.normalCommandEpoch
+            when (protocol) {
+                StorageProtocol.VFS -> listCurrent(this, epoch)
+                StorageProtocol.LEGACY_SD -> listLegacy(this, epoch)
+            }
+        }
+
+        fun childPath(name: String) = path.trimEnd('/') + "/" + name
+
+        fun supportsRead() =
+            protocol == StorageProtocol.VFS && (mount.isFatFs || mount.isLittleFs) &&
+                session.firmwareInfo.enabled(OptionKey.YModem)
+
+        fun supportsWrite() = mount.isFatFs && session.firmwareInfo.enabled(OptionKey.YModem)
+
+        fun writePathSupported(name: String): Boolean {
+            val target = childPath(name)
+            val maxLength = when (protocol) {
+                StorageProtocol.LEGACY_SD -> LEGACY_YMODEM_PATH_LENGTH
+                StorageProtocol.VFS -> VFS_YMODEM_PATH_LENGTH
+            }
+            return name.isNotBlank() && name.first() != ' ' && name.last() !in ". " &&
+                name.none { it in "/:*?\"<>|" } && target.all { it.code in 32..126 && it != '\\' } &&
+                ':' !in target && target.length <= maxLength
         }
 
         override suspend fun createFile(name: String, content: ByteArray): File =
-            throw NotImplementedError("Creating controller files is not implemented")
+            writeFile(this, name, content, replace = false)
 
         override suspend fun createFolder(name: String): Folder =
             throw NotImplementedError("Creating controller folders is not implemented")
     }
 
-    private class GrblFile(override val name: String, override val size: Long, override val folder: Folder) : File {
+    private inner class GrblFile(
+        override val name: String,
+        override val size: Long,
+        override val folder: GrblFolder,
+    ) : File {
+        private val path = folder.childPath(name)
         override val modifiedAt = null
         override val extension = if (name.lastIndexOf('.') > 0) FileExtension(name.substringAfterLast('.'))
         else FileExtension.NONE
-        override val permissions = Permissions(read = false, write = false, delete = false)
+        override val permissions = Permissions(
+            read = folder.supportsRead() && ymodem.supportsReceivePath(path),
+            write = folder.permissions.write && folder.writePathSupported(name),
+            delete = false,
+        )
 
-        override suspend fun load(): ByteArray = throw NotImplementedError("Loading controller files is not implemented")
-        override suspend fun save(content: ByteArray): Unit =
-            throw NotImplementedError("Saving controller files is not implemented")
+        override suspend fun load(): ByteArray = directoryAccess.withLock {
+            if (!folder.supportsRead()) unsupportedTransfer("Reading")
+            if (!ymodem.supportsReceivePath(path)) {
+                throw GrblStorageException(Kind.INVALID_PATH, "Cannot read controller path: $path")
+            }
+            val epoch = session.normalCommandEpoch
+            verifyMount(folder.mount, path, epoch)
+            ymodem.receive(path, epoch)
+        }
+
+        override suspend fun save(content: ByteArray) {
+            writeFile(folder, name, content, replace = true)
+        }
 
         override suspend fun delete(): Unit = throw NotImplementedError("Deleting controller files is not implemented")
     }
@@ -219,7 +315,7 @@ private suspend fun MachineSession.request(command: String, epoch: Long): List<S
     return reply.responseLines
 }
 
-private fun reject(command: String, code: Int): Nothing {
+internal fun reject(command: String, code: Int): Nothing {
     val kind = when (code) {
         3, 53 -> Kind.UNSUPPORTED
         60, 61, 62, 84 -> Kind.MEDIA_ERROR
