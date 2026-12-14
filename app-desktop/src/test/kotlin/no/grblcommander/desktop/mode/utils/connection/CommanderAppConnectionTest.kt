@@ -70,7 +70,7 @@ class CommanderAppConnectionTest {
             val detail = checkNotNull(settings.startupError.value)
             onNodeWithText(detail).assertDoesNotExist()
             onNodeWithContentDescription("Util").performClick()
-            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithTag("softkey-R8").performClick()
             onNodeWithText(detail).performScrollTo().assertIsDisplayed()
             assertNull(owner.sessionIdentity.value)
         } finally {
@@ -94,7 +94,7 @@ class CommanderAppConnectionTest {
             onNodeWithText("Startup endpoint unavailable", substring = true).assertDoesNotExist()
             onNodeWithTag("terminal-prompt").assertDoesNotExist() // Program mode was not replaced.
             onNodeWithContentDescription("Util").performClick()
-            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithTag("softkey-R8").performClick()
             waitUntil(timeoutMillis = 5_000) {
                 runCatching { onNodeWithText("Startup endpoint unavailable", substring = true).assertExists() }.isSuccess
             }
@@ -127,7 +127,7 @@ class CommanderAppConnectionTest {
             screenshot("welcome")
             onNodeWithContentDescription("Util").performClick().assertIsSelected()
             onNodeWithText("R1").assertDoesNotExist()
-            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithTag("softkey-R8").performClick()
             waitUntil(timeoutMillis = 5_000) {
                 runCatching { onNodeWithTag("softkey-F7").assertIsEnabled() }.isSuccess
             }
@@ -145,7 +145,7 @@ class CommanderAppConnectionTest {
             onNodeWithText("Program", substring = true).performClick()
             onNodeWithContentDescription("Util").performClick()
             onNodeWithText("controller.example").assertExists()
-            onRoot().performKeyInput { keyDown(Key.ShiftLeft); pressKey(Key.F7); keyUp(Key.ShiftLeft) }
+            onRoot().performKeyInput { keyDown(Key.ShiftLeft); pressKey(Key.F8); keyUp(Key.ShiftLeft) }
             onNodeWithTag("terminal-prompt").assertExists()
             onNodeWithText("Hostname / IP address").assertDoesNotExist()
             runOnIdle { assertEquals(0, opened) }

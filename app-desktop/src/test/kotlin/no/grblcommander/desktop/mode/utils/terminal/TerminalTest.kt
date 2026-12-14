@@ -90,6 +90,8 @@ class TerminalTest {
             f.connect(); hostApplication(f)
             onNodeWithText("CODE 1/2 ▸").assertExists()
             onNodeWithText("NUM+ 1/2 ▸").assertExists()
+            onNodeWithTag("softkey-R7").assert(hasText("Follow", substring = true))
+            onNodeWithTag("softkey-R8").assert(hasText("Connection", substring = true))
             screenshot("terminal")
             for (label in listOf("Cycle Start (~)", "Feed Hold (!)")) {
                 val layouts = mutableListOf<TextLayoutResult>()
@@ -316,7 +318,7 @@ class TerminalTest {
             }
             onNodeWithTag("softkey-F2").performClick()
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
-            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithTag("softkey-R8").performClick()
             onNodeWithText("Controller connection").assertIsDisplayed()
             releaseWrite.complete(Unit)
 
@@ -401,20 +403,20 @@ class TerminalTest {
             waitUntil(timeoutMillis = 5_000) { f.terminal.history.any { it.event.text == "[LINE:99]" } }
             onNodeWithText("[LINE:99]", substring = true).assertExists()
             onNodeWithTag("terminal-log").performTouchInput { swipeDown() }
-            onNodeWithTag("softkey-R6").assertIsNotSelected()
+            onNodeWithTag("softkey-R7").assertIsNotSelected()
             runOnIdle { assertEquals("", f.terminal.prompt.text) } // Scrolling must not edit the prompt.
             runBlocking { f.transport.emit("[LINE:latest]\n") }
             waitUntil(timeoutMillis = 5_000) { f.owner.diagnosticSnapshot().any { it.event.text == "[LINE:latest]" } }
-            onNodeWithTag("softkey-R6").assertIsNotSelected().performClick()
-            onNodeWithTag("softkey-R6").assertIsSelected()
+            onNodeWithTag("softkey-R7").assertIsNotSelected().performClick()
+            onNodeWithTag("softkey-R7").assertIsSelected()
             onNodeWithText("[LINE:latest]", substring = true).assertExists()
             onNodeWithTag("terminal-log").performTouchInput { swipeDown() }
-            onNodeWithTag("softkey-R6").assertIsNotSelected()
+            onNodeWithTag("softkey-R7").assertIsNotSelected()
             repeat(10) {
-                if (!f.util.softKeyDefinition(RightSoftKeySlot.R6)!!.active())
+                if (!f.util.softKeyDefinition(RightSoftKeySlot.R7)!!.active())
                     onNodeWithTag("terminal-log").performTouchInput { swipeUp() }
             }
-            onNodeWithTag("softkey-R6").assertIsSelected() // Returning to bottom restores Follow.
+            onNodeWithTag("softkey-R7").assertIsSelected() // Returning to bottom restores Follow.
             runBlocking { f.transport.emit("[LINE:after-bottom]\n") }
             waitUntil(timeoutMillis = 5_000) { f.terminal.history.lastOrNull()?.event?.text == "[LINE:after-bottom]" }
             onNodeWithText("[LINE:after-bottom]", substring = true).assertExists()

@@ -36,7 +36,7 @@ class ConnectionInlineEditorsTest {
         ConnectionSettingsFixture().use { fixture ->
             val screen = openConnectionSettings(fixture)
             onNodeWithTag("softkey-F2").performClick()
-            onNodeWithTag("softkey-R7").assertIsNotEnabled()
+            onNodeWithTag("softkey-R8").assertIsNotEnabled()
             onNodeWithText("Controller connection").assertIsDisplayed()
             val field = onNodeWithTag("connection-field-input").assertIsFocused().getUnclippedBoundsInRoot()
             val first = onNodeWithTag("keypad-QWERTY-0").getUnclippedBoundsInRoot()
@@ -103,7 +103,7 @@ class ConnectionInlineEditorsTest {
             onNodeWithTag("softkey-F7").performClick()
             runOnIdle { assertEquals("12", screen.draft.tcpPort); assertTrue(fixture.transports.isEmpty()) }
             onNodeWithTag("keypad-NUM-8").assertDoesNotExist()
-            onNodeWithTag("softkey-R7").assertIsEnabled()
+            onNodeWithTag("softkey-R8").assertIsEnabled()
         }
     }
 

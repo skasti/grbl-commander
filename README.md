@@ -40,7 +40,7 @@ Download the installer for your system from the
 | RPM-based Linux (x86-64) | On systems with DNF, run `sudo dnf install ./<downloaded-file>.rpm` with the actual filename. | Open **grbl-commander** from the application menu or run `/opt/grbl-commander/bin/grbl-commander`. |
 | Windows (x86-64) | Open the `.msi` and follow the installer prompts. Windows may show an unknown-publisher warning because the package is unsigned. | Open **GRBL Commander** in the Start menu. |
 
-To connect, open **⚙ Util → R7 Connection**, choose Serial or TCP, enter the
+To connect, open **⚙ Util → R8 Connection**, choose Serial or TCP, enter the
 controller's connection details, and select **F6 Connect**. See the
 [connection form guide](docs/controller-connection.md#connection-form) for
 settings and navigation.
