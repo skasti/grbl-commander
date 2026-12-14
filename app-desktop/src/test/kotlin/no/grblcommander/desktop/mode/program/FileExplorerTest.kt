@@ -166,7 +166,12 @@ class FileExplorerTest {
 
         awaitTag("entry-local.nc")
         onNodeWithTag("softkey-R1").assertIsSelected()
-        onNodeWithTag("softkey-R4").assert(hasText("Controller")).performClick()
+        onNodeWithTag("softkey-R4").assert(hasText("Controller"))
+        onNodeWithTag("workspace").performKeyInput {
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.F4)
+            keyUp(Key.ShiftLeft)
+        }
         awaitTag("tree-Jobs")
         onNodeWithTag("softkey-R1").assert(hasText("Workshop"))
         onNodeWithTag("softkey-R2").assert(hasText("Removable"))
@@ -180,11 +185,7 @@ class FileExplorerTest {
         onNodeWithTag("softkey-F1").assertIsEnabled()
         screenshot("program-explorer")
 
-        onNodeWithTag("workspace").performKeyInput {
-            keyDown(Key.ShiftLeft)
-            pressKey(Key.F1)
-            keyUp(Key.ShiftLeft)
-        }
+        onNodeWithTag("softkey-R1").performClick()
         awaitTag("entry-local.nc")
         onNodeWithTag("softkey-R1").assertIsSelected()
         onNodeWithTag("entry-housing.nc").assertDoesNotExist()
@@ -208,7 +209,9 @@ class FileExplorerTest {
         onNodeWithTag("tree-Archived").assertDoesNotExist()
         onNodeWithContentDescription("Expand Jobs").performClick()
         onNodeWithTag("tree-Archived").assertExists()
+        waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
         onNodeWithTag("workspace").performKeyInput { pressKey(Key.F1) }
+        awaitText("Caller")
         runOnIdle {
             assertSame(controllerFile, results.single())
             assertEquals(0, controllerFile.reads)
