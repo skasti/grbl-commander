@@ -90,8 +90,8 @@ class Terminal(
     private var filtersOpen by mutableStateOf(false)
     private var copySelection by mutableStateOf<(() -> Unit)?>(null)
     override val rightKeys = mapOf(
-        RightSoftKeySlot.R6 to SoftKeyDefinition("⏬\nFollow", action = { follow = !follow }, active = { follow }, repeatable = false),
-        RightSoftKeySlot.R7 to SoftKeyDefinition("🔗\nConnection", action = ::openConnection, repeatable = false),
+        RightSoftKeySlot.R7 to SoftKeyDefinition("⏬\nFollow", action = { follow = !follow }, active = { follow }, repeatable = false),
+        RightSoftKeySlot.R8 to SoftKeyDefinition("🔗\nConnection", action = ::openConnection, repeatable = false),
     )
     private val filterKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition("📊\nStatus RX", action = { filters.status = !filters.status }, active = { filters.status }),

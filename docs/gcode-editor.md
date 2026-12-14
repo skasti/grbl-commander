@@ -53,7 +53,7 @@ shows and focuses the input with its retained draft and caret.
 ## Actions and default softkeys
 
 The owner can call the editor actions directly, bind individual definitions
-from `editor.softKeys`, or compose the default `editor.bottomKeys` and
+from `editor.softKeys`, or compose the default `editor.presentationKeys` and
 `editor.rightKeys` maps into its final bindings. Definitions stay stable and
 read current editor state through the existing
 [softkey predicates](screen-stack.md#screen-owned-softkey-contract). The screen
@@ -61,8 +61,14 @@ owns composition, collision precedence and navigation lifecycle.
 
 | Slot | Action | Behavior |
 | --- | --- | --- |
-| F5 | Previous | Selects the preceding row, starting at the last saved row when there is no selection. Enabled when a previous row exists. |
-| F6 | Next | Selects the following row or returns to new-line mode after the last row. Enabled while a row is selected. |
+| R4 | Previous | Selects the preceding row, starting at the last saved row when there is no selection. Enabled when a previous row exists. |
+| R5 | Next | Selects the following row or returns to new-line mode after the last row. Enabled while a row is selected. |
+| R6 | Insert | Inserts a committed blank row above the selected line and selects it for editing. Requires a selection and write access. |
+
+On the Presentation Options page, the editor provides these bindings.
+
+| Slot | Action | Behavior |
+| --- | --- | --- |
 | R5 | Format | Adds display spacing between numeric words, for example `G1X10` appears as `G1 X10`. The source and input retain their text. |
 | R6 | Executing | Shows the executing row's green marker and background. A selected row retains its selection background. |
 | R7 | Sent | Shows the last-sent row's blue marker. |

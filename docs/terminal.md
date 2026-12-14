@@ -58,13 +58,13 @@ warns that reset interrupts work and invalidates pending commands.
 
 ### Right softkeys
 
-**R6 ⏬ Follow** toggles whether Terminal automatically scrolls to the latest
+**R7 ⏬ Follow** toggles whether Terminal automatically scrolls to the latest
 sent or received traffic. It starts enabled, and the softkey highlights while
 it is active. Turning it on jumps to the latest entry. Scrolling up pauses
 Follow, and scrolling back to the bottom turns it on again.
 
 Follow is available on both bottom softkey pages and in Filters. See
-[Util navigation](controller-connection.md#util-navigation) for the R7 Connection
+[Util navigation](controller-connection.md#util-navigation) for the R8 Connection
 softkey and [modal bindings](dialogs.md#basedialog-and-modaldialog) for dialogs.
 
 Switching modes or visiting settings retains the page, filter menu, list and

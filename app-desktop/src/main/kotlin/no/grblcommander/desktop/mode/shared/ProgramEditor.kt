@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
@@ -59,9 +60,17 @@ abstract class ProgramEditor(
     private var controlError by mutableStateOf<String?>(null)
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
-    override val rightKeys = editor.rightKeys
+    protected open val programKeys: Map<RightSoftKeySlot, SoftKeyDefinition> = emptyMap()
+    private val pages by lazy {
+        SoftKeyPages(
+            listOf(editor.rightKeys + programKeys, editor.presentationKeys),
+            RightSoftKeySlot.R8,
+            nextLabel = "💄\nPresentation Options",
+        )
+    }
+    override val rightKeys get() = pages.keys
 
-    override val bottomKeys = editor.bottomKeys + mapOf(
+    override val bottomKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),
@@ -69,12 +78,44 @@ abstract class ProgramEditor(
             "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
             enabled = { connected && !controlsBusy }, repeatable = false,
         ),
-        BottomSoftKeySlot.F3 to SoftKeyDefinition(
+        BottomSoftKeySlot.F5 to manualCommand("Home", "\$H"),
+        BottomSoftKeySlot.F6 to manualCommand("Unlock", "\$X", allowCheck = true),
+        BottomSoftKeySlot.F7 to SoftKeyDefinition(
             "🔄\nSoft Reset", action = ::confirmReset,
             enabled = { connected && !controlsBusy &&
                 !connectionState.resetInProgress }, repeatable = false,
         ),
     )
+
+    private var manualPending by mutableStateOf(false)
+
+    private fun manualCommand(name: String, command: String, allowCheck: Boolean = false) = SoftKeyDefinition(
+        name,
+        enabled = {
+            connected && fresh && !busy && !controlsBusy && !manualPending &&
+                connectionState.normalCommandsSynchronized && !connectionState.resetRequired &&
+                !connectionState.resetInProgress &&
+                (connectionState.inState(ControllerStateType.IDLE, ControllerStateType.ALARM) ||
+                    (allowCheck && connectionState.inState(ControllerStateType.CHECK)))
+        },
+        repeatable = false,
+        action = {
+            scope?.launch(Dispatchers.Main.immediate) {
+                manualPending = true
+                controlError = null
+                try {
+                    val reply = controller.executeLine(command)
+                    if (!reply.accepted) controlError = "$name rejected (error:${reply.errorCode})"
+                } catch (failure: Exception) {
+                    ensureActive()
+                    controlError = "$name failed or outcome unknown. ${failure.message.orEmpty()}"
+                } finally {
+                    manualPending = false
+                }
+            }
+        },
+    )
+
     private val requestsRealtimeCycleStart get() =
         dispatchPaused || connectionState.inState(ControllerStateType.HOLD)
 

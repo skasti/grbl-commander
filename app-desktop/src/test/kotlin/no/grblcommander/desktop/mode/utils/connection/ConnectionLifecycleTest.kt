@@ -142,7 +142,7 @@ class ConnectionLifecycleTest {
             onNodeWithText("Interrupt current connection?").assertExists()
             assertFalse(activate(fixture, BottomSoftKeySlot.F6))
             assertFalse(activate(fixture, BottomSoftKeySlot.F6))
-            assertFalse(activate(fixture, RightSoftKeySlot.R7))
+            assertFalse(activate(fixture, RightSoftKeySlot.R8))
             runOnIdle { assertEquals(3, fixture.stack.size) }
             onNodeWithTag("softkey-F8").performClick()
             runOnIdle {

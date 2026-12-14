@@ -9,10 +9,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
@@ -25,7 +28,6 @@ import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.Folder
-import no.grblcommander.filesystem.nativefs.nativeRootHandle
 import no.grblcommander.machine.session.RealtimeOutcome
 
 class Editor(
@@ -36,12 +38,13 @@ class Editor(
 ) : ProgramEditor(controller, reportRealtimeOutcome, "program") {
     private var editing by mutableStateOf(false)
     private val available get() = pending == null && !running
-    override val commandSource get() = file?.takeIf { pending == null }?.let { CommandSource.Program(it.name) }
+    private val title get() = file?.name ?: "Untitled"
+    override val commandSource get() = if (pending == null) CommandSource.Program(title) else null
     private var file by mutableStateOf<File?>(null)
     private var saved by mutableStateOf<List<String>>(emptyList())
     private var format = SourceFormat()
     private val modified by derivedStateOf { editor.source != saved }
-    private val writable get() = file?.let { it.permissions.write && it.folder.permissions.write } == true
+    private val writable get() = file?.let { it.permissions.write && it.folder.permissions.write } ?: true
     private var pending by mutableStateOf<FileAction?>(null)
     private var error by mutableStateOf<String?>(null)
 
@@ -51,47 +54,89 @@ class Editor(
         ),
     )
 
-    override val rightKeys = super.rightKeys + mapOf(
+    override val programKeys = mapOf(
         RightSoftKeySlot.R1 to SoftKeyDefinition(
             "Open file", enabled = { available }, action = ::openFile, repeatable = false,
         ),
         RightSoftKeySlot.R2 to SoftKeyDefinition(
-            "Save", enabled = { available && writable && modified },
+            "Save", enabled = { available && writable && (modified || file == null) },
             action = { save() }, repeatable = false,
         ),
-        RightSoftKeySlot.R4 to SoftKeyDefinition(
+        RightSoftKeySlot.R3 to SoftKeyDefinition(
+            "New", enabled = { available }, action = { leave { newProgram() } }, repeatable = false,
+        ),
+        RightSoftKeySlot.R7 to SoftKeyDefinition(
             "Edit", enabled = { available && writable }, active = { editing && available },
             action = { editing = !editing }, repeatable = false,
         ),
     )
 
+    private fun newProgram() {
+        replaceSource(emptyList())
+        file = null
+        format = SourceFormat()
+        saved = editor.source
+        editing = true
+        error = null
+    }
+
     private fun openFile() {
-        val nativeRoots = MutableStateFlow(List<Folder?>(3) { null })
-        val roots = combine(controllerRoot, nativeRoots) { controller, native -> listOf(controller) + native }
-        FileExplorer(
-            roots = roots,
-            loadRoots = {
-                val configured = MutableList<Folder?>(3) { null }
-                for (root in loadNativeRoots()) {
-                    configured[root.slot - 1] = nativeRootHandle(root.directory, root.label)
-                }
-                nativeRoots.value = configured
-            },
-        ).open(this) { selected ->
-            if (selected != null) leave { pending = FileAction.Open(selected) }
+        explorer().open(this) { selected ->
+            if (selected is File) leave { pending = FileAction.Open(selected) }
         }
+    }
+
+    internal fun explorer(chooseFolder: Boolean = false): FileExplorer {
+        val nativeRoots = MutableStateFlow(List<Folder?>(3) { null })
+        val roots = combine(nativeRoots, controllerRoot) { native, controller -> native + controller }
+        var controllerDefault = false
+        return FileExplorer(
+            chooseFolder = chooseFolder,
+            roots = roots,
+            autoSelect = { index -> index < 3 || controllerDefault },
+            loadRoots = {
+                val configured = loadNativeRoots()
+                controllerDefault = configured.isEmpty()
+                coroutineScope {
+                    for (root in configured) launch {
+                        val folder = root.folder()
+                        nativeRoots.update { it.toMutableList().apply { this[root.slot - 1] = folder } }
+                    }
+                }
+            },
+        )
     }
 
     private enum class Choice { SAVE, DISCARD, CANCEL }
 
     private sealed interface FileAction {
-        val target: File
-        data class Open(override val target: File) : FileAction
-        data class Save(override val target: File, val then: () -> Unit = {}) : FileAction
+        val name: String
+        data class Open(val target: File) : FileAction {
+            override val name get() = target.name
+        }
+        class Save(
+            override val name: String,
+            val then: () -> Unit,
+            val write: suspend (ByteArray) -> File,
+        ) : FileAction
     }
 
     private fun save(then: () -> Unit = {}) {
-        pending = FileAction.Save(checkNotNull(file), then)
+        val target = file
+        if (target != null) {
+            pending = FileAction.Save(target.name, then) { bytes ->
+                target.save(bytes)
+                target
+            }
+            return
+        }
+        explorer(chooseFolder = true).open(this) { folder ->
+            if (folder is Folder) {
+                ProgramFilename(folder.name).open(this) { name ->
+                    if (name != null) pending = FileAction.Save(name, then) { bytes -> folder.createFile(name, bytes) }
+                }
+            }
+        }
     }
 
     private fun leave(next: () -> Unit) {
@@ -101,7 +146,7 @@ class Editor(
         }
         ModalDialog(
             title = "Unsaved changes",
-            message = "Save changes to ${file?.name}?",
+            message = "Save changes to $title?",
             cancellationResult = Choice.CANCEL,
             choices = mapOf(
                 BottomSoftKeySlot.F1 to ModalDialog.Choice("Save", Choice.SAVE),
@@ -117,7 +162,7 @@ class Editor(
         }
     }
 
-    private suspend fun load(target: File) {
+    internal suspend fun load(target: File) {
         val (source, encoding) = withContext(Dispatchers.IO) { SourceFormat.decode(target.load()) }
         replaceSource(source)
         editing = false
@@ -137,7 +182,8 @@ class Editor(
                     is FileAction.Open -> load(action.target)
                     is FileAction.Save -> {
                         val source = editor.source
-                        withContext(Dispatchers.IO) { action.target.save(format.encode(source)) }
+                        file = withContext(Dispatchers.IO) { action.write(format.encode(source)) }
+                        if (!writable) editing = false
                         saved = source
                     }
                 }
@@ -145,7 +191,7 @@ class Editor(
                 ensureActive()
                 val operation = if (action is FileAction.Save) "save" else "read"
                 val detail = failure.localizedMessage?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName
-                error = "Could not $operation ${action.target.name}. $detail"
+                error = "Could not $operation ${action.name}. $detail"
                 return@LaunchedEffect
             } finally {
                 pending = null
@@ -153,10 +199,10 @@ class Editor(
             if (action is FileAction.Save) action.then()
         }
         Render(readOnly = !editing || action != null, showKeypads = editing && available) {
-            Text(file?.name ?: "Open a program", style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             when (action) {
-                is FileAction.Open -> Text("Reading ${action.target.name}…")
-                is FileAction.Save -> Text("Saving ${action.target.name}…")
+                is FileAction.Open -> Text("Reading ${action.name}…")
+                is FileAction.Save -> Text("Saving ${action.name}…")
                 null -> Unit
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

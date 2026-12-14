@@ -10,6 +10,7 @@ import no.grblcommander.filesystem.FileSystemEntry
 import no.grblcommander.filesystem.Folder
 
 internal class ExplorerFolder(private var folder: Folder, val parent: ExplorerFolder? = null) {
+    val handle: Folder get() = folder
     val name: String get() = folder.name
 
     suspend fun list(): List<FileSystemEntry> {

@@ -98,7 +98,7 @@ are independent. The active stack provides the shell's bindings.
 
 ## Softkey placement
 
-![Welcome screen showing F1–F8 across the bottom and R1–R7 down the right](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/welcome/1024x720.png)
+![Welcome screen showing F1–F8 across the bottom and R1–R8 down the right](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/welcome/1024x720.png)
 
 Use the shell's [bottom and right softkey banks](ui-layout.md#persistent-shell)
 for most screen actions so operators can find them in consistent positions.
@@ -106,7 +106,7 @@ for most screen actions so operators can find them in consistent positions.
 | Bank | Prefer for |
 | --- | --- |
 | Bottom (F1–F8) | Actions for the current task, such as selecting an option, confirming a dialog, or operating the Terminal. |
-| Right (R1–R7) | Navigation between related screens and controls that should stay available across bottom pages. |
+| Right (R1–R8) | Navigation between related screens and controls that should stay available across bottom pages. |
 
 Keep common actions in the same slot across pages. Use workspace controls for
 direct interaction with content, such as editing text or selecting a row.
@@ -115,7 +115,7 @@ A touch target in the workspace can also invoke the same action as a softkey.
 ## Screen-owned softkey contract
 
 `Screen<R>` owns stable `bottomKeys` and `rightKeys` maps keyed by
-`BottomSoftKeySlot` (F1–F8) and `RightSoftKeySlot` (R1–R7). Values implement
+`BottomSoftKeySlot` (F1–F8) and `RightSoftKeySlot` (R1–R8). Values implement
 `SoftKeyOverride`: immutable `SoftKeyDefinition` values hold a label, optional
 Compose `ImageVector`, nullable bound action, and enabled/active predicates
 (default true/false). `SoftKeyDefinition.Blank` has no label, icon or action
@@ -167,8 +167,7 @@ popping and mode selection select the current effective bindings without
 saving/restoring any callback state.
 `AppShell` uses the same `SoftkeyTile` for both banks, preserving all eight
 bottom
-and seven right positions and their dimensions. Blank tiles normally hide their slot identifiers. The welcome screen uses
-`showUnassignedSoftkeyLabels` to display these identifiers on inactive tiles. Disabled labelled tiles retain label, icon and
+and eight right positions and their dimensions. Blank tiles hide their slot identifiers by default. Welcome reuses the editor’s main bindings with only Open enabled. Disabled labelled tiles retain label, icon and
 hint. Active tiles use an accent outline/background and selected semantics.
 Compose evaluates enabled/active predicates during composition, observing state
 reads even when a modifier has retained the predicates from another definition.
@@ -190,7 +189,7 @@ gesture key. Predicate-result changes only update the rendered presentation.
 No independent softkey lifecycle or identity model is kept. All navigation
 and activation run on the UI thread.
 
-F1–F8 activate the bottom bank. Shift+F1–F7 activate R1–R7. Shift+F8 and
+F1–F8 activate the bottom bank. Shift+F1–F8 activate R1–R8. Keyboard
 shortcuts
 with Ctrl, Alt or Meta are unmapped. The shell handles mapped key-down events
 and
@@ -207,9 +206,10 @@ can be inspected. Shell activation always targets the active stack.
 ## Softkey pages
 
 When a bank needs several sets of contextual actions, group related actions
-into pages. Use **F8** to page the bottom bank and **R7** to page the right
+into pages. Use **F8** to page the bottom bank and **R8** to page the right
 bank when that bank is paginated. The **Next page** softkey shows the current
 page and total, such as **1/2**, and wraps from the last page to the first.
+A named two-page toggle can use a fixed label with selected state on the second page.
 A single page has no paging button. Common actions keep their slots on
 every page.
 

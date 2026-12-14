@@ -72,7 +72,7 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
             realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
         }
         mapOf(
-            OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings(), controllerRoot, connection, reportRealtimeOutcome)),
+            OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings()::load, controllerRoot, connection, reportRealtimeOutcome)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
             OperatorMode.Mdi to ScreenStack(MdiMode(connection, reportRealtimeOutcome)),
             OperatorMode.Util to ScreenStack(Terminal(settings, reportRealtimeOutcome)),

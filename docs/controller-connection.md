@@ -89,9 +89,9 @@ The [desktop header](ui-layout.md#operator-interaction-and-modes) selects
 Util. Connection screens stay on its stack.
 
 `CommanderApp` retains one Util stack rooted at `mode.utils.terminal.Terminal`
-per window. Terminal is visible on first entry to Util. Its R7 **🔗 Connection** opens
+per window. Terminal is visible on first entry to Util. Its R8 **🔗 Connection** opens
 `mode.utils.connection.ControllerConnectionSettings` above it with an explicit
-parent. The form replaces this key with R7 **⌨ Terminal**, which
+parent. The form replaces this key with R8 **⌨ Terminal**, which
 returns to the same root state. These are navigation actions labelled for their
 destination, not selected-screen or connection-health indicators. Terminal has no
 self-selection key. Switching modes restores an open settings screen. Settings

@@ -38,13 +38,19 @@ class NativeRootSettingsTest {
         val restored = NativeRootSettings(NativeRootPreferences(reopened)).load()
 
         assertEquals(configurations.sortedBy { it.slot }, restored)
-        val file = assertIs<File>(restored.first().folder().list().single())
+        val root = restored.first().folder()
+        assertEquals("G-code : æ", root.name)
+        assertTrue(root.permissions.write)
+        val file = assertIs<File>(root.list().single())
         assertContentEquals(byteArrayOf(1, -1), file.load())
         assertTrue(restored[1].folder().list().isEmpty())
         val unavailable = restored[2].folder()
+        assertEquals("USB", unavailable.name)
+        assertEquals(false, unavailable.permissions.write)
         assertFailsWith<NoSuchFileException> { unavailable.list() }
         Files.createDirectory(missing)
         assertTrue(unavailable.list().isEmpty())
+        assertTrue(restored[2].folder().permissions.write)
     }
 
     @Test

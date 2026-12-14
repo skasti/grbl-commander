@@ -38,17 +38,17 @@ class SoftKeyPagesTest {
         assertEquals(1, second)
     }
 
-    @Test fun `right bank uses R7 independently and a single page has no decorative next action`() {
+    @Test fun `right bank uses R8 independently and a single page has no decorative next action`() {
         val pages = SoftKeyPages(
             listOf(mapOf(RightSoftKeySlot.R1 to SoftKeyDefinition("One")), mapOf(RightSoftKeySlot.R2 to SoftKeyDefinition("Two"))),
-            RightSoftKeySlot.R7,
+            RightSoftKeySlot.R8,
         )
-        (pages.keys.getValue(RightSoftKeySlot.R7) as SoftKeyDefinition).action!!.invoke()
+        (pages.keys.getValue(RightSoftKeySlot.R8) as SoftKeyDefinition).action!!.invoke()
         assertTrue(RightSoftKeySlot.R2 in pages.keys)
         pages.next()
         assertTrue(RightSoftKeySlot.R1 in pages.keys)
-        val single = SoftKeyPages(listOf(mapOf(RightSoftKeySlot.R1 to SoftKeyDefinition("Only"))), RightSoftKeySlot.R7)
-        assertNull(single.keys[RightSoftKeySlot.R7])
+        val single = SoftKeyPages(listOf(mapOf(RightSoftKeySlot.R1 to SoftKeyDefinition("Only"))), RightSoftKeySlot.R8)
+        assertNull(single.keys[RightSoftKeySlot.R8])
         single.next()
         assertEquals(0, single.pageIndex)
     }

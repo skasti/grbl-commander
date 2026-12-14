@@ -22,7 +22,7 @@ fun activateSoftKey(currentStack: () -> ScreenStack, slot: SoftKeySlot): Boolean
     return true
 }
 
-/** F1–F8 select bottom keys; Shift+F1–F7 select R1–R7. */
+/** F1–F8 select bottom keys; Shift+F1–F8 select R1–R8. */
 fun softKeySlot(key: Key, shift: Boolean = false): SoftKeySlot? {
     val index = listOf(Key.F1, Key.F2, Key.F3, Key.F4, Key.F5, Key.F6, Key.F7, Key.F8).indexOf(key)
     if (index < 0) return null

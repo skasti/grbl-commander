@@ -36,13 +36,13 @@ class UtilModeTest {
             runOnIdle {
                 assertNull(util.softKeyDefinition(BottomSoftKeySlot.F6))
                 assertEquals("Filters", util.softKeyDefinition(BottomSoftKeySlot.F7)!!.label)
-                activateSoftKey({ util }, RightSoftKeySlot.R7)
+                activateSoftKey({ util }, RightSoftKeySlot.R8)
                 assertIs<ControllerConnectionSettings>(util.top)
                 assertNotNull(util.softKeyDefinition(BottomSoftKeySlot.F6))
                 assertEquals("Post-Connect Actions", util.softKeyDefinition(BottomSoftKeySlot.F5)!!.label)
                 assertEquals("Save", util.softKeyDefinition(BottomSoftKeySlot.F7)!!.label)
-                assertEquals(setOf(RightSoftKeySlot.R7), util.effectiveRightKeys.keys)
-                assertEquals("⌨\nTerminal", util.softKeyDefinition(RightSoftKeySlot.R7)!!.label)
+                assertEquals(setOf(RightSoftKeySlot.R8), util.effectiveRightKeys.keys)
+                assertEquals("⌨\nTerminal", util.softKeyDefinition(RightSoftKeySlot.R8)!!.label)
                 assertEquals(2, util.size)
             }
             waitUntil(timeoutMillis = 5_000) {
@@ -60,7 +60,7 @@ class UtilModeTest {
             }
             onNodeWithText("Controller connection").assertExists()
             runOnIdle {
-                activateSoftKey({ util }, RightSoftKeySlot.R7)
+                activateSoftKey({ util }, RightSoftKeySlot.R8)
                 assertSame(root, util.top)
                 assertNull(util.softKeyDefinition(BottomSoftKeySlot.F6))
                 assertEquals("Filters", util.softKeyDefinition(BottomSoftKeySlot.F7)!!.label)

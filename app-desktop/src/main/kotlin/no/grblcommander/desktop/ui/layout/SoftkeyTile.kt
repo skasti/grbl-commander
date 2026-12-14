@@ -16,7 +16,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import no.grblcommander.desktop.ui.navigation.SoftKeyTone
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -30,6 +29,7 @@ import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.desktop.ui.navigation.SoftKeySlot
+import no.grblcommander.desktop.ui.navigation.SoftKeyTone
 import no.grblcommander.desktop.ui.navigation.activateSoftKey
 
 @Composable
@@ -60,7 +60,7 @@ internal fun SoftkeyTile(
                 .clickable(enabled = enabled, role = Role.Button) {
                     activateSoftKey(currentStack, slot)
                 }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -82,6 +82,7 @@ internal fun SoftkeyTile(
                     definition.label,
                     color = foreground,
                     fontSize = 11.sp,
+                    letterSpacing = 0.sp,
                     lineHeight = 12.sp,
                     textAlign = TextAlign.Center,
                     maxLines = if (definition.icon == null) 3 else 2,

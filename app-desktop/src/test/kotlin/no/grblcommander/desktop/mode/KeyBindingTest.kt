@@ -32,14 +32,14 @@ class KeyBindingTest {
                 }
             }
             onNodeWithTag("terminal-prompt").performClick().performTextInput("unsent")
-            onNodeWithTag("softkey-R6").assertIsSelected().performClick().assertIsNotSelected()
+            onNodeWithTag("softkey-R7").assertIsSelected().performClick().assertIsNotSelected()
             onNodeWithTag("softkey-F8").performClick() // Utilities page.
             runOnIdle {
                 assertNotNull(f.util.softKeyDefinition(BottomSoftKeySlot.F7)!!.icon)
                 assertEquals("Filters", f.util.softKeyDefinition(BottomSoftKeySlot.F7)!!.label)
                 assertNull(f.util.softKeyDefinition(BottomSoftKeySlot.F5))
-                assertEquals(setOf(RightSoftKeySlot.R6, RightSoftKeySlot.R7), f.util.effectiveRightKeys.keys)
-                assertEquals("⏬\nFollow", f.util.softKeyDefinition(RightSoftKeySlot.R6)!!.label)
+                assertEquals(setOf(RightSoftKeySlot.R7, RightSoftKeySlot.R8), f.util.effectiveRightKeys.keys)
+                assertEquals("⏬\nFollow", f.util.softKeyDefinition(RightSoftKeySlot.R7)!!.label)
                 assertNull(f.util.softKeyDefinition(BottomSoftKeySlot.F4))
             }
             onNodeWithTag("softkey-F7").performClick()
@@ -61,24 +61,30 @@ class KeyBindingTest {
             runBlocking { repeat(300) { f.transport.emit("[EXT:$it]\n") } }
             waitUntil(timeoutMillis = 5_000) { f.owner.diagnosticSnapshot().any { it.event.text == "[EXT:299]" } }
             waitUntil(timeoutMillis = 5_000) { f.terminal.history.any { it.event.text == "[EXT:299]" } }
-            onNodeWithTag("softkey-F5").performClick()
+            onNodeWithTag("softkey-R4").performClick()
             onNodeWithTag("gcode-input").performTextReplacement("unfinished")
+            onNodeWithTag("gcode-input").performKeyInput {
+                keyDown(Key.ShiftLeft)
+                pressKey(Key.F8)
+                keyUp(Key.ShiftLeft)
+            }
+            onNodeWithTag("softkey-R8").assertIsSelected()
             runOnIdle { active = f.util }
             onNodeWithText("CODE 2/2 ▸").assertExists()
             onNodeWithText("NUM+ 2/2 ▸").assertExists()
             onNodeWithTag("terminal-prompt").assertPromptText("unsent")
             onNodeWithTag("softkey-F1").assertIsSelected() // Filter bank survived the mode switch.
-            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithTag("softkey-R8").performClick()
             runOnIdle {
                 assertIs<ControllerConnectionSettings>(f.util.top)
-                assertEquals(setOf(RightSoftKeySlot.R7), f.util.effectiveRightKeys.keys)
-                assertEquals("⌨\nTerminal", f.util.softKeyDefinition(RightSoftKeySlot.R7)!!.label)
+                assertEquals(setOf(RightSoftKeySlot.R8), f.util.effectiveRightKeys.keys)
+                assertEquals("⌨\nTerminal", f.util.softKeyDefinition(RightSoftKeySlot.R8)!!.label)
                 assertNotNull(f.util.softKeyDefinition(BottomSoftKeySlot.F6))
                 assertEquals("Save", f.util.softKeyDefinition(BottomSoftKeySlot.F7)!!.label)
             }
             runBlocking { f.transport.emit("[COVERED:settings]\n") }
             waitUntil(timeoutMillis = 5_000) { f.terminal.history.any { it.event.text == "[COVERED:settings]" } }
-            onNodeWithTag("softkey-R7").performClick()
+            onNodeWithTag("softkey-R8").performClick()
             onNodeWithText("CODE 2/2 ▸").assertExists()
             onNodeWithText("NUM+ 2/2 ▸").assertExists()
             onNodeWithTag("terminal-prompt").assertPromptText("unsent")
@@ -90,9 +96,10 @@ class KeyBindingTest {
             onNodeWithTag("softkey-F3").performClick()
             runOnIdle { assertTrue(f.owner.diagnosticSnapshot().isNotEmpty()); assertEquals("unsent", f.terminal.prompt.text) }
             onNodeWithTag("softkey-F8").performClick() // Wrap to realtime page.
-            onNodeWithTag("softkey-R6").assertIsNotSelected()
+            onNodeWithTag("softkey-R7").assertIsNotSelected()
             onNodeWithText("⌨\nTerminal").assertDoesNotExist()
             runOnIdle { active = mdi }
+            onNodeWithTag("softkey-R8").assertIsSelected().performClick().assertIsNotSelected()
             onNodeWithTag("gcode-line-1").assertIsSelected()
             onNodeWithTag("gcode-input").assertPromptText("unfinished")
         }

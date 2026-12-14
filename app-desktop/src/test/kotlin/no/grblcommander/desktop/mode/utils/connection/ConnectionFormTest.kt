@@ -15,6 +15,7 @@ class ConnectionFormTest {
     @Test fun restoreSavedAndDefaultDraft() = runAtScreenshotSizes { screenshot ->
         ConnectionSettingsFixture().use { fixture ->
             val screen = openConnectionSettings(fixture)
+            onNodeWithTag("softkey-R8").assert(hasText("Terminal", substring = true))
             screenshot("connection-tcp-draft")
             // With no saved record, F8 restores blank endpoints and normal defaults.
             onNodeWithTag("softkey-F8").performClick()

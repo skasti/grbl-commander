@@ -13,7 +13,7 @@ class SoftKeyTest {
         assertNull(definition.action)
         assertNull(definition.icon)
         assertEquals((1..8).map { "F$it" }, BottomSoftKeySlot.entries.map { it.shortcut })
-        assertEquals((1..7).map { "R$it" }, RightSoftKeySlot.entries.map { it.shortcut })
+        assertEquals((1..8).map { "R$it" }, RightSoftKeySlot.entries.map { it.shortcut })
         assertEquals("", SoftKeyDefinition.Blank.label)
         assertNull(SoftKeyDefinition.Blank.icon)
         assertNull(SoftKeyDefinition.Blank.action)

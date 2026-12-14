@@ -59,7 +59,7 @@ class MdiModeTest {
             onNodeWithText("CODE 2/2 ▸").assertExists()
             onNodeWithText("NUM+ 2/2 ▸").assertExists()
             onNodeWithTag("gcode-input").performKeyInput { pressKey(Key.Enter) }
-            onNodeWithTag("softkey-F5").performClick()
+            onNodeWithTag("softkey-R4").performClick()
             onNodeWithTag("gcode-line-2").assertIsSelected()
             onNodeWithTag("gcode-input").performTextReplacement("M30")
             screenshot("mdi-page-2")
@@ -141,6 +141,7 @@ class MdiModeTest {
             onNodeWithTag("gcode-line-6").assertTextContains("N60 G1 Y0")
             screenshot("mdi-running")
 
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
             val formatKey = onNodeWithTag("softkey-R5")
             val executingKey = onNodeWithTag("softkey-R6")
             val sentKey = onNodeWithTag("softkey-R7")
@@ -155,6 +156,7 @@ class MdiModeTest {
             formatKey.performClick()
             executingKey.performClick()
             sentKey.performClick()
+            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
 
             fixture.report("<Run|Ln:50>")
             // Line five is in flight. Only acknowledged source lines can advance the marker.
@@ -322,7 +324,7 @@ class MdiModeTest {
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             start.performClick()
             assertEquals("N70 G0 X1\n", fixture.nextCommand())
-            val reset = onNodeWithTag("softkey-F3")
+            val reset = onNodeWithTag("softkey-F7")
             onNodeWithTag("gcode-input").assertDoesNotExist()
             reset.performClick()
             onNodeWithText("Reset controller?").assertExists()
@@ -355,11 +357,48 @@ class MdiModeTest {
             screenshot("mdi-start-blocked")
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
 
-            onNodeWithTag("softkey-F3").performClick()
+            onNodeWithTag("softkey-F7").performClick()
             onNodeWithTag("softkey-F1").performClick()
             assertEquals("\u0018", fixture.nextCommand())
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             onNodeWithText("Controller reset is required before sending commands.").assertDoesNotExist()
+        }
+    }
+
+    @Test fun checkModeAllowsUnlockButNotHome() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isEnabled(), timeoutMillis = 5_000)
+            fixture.report("<Check|MPos:0,0,0>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isNotEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-F6").assertIsEnabled().performClick()
+            assertEquals("\$X\n", fixture.nextCommand())
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+        }
+    }
+
+    @Test fun recoveryUsesNormalAdmissionAndLeavesAlarmStateToFirmware() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.report("<Alarm:11|MPos:0,0,0>")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.alarmCode != null }
+            onNodeWithTag("softkey-F3").assertIsNotEnabled()
+            onNodeWithTag("softkey-F4").assertIsNotEnabled()
+            onNodeWithTag("softkey-F5").assertIsEnabled().performClick()
+            assertEquals("\$H\n", fixture.nextCommand())
+            onNodeWithTag("softkey-F6").assertIsNotEnabled()
+            onNodeWithTag("softkey-F7").assertIsEnabled()
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+            val sequence = fixture.owner.state.value.reportSequence
+            fixture.report("<Alarm:11|MPos:0,0,0>")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.reportSequence > sequence }
+            onNodeWithTag("softkey-F6").assertIsEnabled().performClick()
+            assertEquals("\$X\n", fixture.nextCommand())
+            fixture.receive("error:9")
+            waitUntilExactlyOneExists(hasText("Unlock rejected (error:9)"), timeoutMillis = 5_000)
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
         }
     }
 

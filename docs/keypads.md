@@ -15,7 +15,7 @@ to the first page. Single-page maps omit the page control. Paging preserves focu
 caret, selection and the other cluster's page. Empty positions retain their space.
 A key can span adjacent columns in the same row. Its width includes the gaps
 between those columns, and its height stays the same as other keys.
-The control does not use F8/R7 or the screen-navigation mechanism.
+The control does not use F8/R8 or the screen-navigation mechanism.
 
 Default letter pages (each cell lists columns 1–4):
 

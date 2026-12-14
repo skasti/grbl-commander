@@ -45,7 +45,7 @@ class TerminalPerformanceTest {
             val initialTail = terminal.history.last().cursor
             val finalMarker = "[LIVE:END]"
             onNodeWithTag("terminal-log").performTouchInput { swipeDown() }
-            onNodeWithTag("softkey-R6").assertIsNotSelected()
+            onNodeWithTag("softkey-R7").assertIsNotSelected()
             val log = onNodeWithTag("terminal-log").fetchSemanticsNode()
             val prompt = onNodeWithTag("terminal-prompt").fetchSemanticsNode()
             val scroll = log.config[SemanticsActions.ScrollBy].action!!

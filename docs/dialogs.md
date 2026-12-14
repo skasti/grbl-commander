@@ -63,7 +63,8 @@ calling mode, as in the [connection form](controller-connection.md#connection-fo
 on the calling screen's mode stack. The caller supplies an observable ordered
 list of `Folder` handles. Each handle's name labels its right softkey. Null
 entries leave their slots disabled. **Open** returns
-the selected `File` handle. **Cancel** returns `null`. Each caller decides how
+the selected `File` handle. In folder selection mode **Use folder**
+returns the current writable `Folder` after its listing succeeds. **Cancel** returns `null`. Each caller decides how
 to use the result after its screen is restored.
 
 Select a folder in either pane to browse its immediate entries. Use the
@@ -75,14 +76,16 @@ roots' tree and folder state while open, including across mode switches.
 | Softkey | Action |
 | --- | --- |
 | R1–R4 | Root folders in the order supplied by the caller |
-| F1 | Open the selected readable file |
+| F1 | Open the selected readable file or choose the current destination folder |
 | F5 | Refresh the current listing or retry loading file sources |
 | F8 | Cancel and return to the caller |
 
 The dialog uses the [filesystem contract](filesystem.md) for all folders.
 If a root fails to open, the dialog displays the error and disables its slot.
 **Refresh** allows another attempt. If the active root disappears, the dialog
-reports the loss and shows the first remaining available root.
+reports the loss and selects the first readable root eligible for automatic
+selection. Callers can restrict automatic selection without disabling manual
+selection. New roots can be selected as they arrive while others are loading.
 
 ![File Explorer at 1024 × 720](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-explorer/1024x720.png)
 

@@ -175,7 +175,7 @@ class ControllerConnectionSettings(private val settings: DesktopConnectionSettin
         )).open(this) { confirmed -> confirmation = null; if (confirmed) draft = saved }
     }
     override val rightKeys = mapOf(
-        RightSoftKeySlot.R7 to SoftKeyDefinition(
+        RightSoftKeySlot.R8 to SoftKeyDefinition(
             "⌨\nTerminal", action = ::close, enabled = { confirmation == null && edit == null }, repeatable = false,
         ),
     )

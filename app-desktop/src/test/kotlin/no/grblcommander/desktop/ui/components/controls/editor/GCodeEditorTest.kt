@@ -24,12 +24,10 @@ import java.awt.datatransfer.StringSelection
 import kotlin.test.*
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
-import no.grblcommander.desktop.ui.components.controls.KeypadAction
 import no.grblcommander.desktop.ui.components.controls.Keymaps
+import no.grblcommander.desktop.ui.components.controls.KeypadAction
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
-import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
-import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 
 @OptIn(ExperimentalTestApi::class)
 class GCodeEditorTest {
@@ -250,7 +248,7 @@ class GCodeEditorTest {
             executing.assertTextEquals("•")
             sent.assertDoesNotExist()
             runOnIdle {
-                editor.rightKeys.getValue(RightSoftKeySlot.R5).action?.invoke()
+                editor.presentationKeys.getValue(RightSoftKeySlot.R5).action?.invoke()
                 editor.toggleExecutingLine()
                 assertFalse(editor.softKeys.format.active())
                 assertFalse(editor.softKeys.executing.active())
@@ -405,42 +403,39 @@ class GCodeEditorTest {
         }
     }
 
-    @Test fun `typed default banks remain stable when a consumer composes its own bindings`() {
+    @Test fun `navigation repeats while insert and presentation are single press actions`() {
         val editor = GCodeEditor()
         val previous = editor.softKeys.previousLine
         val next = editor.softKeys.nextLine
-        assertEquals(setOf(BottomSoftKeySlot.F5, BottomSoftKeySlot.F6), editor.bottomKeys.keys)
-        assertSame(previous, editor.bottomKeys.getValue(BottomSoftKeySlot.F5))
-        assertSame(next, editor.bottomKeys.getValue(BottomSoftKeySlot.F6))
-        assertEquals(mapOf(
-            RightSoftKeySlot.R5 to editor.softKeys.format,
-            RightSoftKeySlot.R6 to editor.softKeys.executing,
-            RightSoftKeySlot.R7 to editor.softKeys.sent,
-        ), editor.rightKeys)
+        assertSame(previous, editor.rightKeys.getValue(RightSoftKeySlot.R4))
+        assertSame(next, editor.rightKeys.getValue(RightSoftKeySlot.R5))
+        val insert = editor.rightKeys.getValue(RightSoftKeySlot.R6)
+        assertFalse(insert.enabled())
+        assertFalse(insert.repeatable)
         assertTrue(previous.repeatable && next.repeatable)
-        assertTrue(editor.rightKeys.values.all { it.active() && !it.repeatable })
-
-        val machineAction = SoftKeyDefinition("Cycle Start")
-        val bindings = editor.bottomKeys + mapOf(
-            BottomSoftKeySlot.F1 to machineAction,
-            BottomSoftKeySlot.F5 to machineAction,
-            BottomSoftKeySlot.F8 to previous,
-        ) - BottomSoftKeySlot.F6
-        assertEquals(setOf(BottomSoftKeySlot.F1, BottomSoftKeySlot.F5, BottomSoftKeySlot.F8), bindings.keys)
-        assertSame(previous, editor.bottomKeys.getValue(BottomSoftKeySlot.F5))
-        assertSame(next, editor.bottomKeys.getValue(BottomSoftKeySlot.F6))
+        assertTrue(editor.presentationKeys.values.all { it.active() && !it.repeatable })
         assertFalse(previous.enabled())
         assertFalse(next.enabled())
         editor.replaceSource(listOf("G90", "M2"))
         editor.readOnly = true
         assertTrue(previous.enabled())
-        bindings.getValue(BottomSoftKeySlot.F8).action?.invoke()
+        previous.action?.invoke()
         assertEquals(2, editor.selectedLine)
+        assertFalse(insert.enabled())
+        editor.insertAbove()
+        assertEquals(listOf("G90", "M2"), editor.source)
+        editor.readOnly = false
+        assertTrue(insert.enabled())
+        insert.action?.invoke()
+        assertEquals(listOf("G90", "", "M2"), editor.source)
+        assertEquals(2, editor.selectedLine)
+        assertEquals("", editor.input.text)
         editor.previousLine()
         assertEquals(1, editor.selectedLine)
         assertFalse(previous.enabled())
         assertTrue(next.enabled())
         next.action?.invoke()
+        editor.nextLine()
         editor.nextLine()
         assertNull(editor.selectedLine)
         assertFalse(next.enabled())
