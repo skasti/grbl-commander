@@ -79,7 +79,7 @@ abstract class ProgramEditor(
             enabled = { connected && !controlsBusy }, repeatable = false,
         ),
         BottomSoftKeySlot.F5 to manualCommand("Home", "\$H"),
-        BottomSoftKeySlot.F6 to manualCommand("Unlock", "\$X"),
+        BottomSoftKeySlot.F6 to manualCommand("Unlock", "\$X", allowCheck = true),
         BottomSoftKeySlot.F7 to SoftKeyDefinition(
             "🔄\nSoft Reset", action = ::confirmReset,
             enabled = { connected && !controlsBusy &&
@@ -89,12 +89,14 @@ abstract class ProgramEditor(
 
     private var manualPending by mutableStateOf(false)
 
-    private fun manualCommand(name: String, command: String) = SoftKeyDefinition(
+    private fun manualCommand(name: String, command: String, allowCheck: Boolean = false) = SoftKeyDefinition(
         name,
         enabled = {
             connected && fresh && !busy && !controlsBusy && !manualPending &&
                 connectionState.normalCommandsSynchronized && !connectionState.resetRequired &&
-                !connectionState.resetInProgress && connectionState.inState(ControllerStateType.IDLE, ControllerStateType.ALARM)
+                !connectionState.resetInProgress &&
+                (connectionState.inState(ControllerStateType.IDLE, ControllerStateType.ALARM) ||
+                    (allowCheck && connectionState.inState(ControllerStateType.CHECK)))
         },
         repeatable = false,
         action = {

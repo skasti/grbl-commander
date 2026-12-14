@@ -365,6 +365,19 @@ class MdiModeTest {
         }
     }
 
+    @Test fun checkModeAllowsUnlockButNotHome() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isEnabled(), timeoutMillis = 5_000)
+            fixture.report("<Check|MPos:0,0,0>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isNotEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-F6").assertIsEnabled().performClick()
+            assertEquals("\$X\n", fixture.nextCommand())
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+        }
+    }
+
     @Test fun recoveryUsesNormalAdmissionAndLeavesAlarmStateToFirmware() = runComposeUiTest {
         ControllerFixture().use { fixture ->
             openMdi(fixture)
