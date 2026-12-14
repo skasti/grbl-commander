@@ -46,7 +46,7 @@ import no.grblcommander.filesystem.FileExtension
 import no.grblcommander.filesystem.FileSystemEntry
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.Permissions
-import no.grblcommander.filesystem.nativefs.nativeRootHandle
+import no.grblcommander.filesystem.nativefs.nativeRoot
 import org.junit.jupiter.api.io.TempDir
 
 @OptIn(ExperimentalTestApi::class)
@@ -59,7 +59,7 @@ class FileExplorerTest {
             setContent { CommanderApp(fixture.owner, fixture.settings) }
             onNodeWithTag("softkey-R1").performClick()
             awaitText("File Explorer")
-            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+            onNodeWithTag("softkey-R4").assertIsNotEnabled()
 
             var directory = "/"
             fixture.transport.onWrite = { command ->
@@ -82,9 +82,9 @@ class FileExplorerTest {
             fixture.connect()
 
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(hasTestTag("softkey-R1") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                onAllNodes(hasTestTag("softkey-R4") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithTag("softkey-R1").assert(hasText("Controller")).performClick()
+            onNodeWithTag("softkey-R4").assert(hasText("Controller")).performClick()
             awaitTag("entry-/")
             awaitTag("entry-/littlefs")
             onNodeWithTag("entry-/littlefs").performClick()
@@ -96,8 +96,35 @@ class FileExplorerTest {
 
             runBlocking { fixture.owner.disconnect() }
             awaitText("Controller is unavailable.", substring = true)
-            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+            onNodeWithTag("softkey-R4").assertIsNotEnabled()
             onNodeWithTag("entry-part.nc").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun programWaitsForNativeSourcesBeforeChoosingController() = runComposeUiTest {
+        val mount = TestFolder("Controller")
+        val settings = CompletableDeferred<List<NativeRootConfiguration>>()
+        Files.writeString(directories.resolve("local.nc"), "M30")
+        ControllerFixture().use { fixture ->
+            val editor = Editor({ settings.await() }, MutableStateFlow(mount), fixture.owner)
+            val stack = ScreenStack(LabelScreen("Caller"))
+            editor.explorer().open(stack)
+            setContent { ExplorerShell(stack) }
+            waitUntilExactlyOneExists(hasTestTag("softkey-R4") and isEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-R4").assert(hasText("Controller")).assertIsNotSelected()
+            settings.complete(listOf(
+                NativeRootConfiguration(1, "Removable", directories.resolve("missing").toString()),
+                NativeRootConfiguration(3, "Jobs", directories.toString()),
+            ))
+            awaitTag("entry-local.nc")
+            waitUntilExactlyOneExists(hasTestTag("softkey-R1") and isEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-R1").assert(hasText("Removable"))
+            onNodeWithTag("softkey-R2").assertIsNotEnabled()
+            onNodeWithTag("softkey-R3").assert(hasText("Jobs")).assertIsSelected()
+            assertEquals(0, mount.listings)
+            onNodeWithTag("softkey-R4").performClick()
+            awaitTag("tree-Controller")
         }
     }
 
@@ -115,26 +142,35 @@ class FileExplorerTest {
         Files.setLastModifiedTime(localFile, FileTime.from(java.time.Instant.parse("2026-12-01T12:34:00Z")))
         val empty = Files.createDirectories(directories.resolve("archive"))
         val missing = Files.createTempDirectory(directories, "case").resolve("missing")
-        val roots = MutableStateFlow(listOf(
-            mount,
-            nativeRootHandle(native.toString(), "Workshop"),
-            nativeRootHandle(missing.toString(), "Removable"),
-            nativeRootHandle(empty.toString(), "Archive"),
-        ))
+        val roots = MutableStateFlow(runBlocking {
+            listOf(
+                nativeRoot(native.toString(), "Workshop"),
+                nativeRoot(missing.toString(), "Removable"),
+                nativeRoot(empty.toString(), "Archive"),
+                mount,
+            )
+        })
         val caller = LabelScreen("Caller")
         val stack = ScreenStack(caller)
         val results = mutableListOf<FileSystemEntry?>()
-        FileExplorer(roots).open(caller) { selected ->
+        FileExplorer(roots, loadRoots = {
+            if (Files.exists(missing)) {
+                val removable = nativeRoot(missing.toString(), "Removable")
+                roots.value = roots.value.toMutableList().apply { this[1] = removable }
+            }
+        }).open(caller) { selected ->
             assertSame(caller, stack.top)
             results.add(selected)
         }
         setContent { ExplorerShell(stack) }
 
-        awaitTag("tree-Jobs")
+        awaitTag("entry-local.nc")
         onNodeWithTag("softkey-R1").assertIsSelected()
-        onNodeWithTag("softkey-R2").assert(hasText("Workshop"))
-        onNodeWithTag("softkey-R3").assert(hasText("Removable"))
-        onNodeWithTag("softkey-R4").assert(hasText("Archive"))
+        onNodeWithTag("softkey-R4").assert(hasText("Controller")).performClick()
+        awaitTag("tree-Jobs")
+        onNodeWithTag("softkey-R1").assert(hasText("Workshop"))
+        onNodeWithTag("softkey-R2").assert(hasText("Removable"))
+        onNodeWithTag("softkey-R3").assert(hasText("Archive"))
         onNodeWithTag("softkey-F1").assertIsNotEnabled()
         assertEquals(0, jobs.listings)
         onNodeWithTag("tree-Jobs").performTouchInput { click() }
@@ -146,25 +182,25 @@ class FileExplorerTest {
 
         onNodeWithTag("workspace").performKeyInput {
             keyDown(Key.ShiftLeft)
-            pressKey(Key.F2)
+            pressKey(Key.F1)
             keyUp(Key.ShiftLeft)
         }
         awaitTag("entry-local.nc")
-        onNodeWithTag("softkey-R2").assertIsSelected()
+        onNodeWithTag("softkey-R1").assertIsSelected()
         onNodeWithTag("entry-housing.nc").assertDoesNotExist()
         screenshot("program-explorer-native")
-        onNodeWithTag("softkey-R3").performTouchInput { click() }
+        onNodeWithTag("softkey-R2").performTouchInput { click() }
         awaitText("Could not open Removable.", substring = true)
-        onNodeWithTag("softkey-R3").assertIsNotEnabled()
+        onNodeWithTag("softkey-R2").assertIsNotEnabled()
         Files.createDirectories(missing)
         Files.writeString(missing.resolve("removable.nc"), "G0 X0")
         onNodeWithTag("softkey-F5").performClick()
         awaitTag("entry-removable.nc")
-        onNodeWithTag("softkey-R3").assertIsEnabled()
-        onNodeWithTag("softkey-R4").performClick()
+        onNodeWithTag("softkey-R2").assertIsEnabled()
+        onNodeWithTag("softkey-R3").performClick()
         awaitText("Folder is empty.")
 
-        onNodeWithTag("softkey-R1").performClick()
+        onNodeWithTag("softkey-R4").performClick()
         awaitText("3 items · Selected housing.nc")
         onNodeWithTag("entry-housing.nc").assertIsSelected()
         onNodeWithTag("tree-Archived").assertExists()
@@ -197,7 +233,7 @@ class FileExplorerTest {
         Files.writeString(native.resolve("current.nc"), "G0")
         val stack = ScreenStack(LabelScreen("Caller"))
         val results = mutableListOf<FileSystemEntry?>()
-        val local = nativeRootHandle(native.toString(), "Local")
+        val local = runBlocking { nativeRoot(native.toString(), "Local") }
         val roots = MutableStateFlow(listOf<Folder?>(mount, null, local))
         FileExplorer(roots).open(stack, results::add)
         try {
@@ -289,7 +325,7 @@ class FileExplorerTest {
         val mount = TestFolder("Controller")
         mount.entries = (0..99).map { TestFile("part-${it.toString().padStart(2, '0')}.nc", mount) }
         val stack = ScreenStack(LabelScreen("Caller"))
-        FileExplorer(MutableStateFlow(listOf(nativeRootHandle(local.toString(), "Local"), mount))).open(stack)
+        FileExplorer(MutableStateFlow(listOf(runBlocking { nativeRoot(local.toString(), "Local") }, mount))).open(stack)
         setContent { ExplorerShell(stack) }
         awaitText("Folder is empty.")
         onNodeWithTag("softkey-R2").performClick()

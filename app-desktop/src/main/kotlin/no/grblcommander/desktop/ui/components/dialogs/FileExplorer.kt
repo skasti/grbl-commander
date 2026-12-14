@@ -24,6 +24,7 @@ import no.grblcommander.filesystem.Folder
 class FileExplorer(
     private val roots: Flow<List<Folder?>> = flowOf(emptyList()),
     private val chooseFolder: Boolean = false,
+    private val autoSelect: (Int) -> Boolean = { true },
     private val loadRoots: suspend () -> Unit = {},
 ) : Screen<FileSystemEntry?>(null) {
     private val sources = arrayOfNulls<Folder>(4)
@@ -96,6 +97,7 @@ class FileExplorer(
         }
         val current = browser
         if (error != null && current != null && current.current === current.root) {
+            if (!current.root.handle.permissions.read) rootsAttempt++
             browsers[index] = null
             browser = null
         }
@@ -125,14 +127,16 @@ class FileExplorer(
             val replacement = sources[index]
             sourceNotice = previous?.takeIf { replacement == null }?.let { "${it.name} is unavailable." }
             activate(if (replacement == null) firstSource() else index)
-        } else if (index == null && !loadingRoots) {
-            activate(firstSource())
+        } else if (index == null) {
+            firstSource()?.let(::activate)
         }
     }
 
     private fun sourceAvailable(index: Int): Boolean = sources[index] != null && index !in unavailableSlots
 
-    private fun firstSource(): Int? = sources.indices.firstOrNull(::sourceAvailable)
+    private fun firstSource(): Int? = sources.indices.firstOrNull {
+        sourceAvailable(it) && autoSelect(it) && sources[it]?.permissions?.read == true
+    }
 
     @Composable
     override fun Content() {
@@ -185,6 +189,7 @@ class FileExplorer(
             loadingRoots && slot == null -> "Loading file sources…"
             loading -> "Loading folder…"
             error != null -> error
+            slot == null && sources.any { it != null } -> rootLoadError ?: "Choose a file source."
             slot == null -> rootLoadError ?: sourceNotice ?: "No file sources available."
             chooseFolder && selection() == null -> "Choose a writable folder."
             chooseFolder -> "Use this folder to save the program."

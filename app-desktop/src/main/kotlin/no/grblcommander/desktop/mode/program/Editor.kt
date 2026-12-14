@@ -9,10 +9,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
@@ -25,7 +28,6 @@ import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.Folder
-import no.grblcommander.filesystem.nativefs.nativeRootHandle
 import no.grblcommander.machine.session.RealtimeOutcome
 
 class Editor(
@@ -86,16 +88,21 @@ class Editor(
 
     internal fun explorer(chooseFolder: Boolean = false): FileExplorer {
         val nativeRoots = MutableStateFlow(List<Folder?>(3) { null })
-        val roots = combine(controllerRoot, nativeRoots) { controller, native -> listOf(controller) + native }
+        val roots = combine(nativeRoots, controllerRoot) { native, controller -> native + controller }
+        var controllerDefault = false
         return FileExplorer(
             chooseFolder = chooseFolder,
             roots = roots,
+            autoSelect = { index -> index < 3 || controllerDefault },
             loadRoots = {
-                val configured = MutableList<Folder?>(3) { null }
-                for (root in loadNativeRoots()) {
-                    configured[root.slot - 1] = nativeRootHandle(root.directory, root.label)
+                val configured = loadNativeRoots()
+                controllerDefault = configured.isEmpty()
+                coroutineScope {
+                    for (root in configured) launch {
+                        val folder = root.folder()
+                        nativeRoots.update { it.toMutableList().apply { this[root.slot - 1] = folder } }
+                    }
                 }
-                nativeRoots.value = configured
             },
         )
     }

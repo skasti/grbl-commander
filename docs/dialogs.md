@@ -83,7 +83,9 @@ roots' tree and folder state while open, including across mode switches.
 The dialog uses the [filesystem contract](filesystem.md) for all folders.
 If a root fails to open, the dialog displays the error and disables its slot.
 **Refresh** allows another attempt. If the active root disappears, the dialog
-reports the loss and shows the first remaining available root.
+reports the loss and selects the first readable root eligible for automatic
+selection. Callers can restrict automatic selection without disabling manual
+selection. New roots can be selected as they arrive while others are loading.
 
 ![File Explorer at 1024 × 720](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-explorer/1024x720.png)
 

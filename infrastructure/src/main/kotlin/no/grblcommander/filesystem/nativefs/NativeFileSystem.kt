@@ -29,13 +29,9 @@ fun validateNativeRootDirectory(directory: String) {
 }
 
 /** Binds an absolute host directory. An unavailable directory can become usable on a later access. */
-suspend fun nativeRoot(directory: String): Folder = withContext(Dispatchers.IO) {
-    NativeFileSystem(nativeRootPath(directory).normalize()).root()
+suspend fun nativeRoot(directory: String, name: String? = null): Folder = withContext(Dispatchers.IO) {
+    NativeFileSystem(nativeRootPath(directory).normalize()).root(name)
 }
-
-/** A named root whose directory is first accessed by a filesystem operation. */
-fun nativeRootHandle(directory: String, name: String): Folder =
-    NativeFileSystem(nativeRootPath(directory).normalize()).unresolvedRoot(name)
 
 private fun nativeRootPath(directory: String): Path {
     val path = Path.of(directory)
@@ -58,17 +54,14 @@ private class NativeFileSystem(private val configured: Path) {
         Boundary(path, attributes.fileKey())
     }
 
-    fun unresolvedRoot(name: String): Folder =
-        NativeFolder(name, null, Metadata(Permissions(read = true, write = false, delete = false), modifiedAt = null))
-
-    fun root(): Folder {
+    fun root(name: String?): Folder {
         val metadata = try {
             val path = checkedRoot()
             metadata(path, attributes(path), directory = true)
         } catch (_: IOException) {
             Metadata(Permissions(read = false, write = false, delete = false), modifiedAt = null)
         }
-        return NativeFolder(configured.fileName?.toString() ?: configured.toString(), null, metadata)
+        return NativeFolder(name ?: configured.fileName?.toString() ?: configured.toString(), null, metadata)
     }
 
     private fun checkedRoot(): Path {
@@ -136,15 +129,11 @@ private class NativeFileSystem(private val configured: Path) {
         override val folder: NativeFolder?,
         metadata: Metadata,
     ) : Folder {
-        @Volatile
-        override var permissions = metadata.permissions
-            private set
+        override val permissions = metadata.permissions
         override val modifiedAt = metadata.modifiedAt
 
         override suspend fun list(): List<FileSystemEntry> = withContext(Dispatchers.IO) {
             val path = checkedFolder(this@NativeFolder)
-            // A named root has no observed write permission until it is browsed.
-            if (folder == null) permissions = metadata(path, attributes(path), directory = true).permissions
             Files.newDirectoryStream(path).use { children ->
                 try {
                     children.mapNotNull { child ->

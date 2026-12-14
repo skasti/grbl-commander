@@ -10,7 +10,7 @@ import no.grblcommander.filesystem.nativefs.nativeRoot
 import no.grblcommander.filesystem.nativefs.validateNativeRootDirectory
 
 data class NativeRootConfiguration(val slot: Int, val label: String, val directory: String) {
-    suspend fun folder(): Folder = nativeRoot(directory)
+    suspend fun folder(): Folder = nativeRoot(directory, label)
 }
 
 /** Owns the three optional native root slots and their persisted configuration. */

@@ -13,9 +13,12 @@ shared [File Explorer dialog](dialogs.md#file-explorer). Each successful read
 shows the filename and opens the program read-only. Cancelling or failing to
 read a file preserves the current program and editor state.
 
-In File Explorer, Program supplies the connected CNC's **Controller** folder at R1 and the
-configured native folders at R2–R4. The Controller folder lists mounted
-volumes. **Refresh** while viewing that folder rediscovers its volumes.
+Program assigns configured native folders to **R1–R3** by slot and the
+connected CNC's **Controller** folder to **R4**. Native folders resolve in
+parallel. The first available readable native folder opens automatically.
+A later result leaves the current selection in place. Controller opens
+automatically only when no native folders are configured. Its listing shows
+mounted volumes. **Refresh** while viewing Controller rediscovers its volumes.
 
 From the editor, **R3 New** starts an editable, empty **Untitled** buffer.
 The first **R2 Save** asks for a writable folder in File Explorer. Browse
