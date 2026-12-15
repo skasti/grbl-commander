@@ -223,9 +223,9 @@ option in `$10` (bit 2, value 4). Do not silently replace other `$10` options.
 - With strictly increasing or absent numbers, prefix unnumbered blocks on the
   wire starting at 1 and continuing after each explicit number. Leave rows
   unchanged when the next explicit number is reached or the maximum is
-  exceeded. Blank and comment-only rows, system commands, program delimiters,
-  block-delete lines and rows without room for the prefix consume no generated
-  number. Preserve all source text and explicit numbers.
+  exceeded. Blank and comment-only rows, system and user commands,
+  program delimiters, block-delete lines and rows without room for the prefix consume
+  no generated number. Preserve all source text and explicit numbers.
 - Treat `Ln:` as a sampled observation of controller execution, not an event
   emitted for every started or completed source line. Brief motions may pass
   between status reports. Non-motion blocks, macros, and controller-hosted

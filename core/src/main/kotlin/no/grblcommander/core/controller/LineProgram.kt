@@ -18,8 +18,8 @@ internal class LineProgram(lines: List<String>) {
         source.forEachIndexed { index, line ->
             require(GrblProtocol.commandValidationError(line) == null) { "Invalid command at line ${index + 1}" }
             val block = stripComments(line).filterNot(Char::isWhitespace).uppercase()
-            // System commands, program delimiters and block delete require their leading character.
-            if (block.isEmpty() || block.startsWith('$') || block.startsWith('%')) return@forEachIndexed
+            // System and user commands, program delimiters and block delete require their leading character.
+            if (block.isEmpty() || block.first() in "$[%") return@forEachIndexed
             val count = block.count { it == 'N' }
             if (count == 0) {
                 if (!block.startsWith('/')) blocks[index] = UNNUMBERED

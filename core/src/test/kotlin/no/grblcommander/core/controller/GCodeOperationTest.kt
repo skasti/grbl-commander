@@ -104,13 +104,13 @@ class GCodeOperationTest {
     }
 
     @Test fun numbersExecutableBlocksWithoutChangingCommentsOrLeadingControls() {
-        val lines = listOf("%", " ", "(N9)", ";N1", "G90 (N8)", "G2 X2 I1 ;N5", "/G0 X1", "\$H", "M30")
+        val lines = listOf("%", " ", "(N9)", ";N1", "G90 (N8)", "G2 X2 I1 ;N5", "/G0 X1", "\$H", "[N5]", "M30")
         val program = LineProgram(lines)
         assertEquals(
-            listOf("%", " ", "(N9)", ";N1", "N1 G90 (N8)", "N2 G2 X2 I1 ;N5", "/G0 X1", "\$H", "N3 M30"),
+            listOf("%", " ", "(N9)", ";N1", "N1 G90 (N8)", "N2 G2 X2 I1 ;N5", "/G0 X1", "\$H", "[N5]", "N3 M30"),
             lines.indices.map(program::wire),
         )
-        assertEquals(mapOf(1 to 5, 2 to 6, 3 to 9), program.lineNumbers)
+        assertEquals(mapOf(1 to 5, 2 to 6, 3 to 10), program.lineNumbers)
     }
 
     @Test fun ambiguousOrOutOfOrderNumbersDisableGenerationEvenOnEarlierRows() {
