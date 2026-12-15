@@ -260,10 +260,10 @@ class MdiModeTest {
             saveLine("M6")
             saveLine("G21")
             onNodeWithTag("softkey-F1").performClick()
-            assertEquals("T1 M6 ;flat end mill\n", fixture.nextCommand())
+            assertEquals("N1 T1 M6 ;flat end mill\n", fixture.nextCommand())
             val operation = fixture.owner.activeOperation.value as GCodeOperation
             fixture.receive("ok")
-            assertEquals("M6\n", fixture.nextCommand())
+            assertEquals("N2 M6\n", fixture.nextCommand())
             onNodeWithText("Manual Tool Change").assertDoesNotExist()
             onNode(hasText("Manual") and hasClickAction()).performClick()
             fixture.report("<Tool|T:0|FW:grblHAL>")
@@ -283,7 +283,7 @@ class MdiModeTest {
             fixture.report("<Run>")
             waitUntilDoesNotExist(hasText("Manual Tool Change"), timeoutMillis = 5_000)
             fixture.receive("ok")
-            assertEquals("G21\n", fixture.nextCommand())
+            assertEquals("N3 G21\n", fixture.nextCommand())
             fixture.report("<Tool|T:1>")
             waitUntilExactlyOneExists(ready, timeoutMillis = 5_000)
             assertEquals(0xA3, fixture.nextCommand().single().code)
@@ -309,7 +309,7 @@ class MdiModeTest {
             waitUntilExactlyOneExists(start, timeoutMillis = 5_000)
             fixture.transport.autoStatus = false
             onNode(start).performKeyInput { pressKey(Key.F1) }
-            assertEquals("M6\n", fixture.nextCommand())
+            assertEquals("N1 M6\n", fixture.nextCommand())
             fixture.receive("ok")
             fixture.transport.onWrite = { if (it != "?") throw IllegalArgumentException("ack rejected") }
             fixture.report("<Tool>")

@@ -45,7 +45,8 @@ class GCodeOperationTest {
         val lines = listOf("", "N7 G1 X1", "", "  ", "M2", "")
         val operation = GCodeOperation(lines, CommandSource.Program("spacing.nc"))
         controller.run(operation)
-        for ((index, line) in lines.withIndex()) {
+        val expected = listOf("", "N7 G1 X1", "", "  ", "N8 M2", "")
+        for ((index, line) in expected.withIndex()) {
             assertEquals("$line\n", transport.nextNonStatusWrite())
             if (index == lines.lastIndex) {
                 report(controller, transport, "Idle")
@@ -56,6 +57,9 @@ class GCodeOperationTest {
             if (index == 1) {
                 report(controller, transport, "Run|Ln:7")
                 operation.progress.first { it.executing == 2 }
+            } else if (index == 4) {
+                report(controller, transport, "Run|Ln:8")
+                operation.progress.first { it.executing == 5 }
             }
         }
         assertEquals(GCodeOperation.Phase.RUNNING, operation.progress.value.phase)
@@ -69,7 +73,7 @@ class GCodeOperationTest {
         controller.run(operation)
         assertEquals("\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        assertEquals("G999\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G999\n", transport.nextNonStatusWrite())
         transport.emit("error:20\n")
         assertEquals(2, operation.progress.first { it.phase == GCodeOperation.Phase.FAILED }.failedLine)
     }
@@ -79,14 +83,66 @@ class GCodeOperationTest {
         assertEquals(mapOf(9 to 3), program.lineNumbers)
     }
 
+    @Test fun fillsOnlyAvailableGapsAndResumesAfterExplicitNumbers() {
+        val lines = listOf(
+            "G0 X0 Y0 Z15", "N10 G1 X10 Z10 F500", "Y10 Z5", "X0 Z0", "Y0", "X10", "Y10", "X0",
+            "N15 G1 X5 Y5 Z5", "X10 Y0", "Y10", "X5 Y5", "X0 Y0",
+        )
+        val program = LineProgram(lines)
+        assertEquals(lines, program.source)
+        assertEquals(
+            listOf(
+                "N1 G0 X0 Y0 Z15", "N10 G1 X10 Z10 F500", "N11 Y10 Z5", "N12 X0 Z0", "N13 Y0",
+                "N14 X10", "Y10", "X0", "N15 G1 X5 Y5 Z5", "N16 X10 Y0", "N17 Y10", "N18 X5 Y5", "N19 X0 Y0",
+            ),
+            lines.indices.map(program::wire),
+        )
+        assertEquals(
+            mapOf(1 to 1, 10 to 2, 11 to 3, 12 to 4, 13 to 5, 14 to 6, 15 to 9, 16 to 10, 17 to 11, 18 to 12, 19 to 13),
+            program.lineNumbers,
+        )
+    }
+
+    @Test fun numbersExecutableBlocksWithoutChangingCommentsOrLeadingControls() {
+        val lines = listOf("%", " ", "(N9)", ";N1", "G90 (N8)", "G2 X2 I1 ;N5", "/G0 X1", "\$H", "M30")
+        val program = LineProgram(lines)
+        assertEquals(
+            listOf("%", " ", "(N9)", ";N1", "N1 G90 (N8)", "N2 G2 X2 I1 ;N5", "/G0 X1", "\$H", "N3 M30"),
+            lines.indices.map(program::wire),
+        )
+        assertEquals(mapOf(1 to 5, 2 to 6, 3 to 9), program.lineNumbers)
+    }
+
+    @Test fun ambiguousOrOutOfOrderNumbersDisableGenerationEvenOnEarlierRows() {
+        for (block in listOf("N7", "N4", "N8N9", "N8.5", "N#1", "N10000001", "N999999999999")) {
+            val lines = listOf("G90", "n007G1X1", "G0 X2", block, "M2")
+            val program = LineProgram(lines)
+            assertEquals(lines, lines.indices.map(program::wire))
+            val expected = when (block) {
+                "N7" -> emptyMap()
+                "N4" -> mapOf(7 to 2, 4 to 4)
+                else -> mapOf(7 to 2)
+            }
+            assertEquals(expected, program.lineNumbers, block)
+        }
+    }
+
+    @Test fun stopsAtTheMaximumLineNumber() {
+        val program = LineProgram(listOf("N9999999 G90", "X1", "M30"))
+        assertEquals("N10000000 X1", program.wire(1))
+        assertEquals("M30", program.wire(2))
+        assertEquals(mapOf(9_999_999 to 1, 10_000_000 to 2), program.lineNumbers)
+    }
+
     @Test fun generatedLineNumbersRespectTheCommandLengthLimit() {
         val fitsWithPrefix = "G1 X1".padEnd(GrblProtocol.MAX_COMMAND_LENGTH - "N1 ".length)
         val exceedsLimitWithPrefix = "$fitsWithPrefix "
-        val program = LineProgram(listOf(fitsWithPrefix, exceedsLimitWithPrefix))
+        val program = LineProgram(listOf(fitsWithPrefix, exceedsLimitWithPrefix, "M2"))
 
         assertEquals("N1 $fitsWithPrefix", program.wire(0))
         assertEquals(exceedsLimitWithPrefix, program.wire(1))
-        assertEquals(mapOf(1 to 1), program.lineNumbers)
+        assertEquals("N2 M2", program.wire(2))
+        assertEquals(mapOf(1 to 1, 2 to 3), program.lineNumbers)
     }
 
     @Test fun idleAfterResetCannotCompleteAnOperationWithADelayedFinalAck() = scenario { controller, _ ->
@@ -113,7 +169,7 @@ class GCodeOperationTest {
         controller.connect(session)
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertEquals("\u0018", transport.nextNonStatusWrite())
 

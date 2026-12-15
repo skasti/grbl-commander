@@ -215,12 +215,17 @@ separately from the most recently submitted and acknowledged blocks. On grblHAL,
 this requires an `N` word in transmitted G-code and the line-number reporting
 option in `$10` (bit 2, value 4). Do not silently replace other `$10` options.
 
-- Preserve the original program source. Maintain an explicit mapping between
-  source line/block identity, any original `N` word, and the `N` value sent to
-  the controller. Where safe, assign unique numbers during host streaming for
-  reliable source correlation. Never insert a duplicate `N` word or blindly
-  renumber existing `N` words that might be referenced by flow control or
-  other controller-side constructs. Account for the transmitted line-length limit.
+- `LineProgram` indexes positive, unambiguous `N` words by one-based source
+  row. It ignores parenthesized and semicolon comments. Duplicate, descending,
+  multiple or uninterpretable numbers disable generation for the whole program
+  without preventing submission. Unique literal numbers remain available for
+  correlation. Zero does not identify an executing row.
+- With strictly increasing or absent numbers, prefix unnumbered blocks on the
+  wire starting at 1 and continuing after each explicit number. Leave rows
+  unchanged when the next explicit number is reached or the maximum is
+  exceeded. Blank and comment-only rows, system commands, program delimiters,
+  block-delete lines and rows without room for the prefix consume no generated
+  number. Preserve all source text and explicit numbers.
 - Treat `Ln:` as a sampled observation of controller execution, not an event
   emitted for every started or completed source line. Brief motions may pass
   between status reports. Non-motion blocks, macros, and controller-hosted
