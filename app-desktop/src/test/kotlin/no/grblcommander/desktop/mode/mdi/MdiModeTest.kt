@@ -20,7 +20,7 @@ class MdiModeTest {
     @Test fun `MDI workspace places its editor, DRO and keypad pages`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             fixture.connect()
-            setContent { CommanderApp(fixture.owner, fixture.settings) }
+            setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) }
             onNode(hasText("MDI") and hasClickAction()).performClick()
             onNode(readoutText("No axes available")).assertIsDisplayed()
             screenshot("mdi-unavailable")
@@ -168,7 +168,7 @@ class MdiModeTest {
             waitUntilExactlyOneExists(hasText("Held", substring = true), timeoutMillis = 5_000)
             start.assertTextContains("Cycle Start", substring = true).assertIsEnabled().performClick()
             waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
-            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle or Hold:0").assertIsDisplayed()
+            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle, Hold:0 or Tool").assertIsDisplayed()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
             screenshot("mdi-cycle-start-unavailable")
             onNodeWithText("OK").performClick()
@@ -245,6 +245,83 @@ class MdiModeTest {
             waitUntil(timeoutMillis = 5_000) { operation.progress.value.acknowledged == 2 }
             fixture.report("<Idle>")
             waitUntilExactlyOneExists(hasText("Completed"), timeoutMillis = 5_000)
+        }
+    }
+
+    @Test fun `manual changes follow the running operation across modes`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            saveLine("T1 M6 ;flat end mill")
+            saveLine("M6")
+            saveLine("G21")
+            onNodeWithTag("softkey-F1").performClick()
+            assertEquals("T1 M6 ;flat end mill\n", fixture.nextCommand())
+            val operation = fixture.owner.activeOperation.value as GCodeOperation
+            fixture.receive("ok")
+            assertEquals("M6\n", fixture.nextCommand())
+            onNodeWithText("Manual Tool Change").assertDoesNotExist()
+            onNode(hasText("Manual") and hasClickAction()).performClick()
+            fixture.report("<Tool|T:0|FW:grblHAL>")
+            val ready = hasText("F1  Cycle Start") and isEnabled()
+            waitUntilExactlyOneExists(ready, timeoutMillis = 5_000)
+            assertEquals(0xA3, fixture.nextCommand().single().code)
+            fixture.report("<Tool>")
+            onNodeWithText("Install tool T1 — flat end mill", substring = true).assertIsDisplayed()
+            onNodeWithTag("softkey-F1").assertTextContains("Cycle Start", substring = true).assertIsEnabled()
+            onNodeWithTag("softkey-F7").assertTextContains("Abort", substring = true).assertIsEnabled()
+            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+            onNode(hasText("MDI") and hasClickAction()).assertIsNotEnabled()
+            screenshot("manual-tool-change")
+            onNode(ready).performKeyInput { pressKey(Key.F1) }
+            assertEquals("~", fixture.nextCommand())
+            onNodeWithText("Manual Tool Change").assertExists()
+            fixture.report("<Run>")
+            waitUntilDoesNotExist(hasText("Manual Tool Change"), timeoutMillis = 5_000)
+            fixture.receive("ok")
+            assertEquals("G21\n", fixture.nextCommand())
+            fixture.report("<Tool|T:1>")
+            waitUntilExactlyOneExists(ready, timeoutMillis = 5_000)
+            assertEquals(0xA3, fixture.nextCommand().single().code)
+            assertTrue(fixture.owner.activeOperation.value === operation)
+            onNodeWithText("Install the requested tool.", substring = true).assertIsDisplayed()
+            screenshot("manual-tool-change-generic")
+            onNodeWithTag("softkey-F7").performClick()
+            assertEquals("\u0019", fixture.nextCommand())
+            fixture.receive("[MSG:Stop]")
+            fixture.report("<Idle>")
+            waitUntilDoesNotExist(hasText("Manual Tool Change"), timeoutMillis = 5_000)
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+            onNode(hasText("• Manual") and hasClickAction()).assertIsSelected()
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+    }
+
+    @Test fun `a rejected tool acknowledgment is visible and never automatically retried`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            saveLine("M6")
+            val start = hasTestTag("softkey-F1") and isEnabled()
+            waitUntilExactlyOneExists(start, timeoutMillis = 5_000)
+            fixture.transport.autoStatus = false
+            onNode(start).performKeyInput { pressKey(Key.F1) }
+            assertEquals("M6\n", fixture.nextCommand())
+            fixture.receive("ok")
+            fixture.transport.onWrite = { if (it != "?") throw IllegalArgumentException("ack rejected") }
+            fixture.report("<Tool>")
+            waitUntilExactlyOneExists(hasText("ack rejected", substring = true), timeoutMillis = 5_000)
+            fixture.transport.onWrite = null
+            assertEquals(0xA3, fixture.nextCommand().single().code)
+            onNodeWithTag("softkey-F1").assertIsNotEnabled()
+            onNodeWithTag("softkey-F7").assertIsNotEnabled()
+            onNodeWithTag("softkey-F8").assertIsEnabled().performClick()
+            onNodeWithTag("softkey-F1").assertIsNotEnabled()
+            onNodeWithTag("softkey-F7").assertIsEnabled()
+            fixture.report("<Tool>")
+            onNodeWithText("F1  Cycle Start").assertIsNotEnabled()
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+            fixture.transport.disconnect()
+            waitUntilDoesNotExist(hasText("Manual Tool Change"), timeoutMillis = 5_000)
         }
     }
 
@@ -407,7 +484,7 @@ class MdiModeTest {
     private fun ComposeUiTest.openMdi(fixture: ControllerFixture) {
         fixture.connect()
         fixture.receive("[AXS:3:XYZ]")
-        setContent { CommanderApp(fixture.owner, fixture.settings) }
+        setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) }
         onNode(hasText("MDI") and hasClickAction()).performClick()
     }
 

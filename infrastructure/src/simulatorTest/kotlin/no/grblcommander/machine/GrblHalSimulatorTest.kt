@@ -21,11 +21,8 @@ import no.grblcommander.machine.session.RealtimeOutcome
 import no.grblcommander.machine.transport.tcp.TcpTransport
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import java.net.ConnectException
-import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -40,50 +37,15 @@ private val SIMULATOR_POLL_INTERVAL = 25.milliseconds
 class GrblHalSimulatorTest {
     @TempDir lateinit var directory: Path
 
-    private class Simulator(directory: Path, storage: Path? = null) : AutoCloseable {
-        val port = ServerSocket(0).use { it.localPort }
-        val log = directory.resolve("simulator.log")
-        val process: Process = ProcessBuilder(buildList {
-            addAll(listOf(System.getProperty("grblhal.simulator"), "-p", port.toString(), "-n"))
-            if (storage != null) addAll(listOf("-d", storage.toString()))
-        }).directory(directory.toFile())
-            .redirectErrorStream(true)
-            .redirectOutput(log.toFile())
-            .start()
-
-        suspend fun connect(scope: CoroutineScope): GrblMachineSession = withTimeout(10_000.milliseconds) {
-            while (true) {
-                check(process.isAlive) { "Simulator exited with ${process.exitValue()}" }
-                val session = GrblMachineSession(
-                    TcpTransport("127.0.0.1", port, connectTimeout = 500.milliseconds), scope,
-                )
-                try {
-                    session.connect()
-                    return@withTimeout session
-                } catch (notListening: ConnectException) {
-                    session.close()
-                    session.awaitClosed()
-                    delay(SIMULATOR_POLL_INTERVAL)
-                } catch (error: Throwable) {
-                    session.close()
-                    withContext(NonCancellable) { session.awaitClosed() }
-                    throw error
-                }
-            }
-            @Suppress("UNREACHABLE_CODE") error("Unreachable")
-        }
-
-        override fun close() {
-            // Upstream may not exit on SIGTERM; forced termination is bounded too.
-            try {
-                process.destroy()
-                if (!process.waitFor(1, TimeUnit.SECONDS)) process.destroyForcibly()
-                check(process.waitFor(3, TimeUnit.SECONDS)) { "Simulator did not terminate" }
-            } finally {
-                process.outputStream.close()
-                process.inputStream.close()
-                process.errorStream.close()
-            }
+    private suspend fun Simulator.connect(scope: CoroutineScope): GrblMachineSession = connectWhenReady {
+        val session = GrblMachineSession(TcpTransport("127.0.0.1", port, connectTimeout = 500.milliseconds), scope)
+        try {
+            session.connect()
+            session
+        } catch (error: Throwable) {
+            session.close()
+            withContext(NonCancellable) { session.awaitClosed() }
+            throw error
         }
     }
 
@@ -201,6 +163,48 @@ class GrblHalSimulatorTest {
                     assertTrue(session.executeLine("G4 P6").accepted)
                     assertTrue(session.state.value.normalCommandsSynchronized)
                     assertTrue(session.executeLine("\$G").accepted)
+                }
+            } finally {
+                session.close()
+                withContext(NonCancellable) { session.awaitClosed() }
+            }
+        }
+    }
+
+    @Test fun `manual change resumes the pending line once`() = manualChange(abort = false)
+
+    @Test fun `manual change Stop discards the pending line`() = manualChange(abort = true)
+
+    private fun manualChange(abort: Boolean) = runBlocking<Unit> {
+        Simulator(directory).use { simulator ->
+            val session = simulator.connect(this)
+            try {
+                withTimeout(15.seconds) {
+                    supervisorScope {
+                        if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                        assertTrue(session.executeLine("G21").accepted)
+                        assertTrue(session.executeLine("T1 M6").accepted)
+                        val pending = async { session.executeLine("G20") }
+                        session.communication.first { it.direction == CommunicationEvent.Direction.TX && it.text == "G20\n" }
+                        session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL).getOrThrow()
+                        session.state.first { it.status?.fields?.get("FW") == "grblHAL" && it.status?.executionState == "Tool" }
+                        session.sendRealtime(RealtimeCommand.TOOL_ACK).getOrThrow()
+                        assertEquals("Tool", session.queryStatus().executionState)
+                        assertFalse(pending.isCompleted)
+                        if (abort) {
+                            session.stop().getOrThrow()
+                            assertFailsWith<CommandCorrelationException> { pending.await() }
+                        } else {
+                            session.sendRealtime(RealtimeCommand.CYCLE_START).getOrThrow()
+                            assertTrue(pending.await().accepted)
+                        }
+                        assertEquals("Idle", session.queryStatus().executionState)
+                        val units = if (abort) " G21 " else " G20 "
+                        assertTrue(session.executeLine("\$G").responseLines.any { units in it })
+                        assertEquals(1, session.recentCommunication.count {
+                            it.direction == CommunicationEvent.Direction.TX && it.text == "G20\n"
+                        })
+                    }
                 }
             } finally {
                 session.close()

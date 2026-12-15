@@ -51,7 +51,11 @@ private enum class OperatorMode(val label: String) {
 }
 
 @Composable
-fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
+internal fun CommanderApp(
+    connection: Controller,
+    settings: DesktopConnectionSettings,
+    toolChanges: ManualToolChangeHost = remember(connection) { ManualToolChangeHost() },
+) {
     LaunchedEffect(settings) { settings.presentationReady() }
     val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
     rememberCurrentTime()
@@ -67,10 +71,10 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
     }
     // Each application window owns one persistent ScreenStack for each UI mode.
     val realtimeFailures = remember(connection) { mutableStateListOf<RealtimeFailure>() }
+    val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { action, outcome ->
+        realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
+    }
     val stacks = remember(connection) {
-        val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { action, outcome ->
-            realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
-        }
         mapOf(
             OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings()::load, controllerRoot, connection, reportRealtimeOutcome)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
@@ -79,6 +83,16 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
         )
     }
     var activeMode by remember { mutableStateOf(OperatorMode.Program) }
+
+    val toolDialog = toolChanges.rememberDialog(connection, reportRealtimeOutcome)
+    val failure = realtimeFailures.firstOrNull()
+    val overlay = remember(failure) {
+        failure?.let {
+            ScreenStack(RealtimeFailureDialog(failure) {
+                if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
+            })
+        }
+    } ?: toolDialog
 
     CompositionLocalProvider(LocalController provides connection) {
         MaterialTheme(colorScheme = darkColorScheme()) {
@@ -92,12 +106,13 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
                         (connectionState.alarmCode?.let { " · ALARM:$it" }
                             ?: connectionState.status?.executionState?.let { " · $it" }.orEmpty()),
                 ),
-                currentStack = { stacks.getValue(activeMode) },
+                currentStack = { overlay ?: stacks.getValue(activeMode) },
                 headerControls = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OperatorMode.entries.forEach { mode ->
                             TextButton(
                                 onClick = { activeMode = mode },
+                                enabled = overlay == null,
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
                                     selected = activeMode == mode
                                     if (mode == OperatorMode.Util) contentDescription = "Util"
@@ -113,12 +128,8 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
                 ScreenStackHost(
                     stacks = stacks.values.toList(),
                     activeStack = stacks.getValue(activeMode),
+                    overlay = overlay,
                 )
-            }
-            realtimeFailures.firstOrNull()?.let { failure ->
-                RealtimeFailureDialog(failure) {
-                    if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
-                }
             }
         }
     }

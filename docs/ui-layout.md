@@ -36,7 +36,7 @@ Verify legibility and clipping at both configured [screenshot sizes](ui-screensh
 `AppShell` accepts workspace content and optional header controls. `ShellState`
 carries display-only header information, including [connection health and freshness](controller.md#session-and-execution-ownership).
 The header context includes the selected endpoint. The shell renders the active stack's softkeys outside the workspace
-input boundary.
+input boundary. A [global dialog](dialogs.md#global-dialogs) takes over both banks while visible.
 
 The workspace, icon and header use bundled Compose Resources from
 `src/main/composeResources/drawable`.

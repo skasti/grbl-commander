@@ -44,7 +44,8 @@ class ConnectionTestTransport : MachineTransport {
             throw IOException("write failed")
         }
         localWriteFailure?.let { localWriteFailure = null; throw it }
-        val text = bytes.decodeToString()
+        // Preserve single-byte realtime commands outside ASCII in the text fixture.
+        val text = if (bytes.size == 1) bytes.toString(Charsets.ISO_8859_1) else bytes.decodeToString()
         writes.send(text)
         onWrite?.invoke(text)
         if (text == "\u0018" && autoReset) emit("GrblHAL 1.1f ['$' for help]\r\n")

@@ -89,12 +89,28 @@ selection. New roots can be selected as they arrive while others are loading.
 
 ![File Explorer at 1024 × 720](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-explorer/1024x720.png)
 
+## Global dialogs
+
+The window presents a global dialog as a `ScreenStack` over the workspace.
+The selected mode stays visible behind the scrim with its navigation intact.
+Mode selection is disabled while the dialog is open. The dialog supplies both
+softkey banks through `AppShell`, so keyboard shortcuts and touch tiles share
+the same actions. Unassigned keys are blank and disabled.
+
+### Manual tool change dialog
+
+The [manual tool change prompt](programs-macros-tools.md#manual-tool-changes)
+stays visible until the machine leaves Tool or disconnects. Completion of
+a Terminal command does not dismiss it. The dialog buttons share the actions and enabled state of
+**F1 Cycle Start** and **F7 Abort**. Escape and outside
+clicks cannot complete a tool change. Realtime failures appear above it.
+
 ## Realtime failure dialogs
 
 The application window presents failures from operator-triggered Terminal, Program and
-MDI realtime commands in a Compose modal above the shell. The title names the
+MDI realtime commands over the workspace. The title names the
 action. The message includes the reason and says whether the command was unsent
-or its outcome could not be confirmed. The modal handles its own focus and input,
-and its **OK** button dismisses it without changing the current mode or screen.
+or its outcome could not be confirmed. **F8 Dismiss** and the **OK** button
+both restore the previous screen or a still-pending tool change.
 The outcome is visible even after the operator navigates away from the originating
 screen. Background status polling does not open this dialog.

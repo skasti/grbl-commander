@@ -15,6 +15,7 @@ import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_icon
 import no.grblcommander.desktop.ui.CommanderApp
+import no.grblcommander.desktop.ui.ManualToolChangeHost
 import org.jetbrains.compose.resources.painterResource
 import java.awt.Dimension
 import java.awt.event.ComponentAdapter
@@ -23,7 +24,8 @@ import java.awt.event.ComponentEvent
 fun main() {
     val applicationJob = SupervisorJob()
     val scope = CoroutineScope(applicationJob + Dispatchers.Default)
-    val connection = Controller(scope)
+    val toolChanges = ManualToolChangeHost()
+    val connection = Controller(scope, onToolChange = toolChanges::show)
     val settings = DesktopConnectionSettings(connection, ControllerSettings(), scope)
     try {
         // Let Compose return so finally can close and await the machine connection.
@@ -50,7 +52,7 @@ fun main() {
                     updateMinimumSize()
                     onDispose { window.removeComponentListener(listener) }
                 }
-                CommanderApp(connection, settings)
+                CommanderApp(connection, settings, toolChanges)
             }
         }
     } finally {

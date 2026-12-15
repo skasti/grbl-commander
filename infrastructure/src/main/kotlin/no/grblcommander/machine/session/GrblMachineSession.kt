@@ -189,7 +189,7 @@ class GrblMachineSession(
         RealtimeCommand.SOFT_RESET -> reset()
         RealtimeCommand.FEED_HOLD -> feedHold()
         RealtimeCommand.CYCLE_START -> cycleStart()
-        RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
+        RealtimeCommand.TOOL_ACK, RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
     }
 
     override suspend fun feedHold(): RealtimeOutcome = writeRealtime(RealtimeCommand.FEED_HOLD)
@@ -198,10 +198,10 @@ class GrblMachineSession(
         writeRealtime(RealtimeCommand.CYCLE_START) { snapshot ->
             val controllerState = snapshot.status?.state
             val holdComplete = controllerState?.type == ControllerStateType.HOLD && controllerState.code == 0
-            val idle = controllerState?.type == ControllerStateType.IDLE
+            val ready = snapshot.inState(ControllerStateType.IDLE, ControllerStateType.TOOL)
             check(snapshot.normalCommandsSynchronized && !snapshot.resetInProgress && !snapshot.resetRequired &&
-                snapshot.alarmCode == null && snapshot.isFresh() && (holdComplete || idle)) {
-                "Cycle Start requires eligible fresh Idle or Hold:0"
+                snapshot.alarmCode == null && snapshot.isFresh() && (holdComplete || ready)) {
+                "Cycle Start requires eligible fresh Idle, Hold:0 or Tool"
             }
         }
 
@@ -409,7 +409,7 @@ class GrblMachineSession(
             !grblHalIdentified -> "Firmware Stop requires identified grblHAL"
             !snapshot.isFresh() -> "Firmware Stop needs a fresh controller state"
             blockingAlarmLatched || snapshot.alarmCode != null ||
-                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR) ->
+                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR, ControllerStateType.TOOL) ->
                 "Firmware Stop is unavailable in ${snapshot.status?.executionState ?: "unknown state"}"
             else -> null
         }

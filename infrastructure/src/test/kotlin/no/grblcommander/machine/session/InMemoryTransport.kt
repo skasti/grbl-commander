@@ -1,7 +1,10 @@
 package no.grblcommander.machine.session
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.ChannelResult
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import no.grblcommander.machine.transport.MachineTransport
 import java.io.IOException
 import kotlin.time.Duration
@@ -22,11 +25,14 @@ internal class InMemoryTransport(private val readPollTimeout: Duration? = null) 
     var writeFailure = false
     private var remaining = byteArrayOf()
     override suspend fun connect() { check(!closed); connected = true; connectCount++ }
+    @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun read(buffer: ByteArray): Int {
         if (remaining.isEmpty()) {
-            val result = if (readPollTimeout == null) input.receiveCatching() else {
-                withTimeoutOrNull(readPollTimeout) { input.receiveCatching() } ?: return 0
-            }
+            // A timeout must not discard a reply already removed from the input channel.
+            val result = select<ChannelResult<ByteArray>?> {
+                input.onReceiveCatching { it }
+                if (readPollTimeout != null) onTimeout(readPollTimeout) { null }
+            } ?: return 0
             remaining = result.getOrNull() ?: return -1
         }
         val count = minOf(buffer.size, remaining.size)

@@ -12,6 +12,8 @@ import no.grblcommander.core.connection.controllerSession
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.grbl.GrblFileSystem
 import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.firmware.OptionKey
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
 import java.time.Instant
@@ -22,8 +24,13 @@ class Controller(
     parent: CoroutineScope,
     private val sessionFactory: (ControllerEndpoint, CoroutineScope) -> MachineSession,
     private val now: () -> Instant = Instant::now,
+    private val onToolChange: ((String?, Deferred<RealtimeOutcome>) -> Unit)? = null,
 ) {
-    constructor(parent: CoroutineScope, now: () -> Instant = Instant::now) : this(parent, ::controllerSession, now)
+    constructor(
+        parent: CoroutineScope,
+        now: () -> Instant = Instant::now,
+        onToolChange: ((String?, Deferred<RealtimeOutcome>) -> Unit)? = null,
+    ) : this(parent, ::controllerSession, now, onToolChange)
 
     private val owner = SupervisorJob(requireNotNull(parent.coroutineContext[Job]))
     private val scope = CoroutineScope(parent.coroutineContext + owner)
@@ -168,14 +175,28 @@ class Controller(
     }
 
     private suspend fun observeState(entry: Connection) {
+        var wasTool = false
         entry.session.state.collect { snapshot ->
-            val lost = synchronized(gate) {
+            val enteredTool = synchronized(gate) {
                 if (connection !== entry || entry.phase == ConnectionPhase.CLOSING) return@collect
-                if (entry.phase == ConnectionPhase.READY) machine.value = snapshot
-                snapshot.connection == MachineSnapshot.Connection.FAILED ||
-                    snapshot.connection == MachineSnapshot.Connection.CLOSED
+                if (entry.phase != ConnectionPhase.READY) return@synchronized false
+                machine.value = snapshot
+                val tool = snapshot.inState(ControllerStateType.TOOL)
+                val entered = tool && !wasTool
+                wasTool = tool
+                entered
             }
-            if (lost) scope.launch {
+            if (enteredTool && onToolChange != null && snapshot.usable() && snapshot.isFresh(now) &&
+                snapshot.status?.fields?.get("MPG") != "1" &&
+                !entry.session.firmwareInfo.enabled(OptionKey.AutomaticToolChanger)
+            ) {
+                val ack = CompletableDeferred<RealtimeOutcome>()
+                onToolChange((active.value as? GCodeOperation)?.requestedTool(), ack)
+                ack.complete(entry.session.sendRealtime(RealtimeCommand.TOOL_ACK))
+            }
+            if (snapshot.connection == MachineSnapshot.Connection.FAILED ||
+                snapshot.connection == MachineSnapshot.Connection.CLOSED
+            ) scope.launch {
                 entry.handshake.join()
                 lifecycle.withLock {
                     if (connection === entry) disposeSession(MachineSnapshot.Connection.FAILED, snapshot.failure)
@@ -302,15 +323,17 @@ class Controller(
         synchronized(gate) { readyConnection().session }.reset()
     }
 
-    /** Issue a coordinated firmware Stop for the exact active reservation. */
-    suspend fun stop(operation: Operation): RealtimeOutcome = realtimeRequest {
-        val selected = synchronized(gate) {
-            if (active.value !== operation) throw RealtimeAdmissionRejected("The operation is no longer active")
-            readyConnection()
-        }
+    /** Stop the specified reservation, or the current manual tool change without a reservation. */
+    suspend fun stop(operation: Operation? = null): RealtimeOutcome = realtimeRequest {
+        val selected = synchronized(gate) { readyConnection() }
         selected.session.stop { installBarrier ->
             synchronized(gate) {
-                if (active.value !== operation || readyConnection() !== selected) {
+                if (readyConnection() !== selected) throw RealtimeAdmissionRejected("Controller session changed")
+                if (operation == null) {
+                    if (!selected.session.state.value.inState(ControllerStateType.TOOL)) {
+                        throw RealtimeAdmissionRejected("No tool change is pending")
+                    }
+                } else if (active.value !== operation) {
                     throw RealtimeAdmissionRejected("The operation is no longer active")
                 }
                 installBarrier()

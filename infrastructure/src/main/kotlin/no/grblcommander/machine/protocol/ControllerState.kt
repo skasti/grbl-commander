@@ -7,6 +7,7 @@ enum class ControllerStateType {
     IDLE,
     RUN,
     HOLD,
+    TOOL,
     JOG,
     ALARM,
     DOOR,
@@ -25,6 +26,7 @@ data class ControllerState(val type: ControllerStateType, val code: Int? = null)
         val HOLD = ControllerState(ControllerStateType.HOLD)
         val HOLD_0 = ControllerState(ControllerStateType.HOLD, 0)
         val HOLD_1 = ControllerState(ControllerStateType.HOLD, 1)
+        val TOOL = ControllerState(ControllerStateType.TOOL)
         val JOG = ControllerState(ControllerStateType.JOG)
         val ALARM = ControllerState(ControllerStateType.ALARM)
         val DOOR = ControllerState(ControllerStateType.DOOR)
@@ -39,6 +41,7 @@ data class ControllerState(val type: ControllerStateType, val code: Int? = null)
                 "IDLE" -> ControllerStateType.IDLE
                 "RUN" -> ControllerStateType.RUN
                 "HOLD" -> ControllerStateType.HOLD
+                "TOOL" -> ControllerStateType.TOOL
                 "JOG" -> ControllerStateType.JOG
                 "ALARM" -> ControllerStateType.ALARM
                 "DOOR" -> ControllerStateType.DOOR

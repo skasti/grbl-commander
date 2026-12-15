@@ -69,19 +69,31 @@ Build the pinned revision and its recorded submodules:
 ```bash
 bash scripts/build-grblhal-simulator.sh
 GRBLHAL_SIMULATOR="$PWD/build/grblhal-simulator/build/grblHAL_sim" \
-  gradle :infrastructure:simulatorTest
+  gradle :infrastructure:simulatorTest :app-desktop:simulatorTest
 ```
 
 Alternatively pass `-PgrblhalSimulator=/absolute/path/to/grblHAL_sim`.
-The opt-in `simulatorTest` task is separate from `test`/`check` and fails if its
-binary is missing. Each test process gets an isolated working directory/EEPROM,
+Both opt-in `simulatorTest` tasks run separately from `test`/`check` and require
+the simulator binary. Each test process gets an isolated working directory/EEPROM,
 uses `-p <port>` for raw TCP and waits for readiness with a deadline. Bounded
 graceful or forced cleanup runs in `finally`, including on assertion failures.
 Tests cover `$I`, parsed `?` status, `$G`, command rejection, peer disconnection,
-process cleanup, acknowledgment after a six-second dwell, Stop during a dwell followed by ordinary dispatch,
+process cleanup, manual tool change continuation and Abort with a buffered line,
+acknowledgment after a six-second dwell, Stop during a dwell followed by ordinary dispatch,
 [alarm recovery](grbl-alarms.md#verification-coverage) and
 [controller storage](filesystem.md#grblhal-controller-storage) on a PosixFs
-mount over TCP. Linux CI runs this as a separate job. Physical serial ports,
+mount over TCP.
+
+The desktop task runs headless Compose tests tagged `simulator` with isolated
+JVM preferences. Program mode opens a temporary file through File Explorer,
+starts it with F1 and waits for the simulator to request a manual tool change.
+The test checks the tool number, resumes via the dialog’s F1 softkey and
+verifies completion of the same operation. It checks Idle and reads `$G` over
+TCP to confirm that the units changed from G21 to G20 after M6. Terminal
+tests submit T1 M6, wait for the command to retire and exercise F1 Cycle Start
+and F7 Abort separately. Both paths must restore Terminal and reach Idle.
+
+Linux CI runs both tasks in the simulator job. Physical serial ports,
 virtual-PTY simulator integration and controller hardware are outside the
 automated coverage.
 The upstream simulator is experimental with approximately real-time timing;

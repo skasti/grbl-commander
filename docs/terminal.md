@@ -37,6 +37,10 @@ and restore the unsent draft. See [command recall ingestion](#terminal-subscript
 A rejected or unconfirmed operator realtime command opens an acknowledgment
 dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
 
+If a command triggers a [manual tool change](dialogs.md#manual-tool-change-dialog),
+the global prompt provides F1 Cycle Start and F7 Abort even after the command
+has been acknowledged. It does not infer a tool number from Terminal history.
+
 ### Bottom softkeys
 
 The softkeys along the bottom of the Terminal provide command controls, history

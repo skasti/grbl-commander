@@ -312,7 +312,7 @@ when the transport is available to the ordinary protocol.
 The session serializes each realtime byte and checks the connection at its
 writer. For `cycleStart()`, it also checks the latest status and
 command synchronization. The report must be [fresh](#status-freshness) and
-show completed Hold:0 or Idle. An alarm or unresolved Stop or Reset blocks
+show completed Hold:0, Idle or Tool. An alarm or unresolved Stop or Reset blocks
 Cycle Start.
 
 `sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
@@ -340,10 +340,23 @@ acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
 
+## Manual tool changes
+
+The session reports `Tool` as a typed state. The realtime command
+`TOOL_ACK` (0xA3) acknowledges
+the sender's awareness of a tool change and leaves the pending line's response
+slot intact. [Controller](controller.md#manual-tool-changes) owns transition
+detection and acknowledgment timing. The controller can keep reporting Tool
+after acknowledgment or Cycle Start.
+
+[Core 0d157514](https://github.com/grblHAL/core/blob/0d157514154d489cd5422518dcfec1059380ecc7/stream.c#L173-L215)
+and [FlexiHAL e22aa46c](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/stream.c#L124-L159)
+save buffered input on acknowledgment. Never replay that line.
+
 ## Firmware Stop
 
 `stop()` uses grblHAL's experimental Ctrl+Y (`0x19`). The attempt requires
-identified grblHAL and a [fresh](#status-freshness) Idle, Run, Hold or Door
+identified grblHAL and a [fresh](#status-freshness) Idle, Run, Hold, Tool or Door
 report. The session installs its command barrier before waiting for the
 writer. Unsent requests from the old epoch cannot write once the writer
 becomes available. A known unsent rejection reports an unavailable Stop.
@@ -414,8 +427,9 @@ or `null` when the key is missing or its value has a different type.
 
 Known `NEWOPT` codes carry display descriptions. The catalog includes
 `ENUMS`, `RT+`, `HOME`, `ES`, `EXPR`, `ATC`, `SED`, `ETH`, `SD`, `FS` and `YM`.
-Their keys depend on the code and have no list index. For example, `ATC` and
-`ATC=1` share a key and report `true` and `"1"` respectively.
+Their keys depend on the code and have no list index. Automatic tool changer
+reports use Boolean values. Both `ATC` and `ATC=1` map to `true`, while `ATC=0`
+maps to `false`. A missing `ATC` leaves the option absent.
 [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L960-L1008)
 · [grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1086-L1093)
 · [Networking plugin `0b650729`](https://github.com/grblHAL/Plugin_networking/blob/0b6507295a67c456f906d5b7d2bc3cde4a2815c5/networking.c#L295-L301)

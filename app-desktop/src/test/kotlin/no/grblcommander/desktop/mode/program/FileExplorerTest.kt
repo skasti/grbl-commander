@@ -56,7 +56,7 @@ class FileExplorerTest {
     @Test
     fun browsesLiveControllerVolumesFromProgram() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
-            setContent { CommanderApp(fixture.owner, fixture.settings) }
+            setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) }
             onNodeWithTag("softkey-R1").performClick()
             awaitText("File Explorer")
             onNodeWithTag("softkey-R4").assertIsNotEnabled()

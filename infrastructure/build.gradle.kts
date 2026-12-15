@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm")
     `java-library`
+    `java-test-fixtures`
 }
 
 kotlin { jvmToolchain(21) }
@@ -20,10 +21,8 @@ configurations[simulatorTest.implementationConfigurationName].extendsFrom(config
 configurations[simulatorTest.runtimeOnlyConfigurationName].extendsFrom(configurations.testRuntimeOnly.get())
 dependencies {
     add(simulatorTest.implementationConfigurationName, sourceSets.main.get().output)
+    add(simulatorTest.implementationConfigurationName, sourceSets["testFixtures"].output)
 }
-
-val simulatorBinary = providers.gradleProperty("grblhalSimulator")
-    .orElse(providers.environmentVariable("GRBLHAL_SIMULATOR"))
 
 tasks.register<Test>("simulatorTest") {
     description = "Run production TCP/session tests against the official grblHAL Simulator (Linux)."
@@ -32,14 +31,6 @@ tasks.register<Test>("simulatorTest") {
     classpath = simulatorTest.runtimeClasspath
     useJUnitPlatform()
     dependsOn(simulatorTest.classesTaskName)
-    // The external process and fresh EEPROM are part of every requested run.
-    outputs.upToDateWhen { false }
-    doFirst {
-        check(System.getProperty("os.name").startsWith("Linux")) { "Simulator tests require Linux" }
-        val binary = simulatorBinary.orNull?.let { file(it) }
-        check(binary != null && binary.isFile && binary.canExecute()) {
-            "Build with bash scripts/build-grblhal-simulator.sh and set GRBLHAL_SIMULATOR or -PgrblhalSimulator"
-        }
-        systemProperty("grblhal.simulator", binary.absolutePath)
-    }
 }
+
+apply(from = rootProject.file("gradle/simulator-test.gradle.kts"))

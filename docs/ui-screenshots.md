@@ -32,6 +32,7 @@ when changing visible UI.
 
 | Directory | Captured state |
 | --- | --- |
+| `manual-tool-change`, `manual-tool-change-generic` | Window-level prompt with and without an identified tool |
 | `welcome` | Program welcome screen at startup |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
