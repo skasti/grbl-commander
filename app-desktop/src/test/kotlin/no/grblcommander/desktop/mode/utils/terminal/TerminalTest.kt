@@ -309,6 +309,7 @@ class TerminalTest {
             onNodeWithTag("terminal-prompt").assertIsDisplayed()
             runBlocking { f.transport.emit("ok\n") }
 
+            waitUntil(timeoutMillis = 5_000) { f.owner.activeOperation.value == null }
             val releaseWrite = CompletableDeferred<Unit>()
             f.transport.onWrite = {
                 if (it == "!") {
@@ -316,7 +317,7 @@ class TerminalTest {
                     throw IOException("Feed Hold handoff failed")
                 }
             }
-            onNodeWithTag("softkey-F2").performClick()
+            onNodeWithTag("softkey-F2").assertIsEnabled().performKeyInput { pressKey(Key.F2) }
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             onNodeWithTag("softkey-R8").performClick()
             onNodeWithText("Controller connection").assertIsDisplayed()

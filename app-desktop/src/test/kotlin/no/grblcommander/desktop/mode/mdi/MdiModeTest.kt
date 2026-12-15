@@ -300,9 +300,11 @@ class MdiModeTest {
     @Test fun `a rejected tool acknowledgment is visible and never automatically retried`() = runComposeUiTest {
         ControllerFixture().use { fixture ->
             openMdi(fixture)
-            fixture.transport.autoStatus = false
             saveLine("M6")
-            onNodeWithTag("softkey-F1").performClick()
+            val start = hasTestTag("softkey-F1") and isEnabled()
+            waitUntilExactlyOneExists(start, timeoutMillis = 5_000)
+            fixture.transport.autoStatus = false
+            onNode(start).performKeyInput { pressKey(Key.F1) }
             assertEquals("M6\n", fixture.nextCommand())
             fixture.receive("ok")
             fixture.transport.onWrite = { if (it != "?") throw IllegalArgumentException("ack rejected") }
