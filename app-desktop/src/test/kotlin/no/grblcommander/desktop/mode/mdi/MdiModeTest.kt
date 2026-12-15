@@ -142,6 +142,9 @@ class MdiModeTest {
             screenshot("mdi-running")
 
             onNodeWithTag("softkey-R8").performClick().assertIsSelected()
+            val followKey = onNodeWithTag("softkey-R1").assertIsSelected()
+            screenshot("mdi-running-display-on")
+            followKey.performClick().assertIsNotSelected()
             val formatKey = onNodeWithTag("softkey-R5")
             val executingKey = onNodeWithTag("softkey-R6")
             val sentKey = onNodeWithTag("softkey-R7")
@@ -153,6 +156,7 @@ class MdiModeTest {
             onNode(sent, useUnmergedTree = true).assertDoesNotExist()
             onNodeWithText("Executing line 3", substring = true).assertExists()
             screenshot("mdi-running-display-off")
+            followKey.performClick().assertIsSelected()
             formatKey.performClick()
             executingKey.performClick()
             sentKey.performClick()

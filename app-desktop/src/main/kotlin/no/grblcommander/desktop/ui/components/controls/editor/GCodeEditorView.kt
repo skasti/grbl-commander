@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -48,6 +49,21 @@ fun GCodeEditor.Render(
     val lines = source
     val selected = selectedLine
     val editable = !readOnly
+
+    val target = decorations.executingLine?.takeIf { followExecutingLine && it in 1..lines.size }
+    if (target != null) {
+        LaunchedEffect(target, autoFormat) {
+            val index = target - 1
+            snapshotFlow { listState.layoutInfo.viewportSize }.collect { viewport ->
+                if (viewport.height == 0) return@collect
+                // Bring distant rows into layout first so wrapped lines use their measured height.
+                fun row() = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                if (row() == null) listState.scrollToItem(index, -viewport.height / 2)
+                val item = row() ?: return@collect
+                listState.requestScrollToItem(index, (item.size - viewport.height) / 2)
+            }
+        }
+    }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyColumn(

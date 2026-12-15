@@ -36,9 +36,10 @@ when changing visible UI.
 | `welcome` | Program welcome screen at startup |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
-| `program-editor-view`, `program-editor-edit` | Writable program with Edit, Format, Executing and Sent off, then all on with modified source and second keypad pages |
+| `program-editor-view`, `program-editor-edit` | Writable program with Edit, Follow, Format, Executing and Sent off, then all on with modified source and second keypad pages |
+| `program-line-cleared` | Cleared row followed by the next row selected for editing |
 | `program-insert`, `program-destination`, `program-filename` | Untitled insertion, destination folder and filename for first save |
-| `program-presentation` | Presentation Options with all three display toggles off |
+| `program-presentation` | Presentation Options with all four display toggles off |
 | `program-editor-running` | Program streaming a modified buffer with editing and replacement locked |
 | `program-editor-confirm`, `program-editor-save-error` | Unsaved changes dialog and failed save retaining edits |
 | `terminal` | Util Terminal with the first letter and number pages |
@@ -51,7 +52,7 @@ when changing visible UI.
 | `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
-| `mdi-running-display-off` | Running MDI program with all three display toggles off |
+| `mdi-running-display-on`, `mdi-running-display-off` | Running MDI program with all four display toggles on and off |
 | `mdi-cycle-start-unavailable`, `mdi-cycle-start-paused-running`, `mdi-cycle-start-paused-idle` | Cycle Start rejection during Hold:1 and paused dispatch during Run and Idle |
 | `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
 | `mdi-reset-confirmation` | Soft Reset confirmation during an MDI run |

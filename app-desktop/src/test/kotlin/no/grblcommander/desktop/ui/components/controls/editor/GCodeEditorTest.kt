@@ -86,6 +86,29 @@ class GCodeEditorTest {
         runOnIdle { assertEquals(listOf("", ""), editor.source) }
     }
 
+    @Test fun `clearing a row advances to the next row and clearing the last restores the draft`() =
+        editorTest(List(50) { "X$it" }) { editor ->
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("M30")
+            runOnIdle { editor.selectLine(20) }
+            input.performTextReplacement("")
+            input.performKeyInput { pressKey(Key.Enter) }
+            onNodeWithTag("gcode-line-21").assertIsDisplayed().assertIsSelected()
+            input.assertTextContains("X20").assertIsFocused()
+            runOnIdle {
+                assertEquals("", editor.source[19])
+                assertEquals(50, editor.source.size)
+                editor.selectLine(50)
+            }
+            input.performTextReplacement("")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            input.assertTextContains("M30")
+            runOnIdle {
+                assertEquals("", editor.source.last())
+                assertNull(editor.selectedLine)
+            }
+        }
+
     @Test fun `invalid replacement preserves the saved row and draft`() = editorTest { editor ->
         val input = onNodeWithTag("gcode-input")
         assertFalse(editor.softKeys.previousLine.enabled())
@@ -234,6 +257,37 @@ class GCodeEditorTest {
         keyDown(Key.CtrlLeft)
         pressKey(Key.V)
         keyUp(Key.CtrlLeft)
+    }
+
+    @Test fun `follow centers the executing row independently of selection and marker visibility`() {
+        val markers = mutableStateOf(GCodeLineDecorations())
+        editorTest(List(120) { if (it == 59) "G1 X1 ".repeat(40) else "M2" }, { markers.value }) { editor ->
+            val follow = editor.presentationKeys.getValue(RightSoftKeySlot.R1)
+            fun assertCentered(line: Int) {
+                val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
+                val row = onNodeWithTag("gcode-line-$line").fetchSemanticsNode().boundsInRoot
+                assertEquals(buffer.center.y, row.center.y, 1f)
+            }
+            runOnIdle {
+                editor.selectLine(2)
+                editor.readOnly = true
+                editor.toggleExecutingLine()
+                markers.value = GCodeLineDecorations(executingLine = 60)
+            }
+            assertCentered(60)
+            runOnIdle {
+                assertEquals(2, editor.selectedLine)
+                follow.action!!.invoke()
+                markers.value = GCodeLineDecorations(executingLine = 90)
+            }
+            assertCentered(60)
+            runOnIdle { follow.action!!.invoke() }
+            assertCentered(90)
+            runOnIdle { markers.value = GCodeLineDecorations(executingLine = 120) }
+            onNodeWithTag("gcode-line-120").assertIsDisplayed()
+            runOnIdle { markers.value = GCodeLineDecorations(executingLine = 1) }
+            onNodeWithTag("gcode-line-1").assertIsDisplayed()
+        }
     }
 
     @Test fun `formatting is display only and marker toggles share their actions`() {

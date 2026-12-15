@@ -34,6 +34,8 @@ class GCodeEditor(
         private set
     var autoFormat by mutableStateOf(true)
         private set
+    var followExecutingLine by mutableStateOf(true)
+        private set
     var showExecutingLine by mutableStateOf(true)
         private set
     var showSentLine by mutableStateOf(true)
@@ -59,6 +61,7 @@ class GCodeEditor(
         RightSoftKeySlot.R6 to softKeys.insert,
     )
     val presentationKeys = mapOf(
+        RightSoftKeySlot.R1 to softKeys.follow,
         RightSoftKeySlot.R5 to softKeys.format,
         RightSoftKeySlot.R6 to softKeys.executing,
         RightSoftKeySlot.R7 to softKeys.sent,
@@ -70,7 +73,6 @@ class GCodeEditor(
         selectedLine = null
         newLineDraft = TextFieldValue()
         updateDraft(TextFieldValue())
-        listState.requestScrollToItem(0)
     }
 
     /** Selects a one-based source line, or restores the new-line draft when passed null. */
@@ -82,7 +84,6 @@ class GCodeEditor(
             val text = lines[lineNumber - 1]
             TextFieldValue(text, TextRange(text.length))
         })
-        listState.requestScrollToItem(lineNumber?.minus(1) ?: lines.lastIndex)
     }
 
     fun previousLine() {
@@ -103,6 +104,7 @@ class GCodeEditor(
         keypadFocusRequest++
     }
 
+    fun toggleFollowExecutingLine() { followExecutingLine = !followExecutingLine }
     fun toggleFormat() { autoFormat = !autoFormat }
     fun toggleExecutingLine() { showExecutingLine = !showExecutingLine }
     fun toggleSentLine() { showSentLine = !showSentLine }
@@ -131,7 +133,7 @@ class GCodeEditor(
         } else {
             val index = line - 1
             if (lines[index] != text) lines = lines.replacingAt(index, text)
-            selectLine(null)
+            if (text.isEmpty()) nextLine() else selectLine(null)
         }
     }
 
