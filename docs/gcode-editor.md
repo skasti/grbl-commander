@@ -29,7 +29,15 @@ rendering site by retaining one instance per source.
 Enter appends the new-line draft or replaces the selected row. With empty
 input this adds a blank row or clears the selected row in place. Clearing a
 row selects the next row for editing when one exists. Clearing the last row
-restores the unfinished new-line draft. The default
+restores the unfinished new-line draft.
+
+Physical and keypad Backspace delete a selected row only when its input is
+already empty. Removing the last character leaves the row in place until
+another Backspace. Deletion selects the preceding row, or the new first row
+when deleting the first. Removing the only row restores the new-line draft.
+Backspace on an empty new-line draft has no effect.
+
+The default
 validator checks [GRBL line framing](grbl-session.md#protocol-framing). A caller
 can supply a `validate` callback to replace that policy, or call
 `GCodeEditor.validateGrblLine(line)` from the callback and check additional
@@ -38,9 +46,14 @@ the draft stays available for correction. Selecting a row loads its source
 into the input with the caret at the end. Selecting it again, tapping
 empty list space, moving past the last row, or saving a nonempty replacement returns to
 the unfinished new-line draft and restores its caret or selection. Browsing
-another row discards an unsaved replacement. Selecting a row brings it into view
-and focuses the input when editing. Returning to new-line mode and appending
-a line bring the end of the source into view.
+another row discards an unsaved replacement. Selecting a row focuses the input when
+editing. Tapping a row or returning to the new-line draft leaves the scroll
+position unchanged. Appending a row brings it into view.
+
+R4 and R5 keep the viewport still while the selected row has a fully visible
+row on either side. At an edge, navigation scrolls just enough to show one
+row of context above or below the selection when possible. Clearing and
+deleting rows use the same rule for the resulting selection.
 
 An owner wires independently placed [keypad clusters](keypads.md#editing-and-input)
 to `editor::onKeypadAction`. Keypad input returns focus to the text field

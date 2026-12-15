@@ -37,7 +37,7 @@ when changing visible UI.
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
 | `program-editor-view`, `program-editor-edit` | Writable program with Edit, Follow, Format, Executing and Sent off, then all on with modified source and second keypad pages |
-| `program-line-cleared` | Cleared row followed by the next row selected for editing |
+| `program-line-cleared`, `program-line-deleted` | Enter preserves a blank first row and selects the next row. Backspace removes the blank row and selects the remaining row. |
 | `program-insert`, `program-destination`, `program-filename` | Untitled insertion, destination folder and filename for first save |
 | `program-presentation` | Presentation Options with all four display toggles off |
 | `program-editor-running` | Program streaming a modified buffer with editing and replacement locked |

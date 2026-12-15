@@ -80,6 +80,10 @@ class GCodeEditor(
     fun selectLine(lineNumber: Int?) {
         if (lineNumber == selectedLine || (lineNumber != null && lineNumber !in 1..lines.size)) return
         if (selectedLine == null) newLineDraft = input
+        loadLine(lineNumber)
+    }
+
+    private fun loadLine(lineNumber: Int?) {
         selectedLine = lineNumber
         updateDraft(if (lineNumber == null) newLineDraft else {
             val text = lines[lineNumber - 1]
@@ -88,12 +92,45 @@ class GCodeEditor(
     }
 
     fun previousLine() {
-        if (canSelectPrevious) selectLine(selectedLine?.minus(1) ?: lines.size)
+        if (canSelectPrevious) navigateTo(selectedLine?.minus(1) ?: lines.size)
     }
 
     fun nextLine() {
         val line = selectedLine ?: return
-        selectLine((line + 1).takeIf { it <= lines.size })
+        navigateTo((line + 1).takeIf { it <= lines.size })
+    }
+
+    private fun navigateTo(lineNumber: Int?) {
+        selectLine(lineNumber)
+        if (lineNumber != null) keepContext(lineNumber - 1)
+    }
+
+    private fun keepContext(index: Int) {
+        val layout = listState.layoutInfo
+        val visible = layout.visibleItemsInfo
+        val first = visible.firstOrNull { it.offset >= layout.viewportStartOffset }
+        val last = visible.lastOrNull { it.offset + it.size <= layout.viewportEndOffset }
+        when {
+            first == null || index <= first.index ->
+                listState.requestScrollToItem((index - 1).coerceAtLeast(0))
+            last == null || index >= last.index -> {
+                // Anchor the row after the margin just outside the viewport.
+                // LazyColumn fills backwards using the actual heights of wrapped rows.
+                if (index + 2 < lines.size) listState.requestScrollToItem(index + 2, -layout.viewportSize.height)
+                else listState.requestScrollToItem(lines.lastIndex)
+            }
+        }
+    }
+
+    internal fun deleteEmptyLine(): Boolean {
+        val line = selectedLine ?: return false
+        if (readOnly || input.text.isNotEmpty()) return false
+        lines = lines.builder().apply { removeAt(line - 1) }.build()
+        val next = if (lines.isEmpty()) null else (line - 1).coerceAtLeast(1)
+        // Deleting the first row changes its contents without changing its number.
+        loadLine(next)
+        if (next != null) keepContext(next - 1)
+        return true
     }
 
     fun insertAbove() {
@@ -112,7 +149,9 @@ class GCodeEditor(
 
     fun onKeypadAction(action: KeypadAction) {
         if (readOnly) return
-        editWithKeypad(input, action, ::edit, ::commit)
+        if (action != KeypadAction.Backspace || !deleteEmptyLine()) {
+            editWithKeypad(input, action, ::edit, ::commit)
+        }
         keypadFocusRequest++
     }
 

@@ -123,6 +123,9 @@ fun GCodeEditor.Render(
                 keyboardActions = KeyboardActions(onDone = { commit() }),
                 modifier = Modifier.fillMaxWidth().testTag("gcode-input").focusRequester(focus)
                     .onPreviewKeyEvent { event ->
+                        if (event.key == Key.Backspace) {
+                            return@onPreviewKeyEvent event.type == KeyEventType.KeyDown && deleteEmptyLine()
+                        }
                         if (event.key != Key.Enter && event.key != Key.NumPadEnter) false
                         else {
                             if (event.type == KeyEventType.KeyUp) commit()

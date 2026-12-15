@@ -109,6 +109,81 @@ class GCodeEditorTest {
             }
         }
 
+    @Test fun `Backspace removes only an already empty selection and restores the draft after the last row`() =
+        editorTest(listOf("G90", "X", "M2")) { editor ->
+            val input = onNodeWithTag("gcode-input")
+            val backspace = onNodeWithTag("keypad-NUM+-3")
+            input.performTextReplacement("G1")
+            onNodeWithTag("gcode-line-2").performClick()
+            input.performKeyInput { pressKey(Key.Backspace) }
+            runOnIdle {
+                assertEquals("", editor.input.text)
+                assertEquals(listOf("G90", "X", "M2"), editor.source)
+            }
+            input.performKeyInput { pressKey(Key.Backspace) }
+            onNodeWithTag("gcode-line-1").assertIsSelected()
+            input.assertTextContains("G90")
+            runOnIdle { assertEquals(listOf("G90", "M2"), editor.source) }
+            input.performTextReplacement("")
+            backspace.performClick()
+            onNodeWithTag("gcode-line-1").assertIsSelected()
+            input.assertTextContains("M2")
+            backspace.performClick()
+            input.assertTextContains("M")
+            input.performTextReplacement("")
+            backspace.performClick()
+            input.assertTextContains("G1").assertIsFocused()
+            runOnIdle {
+                assertTrue(editor.source.isEmpty())
+                assertNull(editor.selectedLine)
+            }
+        }
+
+    @Test fun `Backspace leaves read-only rows and empty new-line input alone`() {
+        val editor = GCodeEditor(listOf(""))
+        editor.onKeypadAction(KeypadAction.Backspace)
+        assertNull(editor.selectedLine)
+        editor.selectLine(1)
+        editor.readOnly = true
+        editor.onKeypadAction(KeypadAction.Backspace)
+        assertEquals(listOf(""), editor.source)
+        assertEquals(1, editor.selectedLine)
+    }
+
+    @Test fun `navigation keeps one row of context and taps leave the viewport alone`() =
+        editorTest(List(60) { if (it == 10) "G1 X1 ".repeat(12) else "X$it" }) { editor ->
+            val buffer = onNodeWithTag("gcode-buffer")
+            fun fullyVisible() = runOnIdle {
+                val layout = editor.listState.layoutInfo
+                layout.visibleItemsInfo.filter {
+                    it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+                }.map { it.index + 1 }
+            }
+            buffer.performScrollToIndex(10)
+            val initial = fullyVisible()
+            assertEquals(11, initial.first())
+            onNodeWithTag("gcode-line-11").performClick()
+            assertEquals(initial, fullyVisible())
+            runOnIdle { editor.nextLine() }
+            assertEquals(initial, fullyVisible())
+            runOnIdle { editor.previousLine() }
+            assertEquals(10, fullyVisible().first())
+            onNodeWithTag("gcode-line-11").assertIsSelected()
+            val last = fullyVisible().last()
+            onNodeWithTag("gcode-line-${last - 1}").performClick()
+            runOnIdle { editor.nextLine() }
+            assertEquals(last + 1, fullyVisible().last())
+            onNodeWithTag("gcode-line-$last").assertIsSelected()
+            val before = fullyVisible()
+            runOnIdle { editor.previousLine() }
+            assertEquals(before, fullyVisible())
+            buffer.performScrollToIndex(0)
+            onNodeWithTag("gcode-line-2").performClick()
+            runOnIdle { editor.previousLine() }
+            assertEquals(1, fullyVisible().first())
+            onNodeWithTag("gcode-line-1").assertIsSelected()
+        }
+
     @Test fun `invalid replacement preserves the saved row and draft`() = editorTest { editor ->
         val input = onNodeWithTag("gcode-input")
         assertFalse(editor.softKeys.previousLine.enabled())
@@ -213,7 +288,7 @@ class GCodeEditorTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(1)))
         onNodeWithTag("gcode-line-1").performClick()
         runOnIdle { assertNull(editor.selectedLine) }
-        onNodeWithTag("gcode-line-40").assertIsDisplayed()
+        onNodeWithTag("gcode-line-1").assertIsDisplayed()
         input.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("G X1")))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(1)))
     }
@@ -331,9 +406,10 @@ class GCodeEditorTest {
         initialSource = List(40) { "X$it" },
     ) { editor ->
         onNodeWithTag("gcode-line-1").assertIsDisplayed()
-        runOnIdle { editor.selectLine(25) }
-        onNodeWithTag("gcode-line-25").assertIsDisplayed().assertIsSelected()
-        runOnIdle { editor.selectLine(1) }
+        runOnIdle { editor.previousLine() }
+        onNodeWithTag("gcode-line-40").assertIsDisplayed().assertIsSelected()
+        onNodeWithTag("gcode-buffer").performScrollToIndex(0)
+        onNodeWithTag("gcode-line-1").performClick()
         onNodeWithTag("gcode-line-1").assertIsDisplayed().assertIsSelected()
         val input = onNodeWithTag("gcode-input").assertIsFocused()
         onNodeWithTag("other-input").performClick().assertIsFocused()
@@ -341,8 +417,9 @@ class GCodeEditorTest {
         input.assertIsFocused().assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("X0G")),
         )
-        runOnIdle { editor.selectLine(null) }
-        onNodeWithTag("gcode-line-40").assertIsDisplayed()
+        input.performKeyInput { pressKey(Key.Enter) }
+        onNodeWithTag("gcode-line-1").assertIsDisplayed().assertIsNotSelected()
+        onNodeWithTag("gcode-buffer").performScrollToIndex(20)
 
         runOnIdle { editor.replaceSource(List(40) { "Y$it" }) }
         onNodeWithTag("gcode-line-1").assertIsDisplayed().assertTextContains("Y0")
@@ -363,7 +440,8 @@ class GCodeEditorTest {
         val input = onNodeWithTag("gcode-input")
         val buffer = onNodeWithTag("gcode-buffer")
 
-        runOnIdle { first.selectLine(12) }
+        buffer.performScrollToIndex(11)
+        onNodeWithTag("gcode-line-12").performClick()
         input.performTextReplacement("G1 X12")
         input.performKeyInput { pressKey(Key.Home); pressKey(Key.DirectionRight) }
         buffer.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 9f) }
@@ -374,7 +452,8 @@ class GCodeEditorTest {
         }
 
         onNodeWithTag("gcode-line-1").assertIsDisplayed()
-        runOnIdle { second.selectLine(32) }
+        buffer.performScrollToIndex(31)
+        onNodeWithTag("gcode-line-32").performClick()
         input.performTextReplacement("G0 Y32")
         input.performKeyInput { pressKey(Key.MoveEnd); pressKey(Key.DirectionLeft) }
         buffer.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 15f) }
@@ -423,7 +502,7 @@ class GCodeEditorTest {
             onNodeWithTag("gcode-sent-line", useUnmergedTree = true).assertExists()
             runOnIdle {
                 assertSame(original, editor.source)
-                editor.selectLine(rowCount)
+                editor.previousLine()
             }
 
             val row = onNodeWithTag("gcode-line-$rowCount")
@@ -432,7 +511,7 @@ class GCodeEditorTest {
             input.performKeyInput { pressKey(Key.Enter) }
             runOnIdle {
                 assertSame(original, editor.source)
-                editor.selectLine(rowCount)
+                editor.previousLine()
             }
 
             input.performTextReplacement("G1 X25")
