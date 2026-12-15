@@ -73,6 +73,7 @@ class GCodeEditor(
         selectedLine = null
         newLineDraft = TextFieldValue()
         updateDraft(TextFieldValue())
+        listState.requestScrollToItem(0)
     }
 
     /** Selects a one-based source line, or restores the new-line draft when passed null. */
