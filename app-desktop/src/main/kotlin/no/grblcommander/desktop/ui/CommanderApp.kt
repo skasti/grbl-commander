@@ -84,6 +84,16 @@ internal fun CommanderApp(
     }
     var activeMode by remember { mutableStateOf(OperatorMode.Program) }
 
+    val toolDialog = toolChanges.rememberDialog(connection, reportRealtimeOutcome)
+    val failure = realtimeFailures.firstOrNull()
+    val overlay = remember(failure) {
+        failure?.let {
+            ScreenStack(RealtimeFailureDialog(failure) {
+                if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
+            })
+        }
+    } ?: toolDialog
+
     CompositionLocalProvider(LocalController provides connection) {
         MaterialTheme(colorScheme = darkColorScheme()) {
             AppShell(
@@ -96,12 +106,13 @@ internal fun CommanderApp(
                         (connectionState.alarmCode?.let { " · ALARM:$it" }
                             ?: connectionState.status?.executionState?.let { " · $it" }.orEmpty()),
                 ),
-                currentStack = { stacks.getValue(activeMode) },
+                currentStack = { overlay ?: stacks.getValue(activeMode) },
                 headerControls = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OperatorMode.entries.forEach { mode ->
                             TextButton(
                                 onClick = { activeMode = mode },
+                                enabled = overlay == null,
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
                                     selected = activeMode == mode
                                     if (mode == OperatorMode.Util) contentDescription = "Util"
@@ -117,13 +128,8 @@ internal fun CommanderApp(
                 ScreenStackHost(
                     stacks = stacks.values.toList(),
                     activeStack = stacks.getValue(activeMode),
+                    overlay = overlay,
                 )
-            }
-            toolChanges.Render(connection, reportRealtimeOutcome)
-            realtimeFailures.firstOrNull()?.let { failure ->
-                RealtimeFailureDialog(failure) {
-                    if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
-                }
             }
         }
     }

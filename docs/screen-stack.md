@@ -53,8 +53,9 @@ their children. Covered focus groups reject focus entry and key preview handlers
 stale focused descendants. Covered content is removed from accessibility
 semantics. Focus returns to the active layer, not necessarily the previously
 focused editor field. The header and softkeys stay outside this input boundary. The
-[window-level realtime failure dialog](dialogs.md#realtime-failure-dialogs)
-is presented above the shell and leaves the active stack in place.
+[global dialog stack](dialogs.md#global-dialogs) can cover the selected mode.
+While it is present, only the dialog receives workspace input and the shell
+resolves both softkey banks against that same stack.
 
 ## Independent mode stacks
 

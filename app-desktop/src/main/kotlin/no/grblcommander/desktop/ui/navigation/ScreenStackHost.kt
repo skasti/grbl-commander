@@ -37,6 +37,7 @@ fun ScreenStackHost(
     stacks: List<ScreenStack>,
     activeStack: ScreenStack,
     modifier: Modifier = Modifier,
+    overlay: ScreenStack? = null,
 ) {
     require(stacks.any { it === activeStack }) { "The active stack must be hosted" }
     Box(modifier.fillMaxSize().clipToBounds()) {
@@ -48,9 +49,15 @@ fun ScreenStackHost(
                     modifier = Modifier.fillMaxSize()
                         .zIndex(if (active) 1f else 0f)
                         .drawWithContent { if (active) drawContent() },
-                    isActive = active,
+                    isActive = active && overlay == null,
                 )
             }
+        }
+        if (overlay != null) {
+            ScreenStackHost(
+                stack = overlay,
+                modifier = Modifier.fillMaxSize().zIndex(2f).background(Color.Black.copy(alpha = 0.55f)),
+            )
         }
     }
 }

@@ -324,8 +324,10 @@ class TerminalTest {
 
             waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
             onNodeWithText("The command outcome could not be confirmed. Feed Hold handoff failed").assertIsDisplayed()
+            onNodeWithTag("softkey-R8").assertIsNotEnabled()
+            onNodeWithTag("softkey-F8").assertTextContains("Dismiss", substring = true).assertIsEnabled()
             screenshot("terminal-realtime-unconfirmed")
-            onNodeWithText("OK").performClick()
+            onNodeWithText("OK").performKeyInput { pressKey(Key.F8) }
             onNodeWithText("Controller connection").assertIsDisplayed()
             onNodeWithText("Feed Hold").assertDoesNotExist()
         }
