@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,21 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 
 @OptIn(ExperimentalTestApi::class)
 class CommanderAppConnectionTest {
+    @Test fun `startup writes the blank form and stays disconnected on first launch and restart`() = runBlocking {
+        ConnectionSettingsFixture().use { fixture ->
+            withTimeout(5.seconds) { fixture.settings.presentationReady().join() }
+            val template = assertNotNull(fixture.storage.load())
+            val restarted = DesktopConnectionSettings(fixture.owner, ControllerSettings(fixture.storage), fixture.scope)
+            withTimeout(5.seconds) { restarted.presentationReady().join() }
+            assertEquals(template, fixture.storage.load())
+            assertEquals(ControllerEndpointDraft(), restarted.savedDraft.value)
+            assertNull(fixture.settings.startupError.value)
+            assertNull(restarted.startupError.value)
+            assertTrue(fixture.transports.isEmpty())
+            assertEquals(Connection.DISCONNECTED, fixture.owner.state.value.connection)
+        }
+    }
+
     @Test fun `Save supersedes delayed startup`() = runBlocking {
         ConnectionSettingsFixture().use { fixture ->
             val saved = fixture.draft.copy(tcpPort = "1234")
