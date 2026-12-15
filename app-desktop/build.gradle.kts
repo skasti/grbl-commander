@@ -20,6 +20,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     testImplementation(testFixtures(project(":core")))
+    testImplementation(testFixtures(project(":infrastructure")))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.components.resources)
@@ -39,13 +40,27 @@ compose.resources {
 val uiScreenshots = providers.gradleProperty("uiScreenshots").map { it.isEmpty() || it.toBoolean() }.orElse(false)
 val uiScreenshotDirectory = layout.buildDirectory.dir("ui-screenshots")
 
+tasks.withType<Test>().configureEach {
+    systemProperty("java.awt.headless", "true")
+    systemProperty("skiko.renderApi", "SOFTWARE")
+}
+
+tasks.register<Test>("simulatorTest") {
+    description = "Run headless Compose tests against the official grblHAL Simulator (Linux)."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("simulator") }
+    systemProperty("java.util.prefs.userRoot", temporaryDir.absolutePath)
+}
+
+apply(from = rootProject.file("gradle/simulator-test.gradle.kts"))
+
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("simulator") }
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // Run screenshot-heavy test classes in two independent JVMs.
     maxParallelForks = if (uiScreenshots.get()) 2 else 1
-    systemProperty("java.awt.headless", "true")
-    systemProperty("skiko.renderApi", "SOFTWARE")
     inputs.property("uiScreenshots", uiScreenshots)
     if (uiScreenshots.get()) {
         val screenshots = uiScreenshotDirectory.get().asFile
