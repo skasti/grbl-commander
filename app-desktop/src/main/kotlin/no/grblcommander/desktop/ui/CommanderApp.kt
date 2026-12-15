@@ -115,7 +115,7 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
                     activeStack = stacks.getValue(activeMode),
                 )
             }
-            ManualToolChange(connection, reportRealtimeOutcome)
+            ManualToolChangeHost(connection, reportRealtimeOutcome)
             realtimeFailures.firstOrNull()?.let { failure ->
                 RealtimeFailureDialog(failure) {
                     if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
