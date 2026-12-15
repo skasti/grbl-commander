@@ -75,7 +75,7 @@ class FirmwareInfoTest {
             mapOf<OptionKey, Any?>(
                 OptFlag("V") to true, OptFlag("N") to true, OptFlag("+") to true, OptFlag("0") to true, OptFlag("2") to true,
                 NewOpt("ENUMS") to true, NewOpt("RT+") to true, NewOpt("SD") to true,
-                OptionKey.AutomaticToolChanger to "0", NewOpt("FutureFlag") to true,
+                OptionKey.AutomaticToolChanger to false, NewOpt("FutureFlag") to true,
                 NewOpt("TMC") to "2209", NewOpt("V") to "plugin",
                 OptionKey.PlannerBufferSize to 35, OptionKey.RxBufferSize to 1024,
                 OptionKey.AxisCount to 4, OptionKey.ToolCount to 0,
@@ -88,7 +88,7 @@ class FirmwareInfoTest {
         assertEquals(0, report.option<Int>(OptionKey.ToolCount))
         assertNull(report.option<String>(OptionKey.ToolCount))
         assertFalse(report.enabled(OptionKey.ToolCount))
-        assertEquals("0", report.option<String>(OptionKey.AutomaticToolChanger))
+        assertEquals(false, report.option<Boolean>(OptionKey.AutomaticToolChanger))
         assertFalse(report.enabled(OptionKey.AutomaticToolChanger))
         assertEquals(
             OptionKey.AutomaticToolChanger.description,
@@ -123,7 +123,7 @@ class FirmwareInfoTest {
         assertTrue(info.enabled(OptionKey.AutomaticToolChanger))
         assertNull(info.plugins)
 
-        val reordered = "[NEWOPT:${codes.split(',').reversed().joinToString(",")}]"
+        val reordered = "[NEWOPT:${codes.replace("ATC", "ATC=1").split(',').reversed().joinToString(",")}]"
         transport.emit("$reordered\n")
         session.state.first { it.lastMessage == reordered }
         assertEquals(info.options, session.firmwareInfo.options)

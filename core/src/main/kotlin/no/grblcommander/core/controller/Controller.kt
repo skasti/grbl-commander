@@ -185,9 +185,8 @@ class Controller(
                 ) active.value as? GCodeOperation else null
             }
             if (operation != null && onToolChange != null && snapshot.usable() && snapshot.isFresh(now) &&
-                snapshot.status?.fields?.get("MPG") != "1" && entry.session.firmwareInfo.options.none {
-                    it.key == OptionKey.AutomaticToolChanger && it.value != "0"
-                }
+                snapshot.status?.fields?.get("MPG") != "1" &&
+                !entry.session.firmwareInfo.enabled(OptionKey.AutomaticToolChanger)
             ) {
                 val ack = CompletableDeferred<RealtimeOutcome>()
                 onToolChange(operation, ack)

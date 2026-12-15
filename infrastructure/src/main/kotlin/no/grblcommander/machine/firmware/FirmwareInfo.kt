@@ -75,9 +75,12 @@ internal class MutableFirmwareInfo {
                     val code = token.substringBefore('=').trim()
                     if (code.isEmpty()) continue
                     val key = OptionKey.newOpt(code)
-                    val option = if ('=' in token) FirmwareOption(key, token.substringAfter('=').trim())
-                    else FirmwareOption(key, true)
-                    entries[key] = option
+                    val assignedValue = token.substringAfter('=').trim()
+                    entries[key] = when {
+                        '=' !in token -> FirmwareOption(key, true)
+                        key == OptionKey.AutomaticToolChanger -> FirmwareOption(key, assignedValue != "0")
+                        else -> FirmwareOption(key, assignedValue)
+                    }
                 }
             }
             "[AXS" -> {

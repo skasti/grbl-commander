@@ -427,8 +427,9 @@ or `null` when the key is missing or its value has a different type.
 
 Known `NEWOPT` codes carry display descriptions. The catalog includes
 `ENUMS`, `RT+`, `HOME`, `ES`, `EXPR`, `ATC`, `SED`, `ETH`, `SD`, `FS` and `YM`.
-Their keys depend on the code and have no list index. For example, `ATC` and
-`ATC=1` share a key and report `true` and `"1"` respectively.
+Their keys depend on the code and have no list index. Automatic tool changer
+reports use Boolean values. Both `ATC` and `ATC=1` map to `true`, while `ATC=0`
+maps to `false`. A missing `ATC` leaves the option absent.
 [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L960-L1008)
 · [grblHAL Core `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/report.c#L1086-L1093)
 · [Networking plugin `0b650729`](https://github.com/grblHAL/Plugin_networking/blob/0b6507295a67c456f906d5b7d2bc3cde4a2815c5/networking.c#L295-L301)
