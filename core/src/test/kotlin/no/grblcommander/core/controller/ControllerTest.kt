@@ -2,6 +2,11 @@ package no.grblcommander.core.controller
 
 import java.io.IOException
 import java.time.Instant
+import kotlin.test.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
@@ -12,11 +17,6 @@ import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
-import kotlin.test.*
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
 
 class ControllerTest {
     private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
@@ -30,6 +30,50 @@ class ControllerTest {
                 controller.close()
             }
         }
+    }
+
+    @Test fun manualActionsRecheckAdmissionAndReturnCorrelatedReplies() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val home = controller.home
+        assertTrue(home.enabled)
+        report(controller, transport, "Check")
+        assertFalse(home.enabled)
+        assertFailsWith<IllegalStateException> { home() }
+        assertTrue(controller.unlock.enabled)
+        val unlock = async { controller.unlock() }
+        assertEquals("\$X\n", transport.nextNonStatusWrite())
+        assertFalse(controller.unlock.enabled)
+        transport.emit("error:9\n")
+        assertEquals(9, unlock.await().errorCode)
+        assertFalse(controller.unlock.enabled)
+        report(controller, transport, "Idle")
+        assertTrue(home.enabled)
+        val reply = async { home() }
+        assertEquals("\$H\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertTrue(reply.await().accepted)
+    }
+
+    @Test fun realtimeActionsRecheckStateAndPreserveOutcomes() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val start = controller.cycleStart
+        assertTrue(start.enabled)
+        report(controller, transport, "Run")
+        assertFalse(start.enabled)
+        assertIs<RealtimeOutcome.Unavailable>(start())
+        assertTrue(controller.feedHold.enabled)
+        assertIs<RealtimeOutcome.Success>(controller.feedHold())
+        assertEquals("!", transport.nextNonStatusWrite())
+        report(controller, transport, "Hold:0")
+        assertTrue(start.enabled)
+        assertIs<RealtimeOutcome.Success>(start())
+        assertEquals("~", transport.nextNonStatusWrite())
+        assertTrue(controller.reset.enabled)
+        controller.disconnect()
+        assertFalse(controller.reset.enabled)
+        assertIs<RealtimeOutcome.Unavailable>(controller.reset())
+        assertIs<RealtimeOutcome.Unavailable>(controller.feedHold())
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun firmwareTracksOnlyTheCurrentSession() = scenario { controller, transport ->
@@ -194,7 +238,7 @@ class ControllerTest {
     @Test fun feedHoldReturnsTheSessionUnconfirmedOutcome() = scenario { controller, transport ->
         transport.onWrite = { if (it == "!") throw IOException("Feed Hold handoff failed") }
 
-        val outcome = assertIs<RealtimeOutcome.Unconfirmed>(controller.sendRealtime(RealtimeCommand.FEED_HOLD))
+        val outcome = assertIs<RealtimeOutcome.Unconfirmed>(controller.feedHold())
 
         assertEquals("Feed Hold handoff failed", outcome.reason)
         assertEquals("!", transport.nextNonStatusWrite())
@@ -325,6 +369,8 @@ class ControllerTest {
                 assertFails { controller.run(operation) }
                 controller.connect(GrblMachineSession(transport, this))
                 assertFails { controller.run(operation) }
+                assertFalse(controller.home.enabled)
+                assertFailsWith<IllegalStateException> { controller.home() }
                 clockOffset = Duration.ZERO
                 report(controller, transport, "Run")
                 assertFails { controller.run(operation) }

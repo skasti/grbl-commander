@@ -54,6 +54,23 @@ retires. Explicit connection and endpoint actions supersede a delayed
 startup attempt. `suppressStartupConnection()` prevents a pending startup from
 winning admission and leaves an admitted handshake running.
 
+### Operator actions
+
+Each Controller exposes callable `ControllerAction<T>` properties. For example,
+`controller.home.enabled` reads current availability and `controller.home()`
+suspends for a reply. Reading availability reserves nothing. Invocation checks
+admission again against the current session before sending.
+
+- `home` and `unlock` use [manual command admission](machine-operations.md#manual-commands-and-post-connect-work),
+  including exclusive ownership and the report boundary after retirement.
+  Home excludes Check. A disabled call throws `IllegalStateException` with the
+  admission reason. A firmware reply returns `CommandAcknowledgment`, including
+  a possible rejection code.
+- `feedHold` requires a connection. `reset` also excludes an ongoing reset.
+  `cycleStart` allows a realtime request while connected outside Run. Screens
+  can further restrict when they offer it. A request can still be declined by
+  the active operation or the session writer.
+
 Realtime methods return [`RealtimeOutcome`](grbl-session.md#realtime-control-and-connection-loss).
 Controller and operation admission failures return `Unavailable` with a reason.
 After admission, Controller returns the session's outcome. `sendRealtime(STATUS_QUERY)`

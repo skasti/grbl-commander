@@ -78,6 +78,10 @@ class MdiModeTest {
             openMdi(fixture)
             fixture.transport.autoStatus = false
             fixture.report("<Idle|MPos:25,5,1|WCO:1,0,0|WCS:G54>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isEnabled(), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isNotEnabled(), timeoutMillis = 6_000)
+            onNodeWithTag("softkey-F6").assertIsNotEnabled()
+            onNodeWithTag("softkey-F2").assertIsEnabled()
             waitUntilExactlyOneExists(readoutText("STALE"), timeoutMillis = 6_000)
             onNode(readoutText("24.000")).assertIsDisplayed()
             screenshot("mdi-stale")

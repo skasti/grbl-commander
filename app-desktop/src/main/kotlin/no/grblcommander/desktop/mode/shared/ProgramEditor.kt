@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.ControllerAction
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
@@ -27,9 +28,9 @@ import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 
 abstract class ProgramEditor(
@@ -52,6 +53,11 @@ abstract class ProgramEditor(
     private var connectionState by mutableStateOf(controller.state.value)
     private var fresh by mutableStateOf(false)
     private var busy by mutableStateOf(false)
+    private var homeEnabled by mutableStateOf(false)
+    private var unlockEnabled by mutableStateOf(false)
+    private var resumeEnabled by mutableStateOf(false)
+    private var holdEnabled by mutableStateOf(false)
+    private var resetEnabled by mutableStateOf(false)
     private var dispatchPaused by mutableStateOf(false)
     private var scope: CoroutineScope? = null
     private var controlPending by mutableStateOf(false)
@@ -75,36 +81,33 @@ abstract class ProgramEditor(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),
         BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
-            enabled = { connected && !controlsBusy }, repeatable = false,
+            "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.feedHold() } },
+            enabled = { holdEnabled && !controlsBusy }, repeatable = false,
         ),
-        BottomSoftKeySlot.F5 to manualCommand("Home", "\$H"),
-        BottomSoftKeySlot.F6 to manualCommand("Unlock", "\$X", allowCheck = true),
+        BottomSoftKeySlot.F5 to manualCommand("Home", controller.home) { homeEnabled },
+        BottomSoftKeySlot.F6 to manualCommand("Unlock", controller.unlock) { unlockEnabled },
         BottomSoftKeySlot.F7 to SoftKeyDefinition(
             "🔄\nSoft Reset", action = ::confirmReset,
-            enabled = { connected && !controlsBusy &&
-                !connectionState.resetInProgress }, repeatable = false,
+            enabled = { resetEnabled && !controlsBusy }, repeatable = false,
         ),
     )
 
     private var manualPending by mutableStateOf(false)
 
-    private fun manualCommand(name: String, command: String, allowCheck: Boolean = false) = SoftKeyDefinition(
+    private fun manualCommand(
+        name: String,
+        command: ControllerAction<CommandAcknowledgment>,
+        enabled: () -> Boolean,
+    ) = SoftKeyDefinition(
         name,
-        enabled = {
-            connected && fresh && !busy && !controlsBusy && !manualPending &&
-                connectionState.normalCommandsSynchronized && !connectionState.resetRequired &&
-                !connectionState.resetInProgress &&
-                (connectionState.inState(ControllerStateType.IDLE, ControllerStateType.ALARM) ||
-                    (allowCheck && connectionState.inState(ControllerStateType.CHECK)))
-        },
+        enabled = { enabled() && !controlsBusy && !manualPending },
         repeatable = false,
         action = {
             scope?.launch(Dispatchers.Main.immediate) {
                 manualPending = true
                 controlError = null
                 try {
-                    val reply = controller.executeLine(command)
+                    val reply = command()
                     if (!reply.accepted) controlError = "$name rejected (error:${reply.errorCode})"
                 } catch (failure: Exception) {
                     ensureActive()
@@ -121,7 +124,7 @@ abstract class ProgramEditor(
 
     private fun canCycleStart(): Boolean =
         if (requestsRealtimeCycleStart) {
-            connected && !cycleStartPending && !connectionState.inState(ControllerStateType.RUN)
+            resumeEnabled && !cycleStartPending
         } else {
             !controlsBusy && startBlockReason(connectionState) == null
         }
@@ -142,7 +145,7 @@ abstract class ProgramEditor(
     private fun cycleStart() {
         if (screenStack.top !== this || !canCycleStart()) return
         if (requestsRealtimeCycleStart) {
-            control("Cycle Start", cycleStarting = true) { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
+            control("Cycle Start", cycleStarting = true) { controller.cycleStart() }
             return
         }
         controlError = null
@@ -158,7 +161,7 @@ abstract class ProgramEditor(
     }
 
     private fun confirmReset() {
-        if (!connected || screenStack.top !== this) return
+        if (!controller.reset.enabled || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
             if (confirmed) control("Soft Reset") { controller.reset() }
         }
@@ -192,6 +195,11 @@ abstract class ProgramEditor(
         SideEffect {
             connectionState = currentConnection
             fresh = statusFresh
+            homeEnabled = controller.home.enabled
+            unlockEnabled = controller.unlock.enabled
+            resumeEnabled = controller.cycleStart.enabled
+            holdEnabled = controller.feedHold.enabled
+            resetEnabled = controller.reset.enabled
             busy = active != null
             dispatchPaused = editingLocked && progress?.dispatchPaused == true
             running = editingLocked

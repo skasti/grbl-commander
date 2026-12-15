@@ -60,5 +60,5 @@ internal suspend fun <T> CoroutineScope.withCommands(
     buffer.work()
 }
 
-private fun manualReady(snapshot: MachineSnapshot) = snapshot.protocolReady() &&
+internal fun manualReady(snapshot: MachineSnapshot) = snapshot.protocolReady() &&
     snapshot.inState(ControllerStateType.IDLE, ControllerStateType.ALARM, ControllerStateType.CHECK)

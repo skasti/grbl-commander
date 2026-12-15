@@ -34,6 +34,10 @@ and restore the unsent draft. See [command recall ingestion](#terminal-subscript
 
 ## Realtime controls and softkey pages
 
+Terminal offers [realtime Cycle Start](controller.md#operator-actions) only
+for fresh Idle or completed Hold (`Hold:0`). A pending request disables its
+slot. Reset requires confirmation.
+
 A rejected or unconfirmed operator realtime command opens an acknowledgment
 dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
 
@@ -48,7 +52,7 @@ navigation, and log actions.
 
 | Bottom softkey | Page 1 | Page 2 |
 | --- | --- | --- |
-| F1 | ▶️ Cycle Start. Sends `~` when [core admission](machine-operations.md#manual-commands-and-post-connect-work) permits it. | 🔄 Soft Reset. Asks for confirmation before resetting the controller. |
+| F1 | ▶️ Cycle Start. Sends `~` when [core admission](controller.md#operator-actions) permits it. | 🔄 Soft Reset. Asks for confirmation before resetting the controller. |
 | F2 | ⏸️ Feed Hold. Sends `!` to pause motion. | Copy selected text from the log. |
 | F3 | ⬆️ Prev Cmd. Recall the previous command. | 🧹 Clear view. Clear the displayed log. |
 | F4 | ⬇️ Next Cmd. Move forward through command history. | |

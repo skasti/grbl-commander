@@ -1,5 +1,7 @@
 package no.grblcommander.core.controller
 
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,8 +18,6 @@ import no.grblcommander.machine.firmware.OptionKey
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.*
-import java.time.Instant
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Exclusive owner of one connection and at most one accepted execution. */
 class Controller(
@@ -209,8 +209,7 @@ class Controller(
         val entry = readyConnection()
         check(active.value == null) { "Controller is busy" }
         val epoch = entry.session.normalCommandEpoch
-        val snapshot = entry.session.state.value
-        check(snapshot.isFresh(now) && snapshot.reportSequence > entry.readyAfter && operation.canStart(snapshot)) {
+        check(entry.readyFor(operation::canStart)) {
             "Controller is not ready for this operation"
         }
         admit(operation, entry, epoch)
@@ -229,10 +228,34 @@ class Controller(
         }
     }
 
-    suspend fun executeLine(command: String): CommandAcknowledgment {
+    val home = manualAction("\$H") { manualReady(it) && !it.inState(ControllerStateType.CHECK) }
+    val unlock = manualAction("\$X", ::manualReady)
+
+    private fun manualAction(command: String, admission: (MachineSnapshot) -> Boolean) =
+        ControllerAction(
+            available = {
+                synchronized(gate) {
+                    val entry = connection
+                    entry != null && entry.isReady() && active.value == null && entry.readyFor(admission)
+                }
+            },
+            request = { executeLine(command, admission) },
+        )
+
+    private fun Connection.readyFor(admission: (MachineSnapshot) -> Boolean): Boolean {
+        val snapshot = session.state.value
+        return snapshot.isFresh(now) && snapshot.reportSequence > readyAfter && admission(snapshot)
+    }
+
+    suspend fun executeLine(command: String): CommandAcknowledgment = executeLine(command, ::manualReady)
+
+    private suspend fun executeLine(
+        command: String,
+        admission: (MachineSnapshot) -> Boolean,
+    ): CommandAcknowledgment {
         GrblProtocol.encodeCommand(command)
         currentCoroutineContext().ensureActive()
-        val operation = WorkflowOperation { session, epoch, _ ->
+        val operation = WorkflowOperation(admission = admission) { session, epoch, _ ->
             withCommands(session, epoch) { execute(command) }
         }
         run(operation)
@@ -251,8 +274,7 @@ class Controller(
     fun storageRoot(expectedSession: SessionIdentity): Folder? = synchronized(gate) {
         val entry = connection
         entry?.takeIf {
-            owner.isActive && identity.value == expectedSession && it.phase == ConnectionPhase.READY &&
-                it.session.state.value.connection == MachineSnapshot.Connection.CONNECTED
+            identity.value == expectedSession && it.isReady()
         }?.fileSystem?.root
     }
 
@@ -275,9 +297,32 @@ class Controller(
         }
     }
 
+    val feedHold = realtimeAction { sendRealtime(RealtimeCommand.FEED_HOLD) }
+    val cycleStart = realtimeAction(
+        blocked = { if (it.inState(ControllerStateType.RUN)) "Cycle Start is unavailable during Run" else null },
+    ) { sendRealtime(RealtimeCommand.CYCLE_START) }
+    val reset = realtimeAction(
+        blocked = { if (it.resetInProgress) "Reset already in progress" else null },
+    ) { realtimeRequest { synchronized(gate) { readyConnection().session }.reset() } }
+
+    private fun realtimeAction(
+        blocked: (MachineSnapshot) -> String? = { null },
+        request: suspend () -> RealtimeOutcome,
+    ): ControllerAction<RealtimeOutcome> {
+        fun reason() = synchronized(gate) {
+            val entry = connection
+            if (entry == null || !entry.isReady()) "Controller session is unavailable"
+            else blocked(entry.session.state.value)
+        }
+        return ControllerAction({ reason() == null }) {
+            val rejection = reason()
+            if (rejection != null) RealtimeOutcome.Unavailable(rejection) else request()
+        }
+    }
+
     suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> reset()
-        RealtimeCommand.CYCLE_START -> cycleStart()
+        RealtimeCommand.CYCLE_START -> requestCycleStart()
         else -> realtimeRequest {
             val session = synchronized(gate) {
                 readyConnection().session.also {
@@ -290,7 +335,7 @@ class Controller(
 
     suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
 
-    private suspend fun cycleStart(): RealtimeOutcome = realtimeRequest {
+    private suspend fun requestCycleStart(): RealtimeOutcome = realtimeRequest {
         val (session, onWritten) = synchronized(gate) {
             val session = readyConnection().session
             val onWritten = try {
@@ -309,18 +354,15 @@ class Controller(
         outcome
     }
 
+    private fun Connection.isReady() = owner.isActive && phase == ConnectionPhase.READY &&
+        session.state.value.connection == MachineSnapshot.Connection.CONNECTED
+
     private fun readyConnection(): Connection {
         val entry = connection ?: throw RealtimeAdmissionRejected("No controller connected")
-        if (!owner.isActive || entry.phase != ConnectionPhase.READY ||
-            entry.session.state.value.connection != MachineSnapshot.Connection.CONNECTED
-        ) {
+        if (!entry.isReady()) {
             throw RealtimeAdmissionRejected("Controller session is unavailable")
         }
         return entry
-    }
-
-    suspend fun reset(): RealtimeOutcome = realtimeRequest {
-        synchronized(gate) { readyConnection().session }.reset()
     }
 
     /** Stop the specified reservation, or the current manual tool change without a reservation. */

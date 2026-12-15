@@ -124,6 +124,13 @@ and is disabled. There is no visibility flag. Disabled labelled definitions
 retain their content. `SoftKeyModifier` transforms a definition, typically with
 `copy`, preserving callbacks and predicates unless explicitly replaced.
 Screens should create definitions once and let predicates read instance state.
+Terminal and the shared Program/MDI editor collect Controller state and the
+active operation in their content. They use `rememberCurrentTime()` to recheck
+freshness even when reports stop. A `SideEffect` copies the resulting
+[operator action](controller.md#operator-actions) availability into observable
+screen properties read by the retained predicates. Reading `enabled` alone
+does not subscribe Compose to changes.
+
 Ordinary predicate changes recompose the tiles without replacing their bindings
 or reconstructing their maps. When a definition/override genuinely changes,
 use a `mutableStateMapOf` for individual slot updates or return a map from a

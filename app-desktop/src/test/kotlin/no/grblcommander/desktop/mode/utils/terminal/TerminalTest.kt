@@ -358,6 +358,20 @@ class TerminalTest {
         }
     }
 
+    @Test fun cycleStartExpiresWithoutAnotherReportOrUserInput() = runComposeUiTest {
+        Fixture().use { f ->
+            f.connect()
+            f.transport.autoStatus = false
+            host(f)
+            val start = hasTestTag("softkey-F1")
+            waitUntilExactlyOneExists(start and isEnabled(), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(start and isNotEnabled(), timeoutMillis = 6_000)
+            onNodeWithTag("softkey-F2").assertIsEnabled()
+            runBlocking { f.transport.emit("<Idle>\n") }
+            waitUntilExactlyOneExists(start and isEnabled(), timeoutMillis = 5_000)
+        }
+    }
+
     @Test fun `Cycle Start is restored after acknowledged motion reaches completed feed hold`() = runComposeUiTest {
         Fixture().use { f ->
             f.connect(); host(f)

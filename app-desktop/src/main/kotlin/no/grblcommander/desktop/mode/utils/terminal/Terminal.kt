@@ -12,18 +12,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
@@ -39,17 +40,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.onSubscription
-import androidx.compose.runtime.snapshots.Snapshot
-import no.grblcommander.desktop.DesktopConnectionSettings
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import no.grblcommander.core.connection.ControllerTraffic
 import no.grblcommander.core.connection.description
+import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
 import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
@@ -58,8 +58,6 @@ import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Persistent Util root, observing the application connection rather than owning I/O. */
@@ -83,9 +81,9 @@ class Terminal(
     private var draft = TextFieldValue()
     private var scope: CoroutineScope? = null
     private val realtimeBusy = mutableStateMapOf<BottomSoftKeySlot, Boolean>()
-    private var observedState by mutableStateOf(connection.state.value)
-    private var fresh by mutableStateOf(false)
-    private val connected get() = observedState.let { it.connection == Connection.CONNECTED }
+    private var cycleStartEnabled by mutableStateOf(false)
+    private var holdEnabled by mutableStateOf(false)
+    private var resetEnabled by mutableStateOf(false)
 
     private var filtersOpen by mutableStateOf(false)
     private var copySelection by mutableStateOf<(() -> Unit)?>(null)
@@ -105,13 +103,13 @@ class Terminal(
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1, "Cycle Start") { connection.sendRealtime(RealtimeCommand.CYCLE_START) } }, enabled = ::canCycleStart, repeatable = false),
-                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2, "Feed Hold") { connection.sendRealtime(RealtimeCommand.FEED_HOLD) } }, enabled = { connected && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1, "Cycle Start") { connection.cycleStart() } }, enabled = { cycleStartEnabled && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
+                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2, "Feed Hold") { connection.feedHold() } }, enabled = { holdEnabled && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { connected && !observedState.resetInProgress && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { resetEnabled && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("Copy selected\ntext", action = { copySelection?.invoke() }, enabled = { selectedText.isNotEmpty() && copySelection != null }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("🧹\nClear view", action = ::clearView, repeatable = false),
             ),
@@ -122,12 +120,6 @@ class Terminal(
         ),
     )
     override val bottomKeys get() = if (filtersOpen) filterKeys else bottomPages.keys
-
-    private fun canCycleStart(): Boolean {
-        val state = observedState.status?.state ?: return false
-        return realtimeBusy[BottomSoftKeySlot.F1] != true && connected && fresh &&
-            (state.type == ControllerStateType.IDLE || (state.type == ControllerStateType.HOLD && state.code == 0))
-    }
 
     private fun clearView() {
         clearedThrough = connection.trafficCursor
@@ -152,7 +144,7 @@ class Terminal(
     }
 
     private fun confirmReset() {
-        if (!connected || connection.state.value.resetInProgress || screenStack.top !== this) return
+        if (!connection.reset.enabled || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
             if (confirmed) realtime(BottomSoftKeySlot.F1, "Soft Reset") { connection.reset() }
         }
@@ -226,7 +218,13 @@ class Terminal(
         val endpoint by connection.selectedEndpoint.collectAsState()
         val active by connection.activeOperation.collectAsState()
         val statusFresh = connection.statusIsFresh()
-        SideEffect { fresh = statusFresh; observedState = state }
+        SideEffect {
+            val mode = state.status?.state
+            cycleStartEnabled = connection.cycleStart.enabled && statusFresh &&
+                (mode?.type == ControllerStateType.IDLE || (mode?.type == ControllerStateType.HOLD && mode.code == 0))
+            holdEnabled = connection.feedHold.enabled
+            resetEnabled = connection.reset.enabled
+        }
         val lines = history
         val list = rememberLazyListState()
         var userScrollingDown by remember { mutableStateOf(false) }
