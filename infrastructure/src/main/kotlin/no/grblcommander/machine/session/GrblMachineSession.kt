@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.firmware.MutableFirmwareInfo
+import no.grblcommander.machine.firmware.OptionKey
 import no.grblcommander.machine.protocol.*
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.ExclusiveTransportLease
@@ -87,6 +88,8 @@ class GrblMachineSession(
     private var stopAttempt: StopAttempt? = null
     private var stopRecoveryRequired = false
     private var grblHalIdentified = false
+    private var toolAckAttempt: ManualToolChange? = null
+    private var acknowledgedChange: ManualToolChange? = null
     private val alarmDescriptions = mutableMapOf<Int, String>()
 
     init {
@@ -189,7 +192,29 @@ class GrblMachineSession(
         RealtimeCommand.SOFT_RESET -> reset()
         RealtimeCommand.FEED_HOLD -> feedHold()
         RealtimeCommand.CYCLE_START -> cycleStart()
+        RealtimeCommand.TOOL_ACK -> writeRealtime(command) { error("Tool acknowledgment requires a current tool change") }
         RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
+    }
+
+    override suspend fun sendToolChange(change: ManualToolChange, command: RealtimeCommand): RealtimeOutcome {
+        val result = writeRealtime(command) { snapshot ->
+            check(snapshot.toolChange === change && snapshot.isFresh() && snapshot.normalCommandsSynchronized &&
+                snapshot.alarmCode == null && !snapshot.resetInProgress && !snapshot.resetRequired) {
+                "Manual tool change is no longer available"
+            }
+            when (command) {
+                RealtimeCommand.TOOL_ACK -> {
+                    check(toolAckAttempt !== change) { "Tool acknowledgment already attempted" }
+                    toolAckAttempt = change
+                }
+                RealtimeCommand.CYCLE_START -> check(acknowledgedChange === change) { "Tool change has not been acknowledged" }
+                else -> error("Unsupported tool change action")
+            }
+        }
+        if (command == RealtimeCommand.TOOL_ACK && result is RealtimeOutcome.Success) {
+            synchronized(gate) { acknowledgedChange = change }
+        }
+        return result
     }
 
     override suspend fun feedHold(): RealtimeOutcome = writeRealtime(RealtimeCommand.FEED_HOLD)
@@ -409,7 +434,7 @@ class GrblMachineSession(
             !grblHalIdentified -> "Firmware Stop requires identified grblHAL"
             !snapshot.isFresh() -> "Firmware Stop needs a fresh controller state"
             blockingAlarmLatched || snapshot.alarmCode != null ||
-                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR) ->
+                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.RUN, ControllerStateType.HOLD, ControllerStateType.DOOR, ControllerStateType.TOOL) ->
                 "Firmware Stop is unavailable in ${snapshot.status?.executionState ?: "unknown state"}"
             else -> null
         }
@@ -422,6 +447,7 @@ class GrblMachineSession(
 
     private fun MachineSnapshot.withoutObservations() = copy(
         status = null,
+        toolChange = null,
         parserState = GCodeParserState(),
         reportedAt = null,
         executingLineChangedAt = null,
@@ -679,6 +705,14 @@ class GrblMachineSession(
         val wcsChanged = reportedWcs != null && (parser.activeWorkCoordinateSystem == null ||
             parser.activeWorkCoordinateSystem != previous.parserState.activeWorkCoordinateSystem)
         val observed = previous.copy(
+            toolChange = when {
+                message.report.state.type != ControllerStateType.TOOL -> null
+                previous.inState(ControllerStateType.TOOL) -> previous.toolChange
+                message.report.fields["MPG"] == "1" || firmwareInfo.options.any {
+                    it.key == OptionKey.AutomaticToolChanger && it.value != "0"
+                } -> null
+                else -> ManualToolChange()
+            },
             status = message.report.resolveCoordinates(previous.status, wcsChanged),
             parserState = parser,
             reportedAt = receivedAt,

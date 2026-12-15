@@ -10,6 +10,7 @@ import no.grblcommander.core.CORE_TEST_TIMEOUT
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,6 +38,36 @@ class StopTest {
                 controller.close()
             }
         }
+    }
+
+    @Test fun toolCommandsBelongToOneChangeWhileTheNextLineIsPending() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val operation = GCodeOperation(listOf("T1 M6 ;flat end mill", "G21"), CommandSource.Program("tools.nc"))
+        controller.run(operation)
+        assertEquals("T1 M6 ;flat end mill\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("G21\n", transport.nextNonStatusWrite())
+        transport.emit("<Tool|T:0>\n")
+        val change = assertNotNull(operation.progress.first { it.toolChange != null }.toolChange)
+        assertEquals("T1 — flat end mill", operation.requestedTool())
+        assertIs<RealtimeOutcome.Unavailable>(controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START))
+        assertIs<RealtimeOutcome.Success>(controller.sendToolChange(operation, change, RealtimeCommand.TOOL_ACK))
+        transport.nextNonStatusWrite()
+        assertEquals(1, controller.diagnosticSnapshot().count { it.event.text == "0xA3" })
+        transport.emit("<Tool>\n")
+        assertIs<RealtimeOutcome.Unavailable>(controller.sendToolChange(operation, change, RealtimeCommand.TOOL_ACK))
+        assertIs<RealtimeOutcome.Success>(controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START))
+        assertEquals("~", transport.nextNonStatusWrite())
+        transport.emit("<Run>\n")
+        operation.progress.first { it.toolChange == null }
+        assertIs<RealtimeOutcome.Unavailable>(controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START))
+        assertIs<RealtimeOutcome.Unavailable>(controller.stop(operation, change))
+        transport.emit("ok\n")
+        operation.progress.first { it.acknowledged == 2 }
+        transport.emit("<Idle>\n")
+        operation.awaitFinished()
+        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun confirmedStopResumesOrdinaryCommandsWithoutResetAndIgnoresOldAck() = scenario { controller, transport ->

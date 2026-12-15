@@ -50,6 +50,10 @@ interface MachineSession : Closeable {
      * soft reset uses reset() to establish a fresh response boundary on the same transport.
      */
     suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome
+    /** Only the observed manual change may receive TOOL_ACK or its operator Cycle Start. */
+    suspend fun sendToolChange(change: ManualToolChange, command: RealtimeCommand): RealtimeOutcome =
+        RealtimeOutcome.Unavailable("Manual tool changes are unavailable for this session")
+
     /** Request Feed Hold and report the transport write outcome. */
     suspend fun feedHold(): RealtimeOutcome = RealtimeOutcome.Unavailable("Feed Hold is unavailable for this session")
 

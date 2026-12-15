@@ -340,10 +340,25 @@ acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
 
+## Manual tool changes
+
+A continuous sequence of `Tool` reports identifies one change. The session
+excludes reported online automatic changers and MPG control. Neither a current
+`T` field nor the `TC` capability identifies the requested tool. A scoped
+`sendToolChange` checks the change identity, freshness and synchronization at
+the writer. A pending normal line can still own its reply slot.
+
+The session attempts `CMD_TOOL_ACK` (0xA3) once per change. Only a successful
+write permits the operator's scoped Cycle Start. Ordinary Cycle Start keeps its
+Idle and Hold:0 rules. The controller can keep reporting Tool after either
+write. [Core 0d157514](https://github.com/grblHAL/core/blob/0d157514154d489cd5422518dcfec1059380ecc7/stream.c#L173-L215)
+and [FlexiHAL e22aa46c](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/stream.c#L124-L159)
+save buffered input on acknowledgment. Never replay that line.
+
 ## Firmware Stop
 
 `stop()` uses grblHAL's experimental Ctrl+Y (`0x19`). The attempt requires
-identified grblHAL and a [fresh](#status-freshness) Idle, Run, Hold or Door
+identified grblHAL and a [fresh](#status-freshness) Idle, Run, Hold, Tool or Door
 report. The session installs its command barrier before waiting for the
 writer. Unsent requests from the old epoch cannot write once the writer
 becomes available. A known unsent rejection reports an unavailable Stop.

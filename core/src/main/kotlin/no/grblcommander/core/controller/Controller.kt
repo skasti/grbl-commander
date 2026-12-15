@@ -302,8 +302,26 @@ class Controller(
         synchronized(gate) { readyConnection().session }.reset()
     }
 
+    suspend fun sendToolChange(
+        operation: GCodeOperation,
+        change: ManualToolChange,
+        command: RealtimeCommand,
+    ): RealtimeOutcome = realtimeRequest {
+        val (session, onWritten) = synchronized(gate) {
+            val session = readyConnection().session
+            val snapshot = session.state.value
+            if (active.value !== operation || snapshot.toolChange !== change) {
+                throw RealtimeAdmissionRejected("This tool change is no longer active")
+            }
+            session to if (command == RealtimeCommand.CYCLE_START) operation.prepareCycleStart(snapshot) else null
+        }
+        val outcome = session.sendToolChange(change, command)
+        if (outcome is RealtimeOutcome.Success) onWritten?.invoke(outcome.reportSequence)
+        outcome
+    }
+
     /** Issue a coordinated firmware Stop for the exact active reservation. */
-    suspend fun stop(operation: Operation): RealtimeOutcome = realtimeRequest {
+    suspend fun stop(operation: Operation, change: ManualToolChange? = null): RealtimeOutcome = realtimeRequest {
         val selected = synchronized(gate) {
             if (active.value !== operation) throw RealtimeAdmissionRejected("The operation is no longer active")
             readyConnection()
@@ -312,6 +330,9 @@ class Controller(
             synchronized(gate) {
                 if (active.value !== operation || readyConnection() !== selected) {
                     throw RealtimeAdmissionRejected("The operation is no longer active")
+                }
+                if (change != null && selected.session.state.value.toolChange !== change) {
+                    throw RealtimeAdmissionRejected("This tool change is no longer active")
                 }
                 installBarrier()
             }

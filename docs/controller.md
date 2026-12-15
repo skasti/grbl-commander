@@ -64,7 +64,10 @@ sequence from the session's successful outcome to the operation that approved
 it. A change of active operation during the writer wait leaves those
 operation decisions attached to the original request. The [session
 writer](grbl-session.md#realtime-control-and-connection-loss) checks Cycle Start
-against fresh synchronized Idle or Hold:0.
+against fresh synchronized Idle or Hold:0 for ordinary Cycle Start.
+For a [manual tool change](grbl-session.md#manual-tool-changes), the caller
+supplies the active G-code operation and the specific change for acknowledgment,
+Cycle Start or Abort. Abort uses the existing Stop reservation.
 
 `reset()` delegates to the current session. `stop(operation)` checks the
 active reservation atomically with session barrier acceptance. Stop and Reset

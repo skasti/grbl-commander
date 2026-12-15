@@ -209,6 +209,50 @@ class GrblHalSimulatorTest {
         }
     }
 
+    @Test fun `manual change resumes the pending line once`() = manualChange(abort = false)
+
+    @Test fun `manual change Stop discards the pending line`() = manualChange(abort = true)
+
+    private fun manualChange(abort: Boolean) = runBlocking<Unit> {
+        Simulator(directory).use { simulator ->
+            val session = simulator.connect(this)
+            try {
+                withTimeout(15.seconds) {
+                    supervisorScope {
+                        if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                        assertTrue(session.executeLine("G21").accepted)
+                        assertTrue(session.executeLine("T1 M6").accepted)
+                        val pending = async { session.executeLine("G20") }
+                        session.communication.first { it.direction == CommunicationEvent.Direction.TX && it.text == "G20\n" }
+                        session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL).getOrThrow()
+                        val change = assertNotNull(session.state.first {
+                            it.status?.fields?.get("FW") == "grblHAL" && it.toolChange != null
+                        }.toolChange)
+                        session.sendToolChange(change, RealtimeCommand.TOOL_ACK).getOrThrow()
+                        assertEquals("Tool", session.queryStatus().executionState)
+                        assertFalse(pending.isCompleted)
+                        if (abort) {
+                            session.stop().getOrThrow()
+                            assertFailsWith<CommandCorrelationException> { pending.await() }
+                        } else {
+                            session.sendToolChange(change, RealtimeCommand.CYCLE_START).getOrThrow()
+                            assertTrue(pending.await().accepted)
+                        }
+                        assertEquals("Idle", session.queryStatus().executionState)
+                        val units = if (abort) " G21 " else " G20 "
+                        assertTrue(session.executeLine("\$G").responseLines.any { units in it })
+                        assertEquals(1, session.recentCommunication.count {
+                            it.direction == CommunicationEvent.Direction.TX && it.text == "G20\n"
+                        })
+                    }
+                }
+            } finally {
+                session.close()
+                withContext(NonCancellable) { session.awaitClosed() }
+            }
+        }
+    }
+
     @Test fun `official stop abandons the dwell reply and allows a fresh command without reset`() = runBlocking<Unit> {
         Simulator(directory).use { simulator ->
             val session = simulator.connect(this)
