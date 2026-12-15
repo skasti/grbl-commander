@@ -1,6 +1,7 @@
 package no.grblcommander.desktop.ui.components.controls.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -39,6 +41,19 @@ private val numericBlock = Regex(""" *(?:${numericWord.pattern} *)+""")
 private fun formatLine(line: String): String =
     if (numericBlock.matches(line)) numericWord.findAll(line).joinToString(" ") { it.value } else line
 
+private fun GCodeEditor.handleNavigation(event: KeyEvent): Boolean {
+    if (event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return false
+    val action = when {
+        !event.isCtrlPressed && event.key == Key.DirectionUp -> ::previousLine
+        !event.isCtrlPressed && event.key == Key.DirectionDown -> ::nextLine
+        event.isCtrlPressed && (event.key == Key.Home || event.key == Key.MoveHome) -> ::firstLine
+        event.isCtrlPressed && event.key == Key.MoveEnd -> ::lastLine
+        else -> return false
+    }
+    if (event.type == KeyEventType.KeyDown) action()
+    return true
+}
+
 @Composable
 fun GCodeEditor.Render(
     modifier: Modifier = Modifier,
@@ -49,9 +64,25 @@ fun GCodeEditor.Render(
     val selected = selectedLine
     val editable = !readOnly
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val target = decorations.executingLine?.takeIf { followExecutingLine && it in 1..lines.size }
+    if (target != null) {
+        LaunchedEffect(target, autoFormat) {
+            val index = target - 1
+            snapshotFlow { listState.layoutInfo.viewportSize }.collect { viewport ->
+                if (viewport.height == 0) return@collect
+                // Bring distant rows into layout first so wrapped lines use their measured height.
+                fun row() = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                if (row() == null) listState.scrollToItem(index, -viewport.height / 2)
+                val item = row() ?: return@collect
+                listState.requestScrollToItem(index, (item.size - viewport.height) / 2)
+            }
+        }
+    }
+
+    Column(modifier.onPreviewKeyEvent(::handleNavigation), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("gcode-buffer")
+                .then(if (editable) Modifier else Modifier.focusRequester(focus).focusable())
                 .pointerInput(this@Render) { detectTapGestures { selectLine(null) } },
             state = listState,
         ) {
@@ -69,7 +100,7 @@ fun GCodeEditor.Render(
                     Modifier.fillMaxWidth().background(background)
                         .selectable(selected = editing) {
                             selectLine(if (editing) null else lineNumber)
-                            if (editable) focus.requestFocus()
+                            focus.requestFocus()
                         }
                         .testTag("gcode-line-$lineNumber").padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -90,7 +121,12 @@ fun GCodeEditor.Render(
                 }
             }
         }
-        if (editable) {
+        if (!editable) {
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                focus.requestFocus()
+            }
+        } else {
             LaunchedEffect(selected, lines.size, keypadFocusRequest) {
                 // Let the text field lay out its updated draft before starting a focus session.
                 withFrameNanos { }
@@ -107,6 +143,9 @@ fun GCodeEditor.Render(
                 keyboardActions = KeyboardActions(onDone = { commit() }),
                 modifier = Modifier.fillMaxWidth().testTag("gcode-input").focusRequester(focus)
                     .onPreviewKeyEvent { event ->
+                        if (event.key == Key.Backspace) {
+                            return@onPreviewKeyEvent event.type == KeyEventType.KeyDown && deleteEmptyLine()
+                        }
                         if (event.key != Key.Enter && event.key != Key.NumPadEnter) false
                         else {
                             if (event.type == KeyEventType.KeyUp) commit()

@@ -13,6 +13,9 @@ class GCodeEditorSoftKeys internal constructor(editor: GCodeEditor) {
         "Insert", action = editor::insertAbove, enabled = { !editor.readOnly && editor.selectedLine != null },
         repeatable = false,
     )
+    val follow = SoftKeyDefinition(
+        "↕\nFollow", action = editor::toggleFollowExecutingLine, active = { editor.followExecutingLine }, repeatable = false,
+    )
     val format = SoftKeyDefinition(
         "💄\nFormat", action = editor::toggleFormat, active = { editor.autoFormat }, repeatable = false,
     )

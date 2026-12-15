@@ -81,7 +81,9 @@ Each editor retains its own progress across mode changes. The running editor
 locks edits until its operation ends. Program also disables Open, New, Save and
 Back during its run, then restores the previous edit mode with the draft and
 unsaved changes intact. Opening another file clears the previous run's status
-and markers. On Presentation Options, R6 and R7 toggle the executing and sent markers in both modes.
+and markers. In both modes, **R8 Presentation Options**
+offers [R1 Follow](gcode-editor.md#actions-and-default-softkeys) to keep the executing
+line near the center of the editor. R6 and R7 toggle the executing and sent markers.
 
 ![Program running](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-editor-running/1024x720.png)
 
