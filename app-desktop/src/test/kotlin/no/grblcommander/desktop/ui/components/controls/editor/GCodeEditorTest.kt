@@ -159,13 +159,17 @@ class GCodeEditorTest {
                     it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
                 }.map { it.index + 1 }
             }
+            fun position() = runOnIdle {
+                editor.listState.firstVisibleItemIndex to editor.listState.firstVisibleItemScrollOffset
+            }
+            runOnIdle { editor.readOnly = true }
             buffer.performScrollToIndex(10)
-            val initial = fullyVisible()
-            assertEquals(11, initial.first())
+            val initial = position()
+            assertEquals(11, fullyVisible().first())
             onNodeWithTag("gcode-line-11").performClick()
-            assertEquals(initial, fullyVisible())
+            assertEquals(initial, position())
             runOnIdle { editor.nextLine() }
-            assertEquals(initial, fullyVisible())
+            assertEquals(initial, position())
             runOnIdle { editor.previousLine() }
             assertEquals(10, fullyVisible().first())
             onNodeWithTag("gcode-line-11").assertIsSelected()
@@ -174,9 +178,9 @@ class GCodeEditorTest {
             runOnIdle { editor.nextLine() }
             assertEquals(last + 1, fullyVisible().last())
             onNodeWithTag("gcode-line-$last").assertIsSelected()
-            val before = fullyVisible()
+            val before = position()
             runOnIdle { editor.previousLine() }
-            assertEquals(before, fullyVisible())
+            assertEquals(before, position())
             buffer.performScrollToIndex(0)
             onNodeWithTag("gcode-line-2").performClick()
             runOnIdle { editor.previousLine() }
