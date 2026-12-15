@@ -26,53 +26,65 @@ internal fun ManualToolChangeHost(
     // Stop can retire the operation before its firmware confirmation arrives.
     val window = rememberCoroutineScope()
     val active by controller.activeOperation.collectAsState()
-    val operation = active as? GCodeOperation ?: return
-    key(operation) {
-        val progress by operation.progress.collectAsState()
-        if (progress.phase != GCodeOperation.Phase.RUNNING) return@key
-        val change = progress.toolChange ?: return@key
-        key(change) {
-            ToolChangePrompt(controller, operation, change, window, report)
+    val operation = active as? GCodeOperation
+    if (operation != null) {
+        key(operation) {
+            val progress by operation.progress.collectAsState()
+            val change = progress.toolChange
+            if (progress.phase == GCodeOperation.Phase.RUNNING && change != null) {
+                key(change) {
+                    val prompt = remember { ToolChangePrompt(controller, operation, change, window, report) }
+                    LaunchedEffect(prompt) { prompt.acknowledge() }
+                    ToolChangeDialog(
+                        tool = operation.requestedTool(),
+                        canContinue = prompt.canContinue,
+                        canAbort = !prompt.busy,
+                        onContinue = prompt::resume,
+                        onAbort = prompt::abort,
+                    )
+                }
+            }
         }
     }
 }
 
-@Composable
-private fun ToolChangePrompt(
-    controller: Controller,
-    operation: GCodeOperation,
-    change: ManualToolChange,
-    window: CoroutineScope,
-    report: (String, RealtimeOutcome) -> Unit,
+private class ToolChangePrompt(
+    private val controller: Controller,
+    private val operation: GCodeOperation,
+    private val change: ManualToolChange,
+    private val window: CoroutineScope,
+    private val report: (String, RealtimeOutcome) -> Unit,
 ) {
-    var busy by remember { mutableStateOf(true) }
-    var acknowledged by remember { mutableStateOf(false) }
-    LaunchedEffect(change) {
+    var busy by mutableStateOf(true)
+        private set
+    private var acknowledged by mutableStateOf(false)
+    val canContinue get() = !busy && acknowledged
+
+    suspend fun acknowledge() {
         val result = controller.sendToolChange(operation, change, RealtimeCommand.TOOL_ACK)
         acknowledged = result is RealtimeOutcome.Success
         busy = false
         report("Tool acknowledgment", result)
     }
 
-    val submit: (Boolean) -> Unit = action@{ abort ->
-        if (busy || (!abort && !acknowledged)) return@action
+    fun resume() {
+        if (canContinue) submit("Cycle Start") {
+            controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START)
+        }
+    }
+
+    fun abort() {
+        if (!busy) submit("Abort") { controller.stop(operation, change) }
+    }
+
+    private fun submit(name: String, action: suspend () -> RealtimeOutcome) {
         busy = true
         window.launch {
             try {
-                val outcome = if (abort) controller.stop(operation, change)
-                else controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START)
-                report(if (abort) "Abort" else "Cycle Start", outcome)
+                report(name, action())
             } finally {
                 busy = false
             }
         }
     }
-
-    ToolChangeDialog(
-        tool = operation.requestedTool(),
-        canContinue = !busy && acknowledged,
-        canAbort = !busy,
-        onContinue = { submit(false) },
-        onAbort = { submit(true) },
-    )
 }
