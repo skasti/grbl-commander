@@ -237,7 +237,7 @@ class ControllerTest {
         controller.state.first { it.reportSequence > initial }
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         controller.activeOperation.first { it == null }
         assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
@@ -256,7 +256,7 @@ class ControllerTest {
         val replacement = ConnectionTestTransport()
         controller.connect(GrblMachineSession(replacement, this))
         controller.run(GCodeOperation(listOf("G4 P1"), CommandSource.MDI))
-        assertEquals("G4 P1\n", replacement.nextNonStatusWrite())
+        assertEquals("N1 G4 P1\n", replacement.nextNonStatusWrite())
     }
 
     @Test fun resetCancelsAnOutstandingAckAndQueuedLinesBeforeResetting() = scenario { controller, transport ->
@@ -311,7 +311,7 @@ class ControllerTest {
         assertEquals(GCodeOperation.Phase.INTERRUPTED, first.progress.value.phase)
         val second = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(second)
-        assertEquals("G4 P0\n", replacement.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", replacement.nextNonStatusWrite())
         assertSame(second, controller.activeOperation.value)
     }
 

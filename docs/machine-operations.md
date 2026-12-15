@@ -141,6 +141,8 @@ acknowledgment and a fresh later Idle report from the operation's command
 epoch establish physical completion. An invalidated epoch interrupts the
 program. A sampled Ln cannot resume it.
 
+[Host-streamed line tracking](programs-macros-tools.md#host-streamed-line-tracking)
+maps explicit and generated wire numbers to original source rows.
 A fresh Run or Hold observation can advance the mapped executing position only
 after acknowledgment. Missing, unmapped or earlier Ln values retain the accepted
 position and its session observation timestamp. Retirement clears live execution.

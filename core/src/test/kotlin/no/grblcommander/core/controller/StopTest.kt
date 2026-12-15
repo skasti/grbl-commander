@@ -54,9 +54,9 @@ class StopTest {
         }) { controller, transport ->
             transport.autoStatus = false
             controller.run(operation)
-            assertEquals("T1 M6 ;flat end mill\n", transport.nextNonStatusWrite())
+            assertEquals("N1 T1 M6 ;flat end mill\n", transport.nextNonStatusWrite())
             transport.emit("ok\n")
-            assertEquals("G21\n", transport.nextNonStatusWrite())
+            assertEquals("N2 G21\n", transport.nextNonStatusWrite())
             assertEquals(0, calls)
             transport.onWrite = { if (it.single().code == 0xA3) assertEquals(1, calls) }
             transport.emit("<Tool|T:0>\n")
@@ -134,7 +134,7 @@ class StopTest {
         transport.emit("<Idle|FW:grblHAL>\n")
         controller.state.first { it.status?.executionState == "Idle" }
         controller.run(next)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         assertIs<RealtimeOutcome.Unavailable>(controller.stop(operation))
         assertTrue(transport.drainWrites().all { it == "?" })
     }
@@ -144,7 +144,7 @@ class StopTest {
         controller.run(operation)
         assertEquals("(MSG,Stop)\n", transport.nextNonStatusWrite())
         transport.emit("[MSG:Stop]\nok\n")
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         assertSame(operation, controller.activeOperation.value)
         assertFalse(controller.state.value.resetRequired)
     }
@@ -152,7 +152,7 @@ class StopTest {
     @Test fun confirmedStopWithNoNewStatusDoesNotRequireReset() = scenario { controller, transport ->
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         transport.autoStatus = false
         val epochBeforeStop = controller.state.value.commandEpoch
         transport.onWrite = { if (it == "\u0019") transport.emit("[MSG:Stop]\n") }
@@ -168,13 +168,13 @@ class StopTest {
         transport.emit("<Idle|FW:grblHAL>\n")
         controller.state.first { it.status?.executionState == "Idle" }
         controller.run(next)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
     }
 
     @Test fun idleWithoutStopFeedbackCannotReopenAdmission() = scenario { controller, transport ->
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
         assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
@@ -183,7 +183,7 @@ class StopTest {
     @Test fun unconfirmedStopRestrictionBelongsToTheRetiredSession() = scenario { controller, transport ->
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
         controller.state.first { it.resetRequired }
@@ -191,13 +191,13 @@ class StopTest {
         val replacement = ConnectionTestTransport()
         controller.connect(GrblMachineSession(replacement, this))
         controller.run(GCodeOperation(listOf("G4 P0"), CommandSource.MDI))
-        assertEquals("G4 P0\n", replacement.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", replacement.nextNonStatusWrite())
     }
 
     @Test fun unidentifiedFirmwareReceivesNoStopByte() = scenario("<Idle>") { controller, transport ->
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         assertIs<RealtimeOutcome.Unavailable>(controller.stop(operation))
         assertTrue(transport.drainWrites().all { it == "?" })
         assertSame(operation, controller.activeOperation.value)
@@ -218,7 +218,7 @@ class StopTest {
     @Test fun uncertainStopWriteIsNeverRetried() = scenario { controller, transport ->
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         transport.onWrite = { if (it == "\u0019") throw IOException("transport write outcome unknown") }
         assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
@@ -229,7 +229,7 @@ class StopTest {
     @Test fun disconnectDuringStopKeepsItsOutcomeUnknown() = scenario { controller, transport ->
         val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
         controller.run(operation)
-        assertEquals("G4 P0\n", transport.nextNonStatusWrite())
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
         transport.onWrite = { if (it == "\u0019") transport.disconnect() }
         assertIs<RealtimeOutcome.Unconfirmed>(controller.stop(operation))
         assertEquals("\u0019", transport.nextNonStatusWrite())
