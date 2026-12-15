@@ -1,7 +1,31 @@
 """Regression tests for release version selection and label validation."""
 
 import unittest
-from release_version import bump_type, next_version
+from release_version import bump_type, merged_pr_labels, next_version
+
+
+class MergedPRTests(unittest.TestCase):
+    pr = {
+        "merged_at": "2026-12-01T12:00:00Z",
+        "base": {"ref": "main"},
+        "merge_commit_sha": "abc",
+        "labels": [{"name": "minor"}],
+    }
+
+    def test_matching_merge_uses_pr_labels(self):
+        self.assertEqual(merged_pr_labels([self.pr], "abc"), ["minor"])
+
+    def test_unlabeled_merge_is_eligible_for_patch(self):
+        self.assertEqual(merged_pr_labels([dict(self.pr, labels=[])], "abc"), [])
+
+    def test_direct_push_or_unrelated_pr_does_not_release(self):
+        self.assertIsNone(merged_pr_labels([], "abc"))
+        pulls = [
+            dict(self.pr, merged_at=None),
+            dict(self.pr, base={"ref": "feature"}),
+            dict(self.pr, merge_commit_sha="def"),
+        ]
+        self.assertIsNone(merged_pr_labels(pulls, "abc"))
 
 
 class ReleaseVersionTests(unittest.TestCase):

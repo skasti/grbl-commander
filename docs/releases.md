@@ -4,7 +4,12 @@ GRBL Commander follows semantic versioning with an initial development baseline 
 
 ## Version selection
 
-Every pull request merged into `main` triggers the Release workflow. The workflow selects the highest valid `vMAJOR.MINOR.PATCH` Git tag and calculates the next version using the labels on the merged pull request:
+The Release workflow runs on pushes to `main`. It looks up the pull requests
+associated with the pushed tip through the GitHub API. Only a PR merged into
+`main` with that exact merge commit SHA qualifies. A direct push without a
+matching PR skips packaging and publication. An API failure fails preparation.
+
+The workflow reads the PR labels at lookup time and selects the highest valid `vMAJOR.MINOR.PATCH` Git tag and calculates the next version using the labels on the merged pull request:
 
 | PR labels | Version change | Example from v0.1.0 |
 | --- | --- | --- |
@@ -16,7 +21,7 @@ A pull request must **not** have both `major` and `minor`. The **Validate releas
 
 When no semantic-version tags exist, the workflow treats v0.1.0 as the baseline and applies the selected bump. Consequently, the first unlabeled merged PR publishes **v0.1.1**; v0.1.0 is the initial project version, not an automatically published release.
 
-The Git tag is the authoritative published version. Release builds pass the calculated version to Gradle using the `RELEASE_VERSION` environment variable, which overrides the local `appVersion` baseline. Linux and Windows packages use this SemVer value. This avoids automated version commits and additional release-only merges to `main`. Direct pushes to `main` do not trigger releases: release versioning is defined for merged pull requests.
+The Git tag is the authoritative published version. Release builds pass the calculated version to Gradle using the `RELEASE_VERSION` environment variable, which overrides the local `appVersion` baseline. Linux and Windows packages use this SemVer value. This avoids automated version commits and additional release-only merges to `main`.
 
 ## Packages and publication
 
@@ -47,7 +52,7 @@ verifies that **all three required formats** exist, and stages them in one flat
 directory before creating a GitHub Release with the version tag, generated
 release notes, and installer assets.
 
-The publishing job uses the repository Actions secret `RELEASE_TOKEN` (a token authorized to create GitHub Releases) rather than the default `GITHUB_TOKEN`. The built-in token has read-only access for source checkout and CI artifacts; release credentials are limited to the publication step. If `RELEASE_TOKEN` is missing, the publishing job fails with an explicit error. If a build or asset verification fails, publication fails rather than publishing an incomplete release. A failed run that created no version tag does not consume a version number: the next merged PR computes its version from the highest existing semantic release tag, or from the v0.1.0 baseline when no tags exist. The workflow serializes release jobs to reduce concurrent version conflicts.
+The publishing job uses the repository Actions secret `RELEASE_TOKEN` (a token authorized to create GitHub Releases) rather than the default `GITHUB_TOKEN`. The built-in token has read-only access for source checkout, PR metadata and CI artifacts; release credentials are limited to the publication step. If `RELEASE_TOKEN` is missing, the publishing job fails with an explicit error. If a build or asset verification fails, publication fails rather than publishing an incomplete release. A failed run that created no version tag does not consume a version number: the next merged PR computes its version from the highest existing semantic release tag, or from the v0.1.0 baseline when no tags exist. The workflow serializes release jobs to reduce concurrent version conflicts.
 
 Packages are currently unsigned. Windows may warn about an unknown publisher. Code signing, additional Linux formats, and platform-specific installation testing are separate concerns. macOS is not a supported release target and no DMG is produced. CI builds are not evidence of successful installation on every machine or physical CNC testing.
 
