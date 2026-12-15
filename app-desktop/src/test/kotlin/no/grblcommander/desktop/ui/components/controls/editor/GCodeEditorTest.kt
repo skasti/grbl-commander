@@ -188,6 +188,43 @@ class GCodeEditorTest {
             onNodeWithTag("gcode-line-1").assertIsSelected()
         }
 
+    @Test fun `physical navigation uses the editor selection in editable and read-only mode`() =
+        editorTest(List(60) { "X${it + 1}" }) { editor ->
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("G90")
+            input.performKeyInput { pressKey(Key.DirectionUp) }
+            onNodeWithTag("gcode-line-60").assertIsSelected().assertIsDisplayed()
+            input.performKeyInput { pressKey(Key.DirectionUp) }
+            input.assertTextContains("X59")
+            input.performKeyInput { pressKey(Key.DirectionDown) }
+            input.assertTextContains("X60")
+            input.performKeyInput { pressKey(Key.DirectionDown) }
+            input.assertTextContains("G90")
+            fun SemanticsNodeInteraction.ctrl(key: Key) = performKeyInput {
+                keyDown(Key.CtrlLeft)
+                pressKey(key)
+                keyUp(Key.CtrlLeft)
+            }
+            input.ctrl(Key.Home)
+            onNodeWithTag("gcode-line-1").assertIsSelected().assertIsDisplayed()
+            input.ctrl(Key.MoveEnd)
+            onNodeWithTag("gcode-line-60").assertIsSelected().assertIsDisplayed()
+            runOnIdle { editor.readOnly = true }
+            val buffer = onNodeWithTag("gcode-buffer").assertIsFocused()
+            buffer.ctrl(Key.Home)
+            onNodeWithTag("gcode-line-1").assertIsSelected().assertIsDisplayed()
+            buffer.performKeyInput { pressKey(Key.DirectionDown) }
+            onNodeWithTag("gcode-line-2").assertIsSelected()
+            buffer.performKeyInput { pressKey(Key.DirectionUp) }
+            onNodeWithTag("gcode-line-1").assertIsSelected()
+            buffer.ctrl(Key.MoveEnd)
+            onNodeWithTag("gcode-line-60").assertIsSelected().assertIsDisplayed()
+            runOnIdle { editor.replaceSource(emptyList()) }
+            buffer.ctrl(Key.Home)
+            buffer.ctrl(Key.MoveEnd)
+            runOnIdle { assertNull(editor.selectedLine) }
+        }
+
     @Test fun `invalid replacement preserves the saved row and draft`() = editorTest { editor ->
         val input = onNodeWithTag("gcode-input")
         assertFalse(editor.softKeys.previousLine.enabled())

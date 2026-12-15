@@ -100,6 +100,14 @@ class GCodeEditor(
         navigateTo((line + 1).takeIf { it <= lines.size })
     }
 
+    internal fun firstLine() {
+        if (lines.isNotEmpty()) navigateTo(1)
+    }
+
+    internal fun lastLine() {
+        if (lines.isNotEmpty()) navigateTo(lines.size)
+    }
+
     private fun navigateTo(lineNumber: Int?) {
         selectLine(lineNumber)
         if (lineNumber != null) keepContext(lineNumber - 1)

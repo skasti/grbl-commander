@@ -50,6 +50,11 @@ another row discards an unsaved replacement. Selecting a row focuses the input w
 editing. Tapping a row or returning to the new-line draft leaves the scroll
 position unchanged. Appending a row brings it into view.
 
+With focus in the editor, Up and Down perform the same actions as R4 and R5
+in both editable and read-only mode. Ctrl+Home and Ctrl+End select the first
+and last source rows respectively. An empty buffer has no row to select.
+Unmodified Home and End retain their text editing behavior.
+
 R4 and R5 keep the viewport still while the selected row has a fully visible
 row on either side. At an edge, navigation scrolls just enough to show one
 row of context above or below the selection when possible. Clearing and

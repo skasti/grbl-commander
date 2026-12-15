@@ -1,6 +1,7 @@
 package no.grblcommander.desktop.ui.components.controls.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +41,19 @@ private val numericBlock = Regex(""" *(?:${numericWord.pattern} *)+""")
 private fun formatLine(line: String): String =
     if (numericBlock.matches(line)) numericWord.findAll(line).joinToString(" ") { it.value } else line
 
+private fun GCodeEditor.handleNavigation(event: KeyEvent): Boolean {
+    if (event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return false
+    val action = when {
+        !event.isCtrlPressed && event.key == Key.DirectionUp -> ::previousLine
+        !event.isCtrlPressed && event.key == Key.DirectionDown -> ::nextLine
+        event.isCtrlPressed && (event.key == Key.Home || event.key == Key.MoveHome) -> ::firstLine
+        event.isCtrlPressed && event.key == Key.MoveEnd -> ::lastLine
+        else -> return false
+    }
+    if (event.type == KeyEventType.KeyDown) action()
+    return true
+}
+
 @Composable
 fun GCodeEditor.Render(
     modifier: Modifier = Modifier,
@@ -65,9 +79,10 @@ fun GCodeEditor.Render(
         }
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.onPreviewKeyEvent(::handleNavigation), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("gcode-buffer")
+                .then(if (editable) Modifier else Modifier.focusRequester(focus).focusable())
                 .pointerInput(this@Render) { detectTapGestures { selectLine(null) } },
             state = listState,
         ) {
@@ -85,7 +100,7 @@ fun GCodeEditor.Render(
                     Modifier.fillMaxWidth().background(background)
                         .selectable(selected = editing) {
                             selectLine(if (editing) null else lineNumber)
-                            if (editable) focus.requestFocus()
+                            focus.requestFocus()
                         }
                         .testTag("gcode-line-$lineNumber").padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -106,7 +121,12 @@ fun GCodeEditor.Render(
                 }
             }
         }
-        if (editable) {
+        if (!editable) {
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                focus.requestFocus()
+            }
+        } else {
             LaunchedEffect(selected, lines.size, keypadFocusRequest) {
                 // Let the text field lay out its updated draft before starting a focus session.
                 withFrameNanos { }
