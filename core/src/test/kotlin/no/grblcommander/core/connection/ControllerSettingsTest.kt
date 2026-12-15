@@ -9,6 +9,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import no.grblcommander.configuration.ConfigurationFile
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.core.filesystem.NativeRootSettings
@@ -27,15 +28,35 @@ class ControllerSettingsTest {
         assertEquals(ControllerEndpointDraft(), settings.load())
         assertNull(settings.configuration.value)
         val template = checkNotNull(file().load())
-        assertEquals(ControllerEndpointRecord.encode(ControllerEndpointDraft()), template)
-        val serial = template.replaceAfter("\"serial\": {", template.substringAfter("\"serial\": {")
-            .replaceFirst("\"port\": \"\"", "\"port\": \"COM7\""))
+        val form = Json.decodeFromString<ControllerEndpointRecord>(template)
+        assertEquals("", form.serial.port)
+        val serial = Json.encodeToString(form.copy(serial = form.serial.copy(port = "COM7")))
         file().save(serial)
         assertEquals(ControllerEndpointDraft(serialPort = "COM7"), ControllerSettings(file()).load())
         assertEquals(serial, file().load())
         file().save("incomplete")
         assertEquals(ControllerEndpointDraft(), settings.load())
         assertEquals("incomplete", file().load())
+    }
+
+    @Test fun `restart recreates only the deleted file`() = runBlocking {
+        val rootsFile = ConfigurationFile("native-roots.json", directory)
+        val roots = NativeRootSettings(rootsFile)
+        roots.save(listOf(NativeRootConfiguration(2, "Jobs", directory.toString())))
+        val editedRoots = checkNotNull(rootsFile.load())
+        ControllerSettings(file()).load()
+        roots.createIfMissing()
+        assertEquals(editedRoots, rootsFile.load())
+        assertTrue(Files.exists(directory.resolve("connection.json")))
+
+        ControllerSettings(file()).save(draft)
+        val editedConnection = checkNotNull(file().load())
+        Files.delete(directory.resolve("native-roots.json"))
+        roots.createIfMissing()
+        assertEquals(draft, ControllerSettings(file()).load())
+        assertEquals(editedConnection, file().load())
+        assertTrue(Files.exists(directory.resolve("native-roots.json")))
+        assertTrue(roots.load().isEmpty())
     }
 
     @Test fun `independent files retain inactive fields and accept manual edits on restart`() = runBlocking {
