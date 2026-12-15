@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import no.grblcommander.core.connection.description
 import no.grblcommander.core.controller.Controller
-import no.grblcommander.core.filesystem.NativeRootSettings
+import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.manual.ManualMode
 import no.grblcommander.desktop.mode.mdi.MdiMode
@@ -55,6 +55,7 @@ internal fun CommanderApp(
     connection: Controller,
     settings: DesktopConnectionSettings,
     toolChanges: ManualToolChangeHost = remember(connection) { ManualToolChangeHost() },
+    loadRoots: suspend () -> List<NativeRootConfiguration>,
 ) {
     LaunchedEffect(settings) { settings.presentationReady() }
     val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
@@ -76,7 +77,7 @@ internal fun CommanderApp(
     }
     val stacks = remember(connection) {
         mapOf(
-            OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings()::load, controllerRoot, connection, reportRealtimeOutcome)),
+            OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, connection, reportRealtimeOutcome)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
             OperatorMode.Mdi to ScreenStack(MdiMode(connection, reportRealtimeOutcome)),
             OperatorMode.Util to ScreenStack(Terminal(settings, reportRealtimeOutcome)),

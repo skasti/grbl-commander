@@ -1,7 +1,6 @@
 package no.grblcommander.desktop.mode.utils.terminal
 
 import androidx.compose.material3.MaterialTheme
-import java.io.IOException
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -10,6 +9,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import java.io.IOException
 import kotlin.test.*
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.ControllerEndpoint
@@ -29,7 +29,7 @@ class TerminalTest {
         }
     }
     private fun ComposeUiTest.hostApplication(f: Fixture) {
-        setContent { CommanderApp(f.owner, f.settings, f.toolChanges) }
+        setContent { CommanderApp(f.owner, f.settings, f.toolChanges) { emptyList() } }
         onNodeWithContentDescription("Util").performClick().assertIsSelected()
         // Leave wall-clock timestamps out of the captured traffic rows.
         onNodeWithTag("softkey-F7").performClick()

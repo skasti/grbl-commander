@@ -20,7 +20,7 @@ class MdiModeTest {
     @Test fun `MDI workspace places its editor, DRO and keypad pages`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             fixture.connect()
-            setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) }
+            setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) { emptyList() } }
             onNode(hasText("MDI") and hasClickAction()).performClick()
             onNode(readoutText("No axes available")).assertIsDisplayed()
             screenshot("mdi-unavailable")
@@ -484,7 +484,7 @@ class MdiModeTest {
     private fun ComposeUiTest.openMdi(fixture: ControllerFixture) {
         fixture.connect()
         fixture.receive("[AXS:3:XYZ]")
-        setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) }
+        setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) { emptyList() } }
         onNode(hasText("MDI") and hasClickAction()).performClick()
     }
 

@@ -1,34 +1,27 @@
 package no.grblcommander.core.connection
 
-import java.util.UUID
-import java.util.prefs.Preferences
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import kotlin.test.assertNull
-import no.grblcommander.configuration.ControllerEndpointPreferences
+import kotlin.test.assertTrue
 import no.grblcommander.machine.transport.serial.SerialConfiguration
 
 class ControllerEndpointSettingsTest {
-    private fun preferences(test: (Preferences) -> Unit) {
-        val node = Preferences.userRoot().node("no/grblcommander/tests/${UUID.randomUUID()}")
-        try { test(node) } finally { node.removeNode(); Preferences.userRoot().flush() }
+    private fun roundTrip(endpoint: ControllerEndpoint): ControllerEndpoint? {
+        val record = ControllerEndpointRecord.encode(ControllerEndpointDraft.from(endpoint))
+        return ControllerEndpointRecord.decodeDraft(record)?.endpoint()
     }
 
-    @Test fun `TCP settings survive a fresh preferences instance without a fixed port`() = preferences { node ->
-        assertNull(ControllerEndpointRecord.decode(ControllerEndpointPreferences(node).load()))
+    @Test fun `TCP port round trips without a fixed port`() {
         for (port in listOf(1, 65535, 4321)) {
             val endpoint = ControllerEndpoint.Tcp("controller.local", port)
-            ControllerEndpointPreferences(node).save(ControllerEndpointRecord.encode(endpoint))
-            node.sync()
-            val reopened = Preferences.userRoot().node(node.absolutePath())
-            assertEquals(endpoint, ControllerEndpointRecord.decode(ControllerEndpointPreferences(reopened).load()))
+            assertEquals(endpoint, roundTrip(endpoint))
         }
     }
 
-    @Test fun `serial defaults and every advanced option round trip including unavailable device`() = preferences { node ->
+    @Test fun `serial defaults and every advanced option round trip including unavailable device`() {
         for (stop in SerialConfiguration.StopBits.entries) {
             for (parity in SerialConfiguration.Parity.entries) {
                 for (flow in SerialConfiguration.FlowControl.entries) {
@@ -36,9 +29,7 @@ class ControllerEndpointSettingsTest {
                         val endpoint = ControllerEndpoint.Serial(SerialConfiguration(
                             "COM987", 230400, 7, stop, parity, flow, dtr = line, rts = !line,
                         ))
-                        ControllerEndpointPreferences(node).save(ControllerEndpointRecord.encode(endpoint))
-                        node.sync()
-                        assertEquals(endpoint, ControllerEndpointRecord.decode(ControllerEndpointPreferences(node).load()))
+                        assertEquals(endpoint, roundTrip(endpoint))
                     }
                 }
             }
@@ -47,56 +38,41 @@ class ControllerEndpointSettingsTest {
         assertEquals(ControllerEndpoint.Serial(SerialConfiguration("/dev/absent-device")), defaults)
         assertTrue((defaults as ControllerEndpoint.Serial).configuration.dtr)
         assertFalse(defaults.configuration.rts)
-        ControllerEndpointPreferences(node).save(ControllerEndpointRecord.encode(defaults))
-        assertEquals(defaults, ControllerEndpointRecord.decode(ControllerEndpointPreferences(node).load()))
+        assertEquals(defaults, roundTrip(defaults))
     }
 
-    @Test fun `invalid stored records leave endpoint unselected`() = preferences { node ->
-        val valid = "version=1\ntransport=SERIAL\ndevice=COM3\nbaud=115200\nbits=8\nstop=ONE\nparity=NONE\nflow=NONE\ndtr=false\nrts=false"
-        val records = listOf(
-            "", "garbage", "version=99\ntransport=TCP\nhost=localhost\nport=1234",
-            "version=1\ntransport=TCP\nhost=localhost\nport=0",
-            "version=1\ntransport=TCP\nhost=\nport=1234",
-            "version=1\ntransport=TCP\nhost=localhost\nport=65536",
-            "version=1\ntransport=TCP\nhost=localhost\nport=abc",
-            valid.replace("baud=115200", "baud=-1"), valid.replace("bits=8", "bits=9"),
-            valid.replace("device=COM3", "device="), valid.replace("parity=NONE", "parity=OTHER"),
-            valid.replace("dtr=false", "dtr=yes"), valid.replace("rts=false", ""),
-            "version=1\ntransport=OTHER", "version=\\uINVALID",
-        )
-        for (record in records) {
-            node.put("endpoint", record)
-            assertNull(ControllerEndpointRecord.decode(ControllerEndpointPreferences(node).load()), record)
-        }
+    @Test fun `invalid stored records leave endpoint unselected`() {
+        val valid = ControllerEndpointRecord.encode(ControllerEndpointDraft(serialPort = "COM3"))
+        for (record in listOf(
+            "", "garbage", valid.replace("115200", "-1"), valid.replace("COM3", ""),
+            valid.replace("SERIAL", "OTHER"), valid.replace("BASIC", "UNKNOWN"),
+            valid.replace("NONE", "OTHER"), valid.replace("true", "invalid"),
+            valid.replace("version", "unsupported"), valid.replace("parserState", "missing"),
+            valid.replace(""""version": 1""", """"version": 99"""),
+        )) assertNull(ControllerEndpointRecord.decodeDraft(record), record)
     }
 
-    @Test fun `legacy explicit false survives and action preferences round trip for both transports`() {
-        val legacy = "version=1\ntransport=SERIAL\ndevice=COM3\nbaud=115200\nbits=8\nstop=ONE\nparity=NONE\nflow=NONE\ndtr=false\nrts=false"
-        val decoded = ControllerEndpointRecord.decode(legacy) as ControllerEndpoint.Serial
-        assertFalse(decoded.configuration.dtr)
-        assertEquals(PostConnectActions(), decoded.postConnect)
+    @Test fun `post-connect choices round trip for both transports`() {
+        val decoded = ControllerEndpoint.Serial(SerialConfiguration("COM3", dtr = false))
         for (firmware in PostConnectActions.FirmwareInfo.entries) for (flag in listOf(false, true)) {
             val actions = PostConnectActions(flag, firmware, flag, !flag)
             for (endpoint in listOf(ControllerEndpoint.Tcp("localhost", 1234, actions), decoded.copy(postConnect = actions))) {
-                assertEquals(endpoint, ControllerEndpointRecord.decode(ControllerEndpointRecord.encode(endpoint)))
+                assertEquals(endpoint, roundTrip(endpoint))
                 assertEquals(endpoint, ControllerEndpointDraft.from(endpoint).endpoint())
             }
         }
-        assertNull(ControllerEndpointRecord.decode(legacy + "\npost.reset=maybe"))
-        assertNull(ControllerEndpointRecord.decode(legacy + "\npost.firmware=UNKNOWN"))
     }
 
-    @Test fun `complete saved draft retains both transports and invalid v2 falls back`() {
+    @Test fun `complete saved draft retains both transports and invalid JSON falls back`() {
         val draft = ControllerEndpointDraft(
             transport = ControllerEndpointDraft.Transport.TCP, host = "localhost", tcpPort = "1234",
             serialPort = "COM42", baudRate = "230400", dtr = false,
             postConnect = PostConnectActions(parameters = false),
         )
-        val record = ControllerEndpointRecord.encode(draft.endpoint(), draft)
+        val record = ControllerEndpointRecord.encode(draft)
         assertEquals(draft, ControllerEndpointRecord.decodeDraft(record))
-        assertNull(ControllerEndpointRecord.decodeDraft(record.replace("draft.dtr=false", "draft.dtr=invalid")))
-        assertNull(ControllerEndpointRecord.decodeDraft(record.lineSequence().filterNot { it.startsWith("draft.host=") }.joinToString("\n")))
-        assertNull(ControllerEndpointRecord.decode("version=2\ntransport=TCP\nhost=localhost\nport=1234"))
+        assertNull(ControllerEndpointRecord.decodeDraft(record.replace("false", "invalid")))
+        assertNull(ControllerEndpointRecord.decodeDraft(record.replace("host", "unknown")))
     }
 
     @Test fun `draft validates only selected transport and accepts manual Windows and Linux devices`() {

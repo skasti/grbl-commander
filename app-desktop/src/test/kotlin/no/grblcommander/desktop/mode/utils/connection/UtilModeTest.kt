@@ -1,33 +1,30 @@
 package no.grblcommander.desktop.mode.utils.connection
 
-import no.grblcommander.core.controller.Controller
-import no.grblcommander.desktop.DesktopConnectionSettings
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
-import java.util.UUID
-import java.util.prefs.Preferences
+import kotlin.test.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerSettings
-import no.grblcommander.configuration.ControllerEndpointPreferences
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
+import no.grblcommander.desktop.mode.TestConfigurationStorage
+import no.grblcommander.desktop.mode.manual.ManualMode
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.navigation.*
-import no.grblcommander.desktop.mode.manual.ManualMode
-import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
 class UtilModeTest {
     @Test fun `connection stays on persistent Util stack and bank selection restores on return`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val owner = Controller(scope)
-        val node = Preferences.userRoot().node("no/grblcommander/tests/${UUID.randomUUID()}")
         try {
-            val root = Terminal(DesktopConnectionSettings(owner, ControllerSettings(ControllerEndpointPreferences(node)), scope))
+            val root = Terminal(DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
             val util = ScreenStack(root)
             val program = ScreenStack(ManualMode())
             var active by mutableStateOf(util)
@@ -69,7 +66,6 @@ class UtilModeTest {
             }
         } finally {
             runBlocking { owner.close() }; scope.cancel()
-            node.removeNode(); Preferences.userRoot().flush()
         }
     }
 }

@@ -3,12 +3,6 @@ package no.grblcommander.core.filesystem
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-import java.util.UUID
-import java.util.prefs.Preferences
-import kotlinx.coroutines.runBlocking
-import no.grblcommander.configuration.NativeRootPreferences
-import no.grblcommander.filesystem.File
-import org.junit.jupiter.api.io.TempDir
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -16,12 +10,16 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import no.grblcommander.configuration.ConfigurationFile
+import no.grblcommander.filesystem.File
+import org.junit.jupiter.api.io.TempDir
 
 class NativeRootSettingsTest {
     @TempDir lateinit var workspace: Path
 
     @Test
-    fun `three named slots survive a fresh settings instance`() = withPreferences { node ->
+    fun `three named slots survive a fresh settings instance`() = runBlocking<Unit> {
         val path = Files.createDirectory(workspace.resolve("G-code æ"))
         val other = Files.createDirectory(workspace.resolve("macros"))
         val missing = workspace.resolve("removable storage")
@@ -32,10 +30,9 @@ class NativeRootSettingsTest {
             NativeRootConfiguration(2, "Macros", other.toString()),
         )
 
-        assertTrue(NativeRootSettings(NativeRootPreferences(node)).load().isEmpty())
-        NativeRootSettings(NativeRootPreferences(node)).save(configurations)
-        val reopened = Preferences.userRoot().node(node.absolutePath())
-        val restored = NativeRootSettings(NativeRootPreferences(reopened)).load()
+        assertTrue(NativeRootSettings(ConfigurationFile("native-roots.json", workspace)).load().isEmpty())
+        NativeRootSettings(ConfigurationFile("native-roots.json", workspace)).save(configurations)
+        val restored = NativeRootSettings(ConfigurationFile("native-roots.json", workspace)).load()
 
         assertEquals(configurations.sortedBy { it.slot }, restored)
         val root = restored.first().folder()
@@ -54,8 +51,8 @@ class NativeRootSettingsTest {
     }
 
     @Test
-    fun `folder resolves the directory after the configuration was saved and loaded`() = withPreferences { node ->
-        val settings = NativeRootSettings(NativeRootPreferences(node))
+    fun `folder resolves the directory after the configuration was saved and loaded`() = runBlocking<Unit> {
+        val settings = NativeRootSettings(ConfigurationFile("native-roots.json", workspace))
         val directory = Files.createDirectory(workspace.resolve("programs"))
         val configuration = NativeRootConfiguration(1, "Programs", directory.toString())
         settings.save(listOf(configuration))
@@ -71,8 +68,8 @@ class NativeRootSettingsTest {
     }
 
     @Test
-    fun `invalid updates preserve saved settings and gaps in slot assignments`() = withPreferences { node ->
-        val settings = NativeRootSettings(NativeRootPreferences(node))
+    fun `invalid updates preserve saved settings and gaps in slot assignments`() = runBlocking<Unit> {
+        val settings = NativeRootSettings(ConfigurationFile("native-roots.json", workspace))
         val valid = NativeRootConfiguration(3, "Programs", workspace.toString())
         settings.save(listOf(valid))
         assertFailsWith<IllegalArgumentException> { settings.save(listOf(valid, valid)) }
@@ -88,24 +85,14 @@ class NativeRootSettingsTest {
     }
 
     @Test
-    fun `corrupt and unsupported records report a settings error`() = withPreferences { node ->
-        val preferences = NativeRootPreferences(node)
-        val settings = NativeRootSettings(preferences)
-        preferences.save("version=1\nroot.1.label=Programs")
+    fun `corrupt and unsupported records report a settings error`() = runBlocking<Unit> {
+        val storage = ConfigurationFile("native-roots.json", workspace)
+        val settings = NativeRootSettings(storage)
+        storage.save("""{"version":1,"roots":[{"label":"Programs"}]}""")
         assertFailsWith<IllegalArgumentException> { settings.load() }
-        preferences.save("version=2")
+        storage.save("""{"version":2,"roots":[]}""")
         assertFailsWith<IllegalArgumentException> { settings.load() }
-        preferences.save(NativeRootRecord.encode(listOf(NativeRootConfiguration(1, "Programs", "relative"))))
+        storage.save(NativeRootRecord.encode(listOf(NativeRootConfiguration(1, "Programs", "relative"))))
         assertFailsWith<IllegalArgumentException> { settings.load() }
-    }
-
-    private fun withPreferences(test: suspend (Preferences) -> Unit) = runBlocking {
-        val node = Preferences.userRoot().node("no/grblcommander/tests/${UUID.randomUUID()}")
-        try {
-            test(node)
-        } finally {
-            node.removeNode()
-            Preferences.userRoot().flush()
-        }
     }
 }

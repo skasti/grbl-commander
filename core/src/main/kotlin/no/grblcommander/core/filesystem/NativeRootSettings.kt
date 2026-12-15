@@ -4,21 +4,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import no.grblcommander.configuration.NativeRootPreferences
+import kotlinx.serialization.Serializable
+import no.grblcommander.configuration.ConfigurationFile
+import no.grblcommander.configuration.ConfigurationStorage
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.nativefs.nativeRoot
 import no.grblcommander.filesystem.nativefs.validateNativeRootDirectory
 
+@Serializable
 data class NativeRootConfiguration(val slot: Int, val label: String, val directory: String) {
     suspend fun folder(): Folder = nativeRoot(directory, label)
 }
 
 /** Owns the three optional native root slots and their persisted configuration. */
-class NativeRootSettings(private val preferences: NativeRootPreferences = NativeRootPreferences()) {
+class NativeRootSettings(private val storage: ConfigurationStorage = ConfigurationFile("native-roots.json")) {
     private val configurationLock = Mutex()
 
     suspend fun load(): List<NativeRootConfiguration> = configurationLock.withLock {
-        val configurations = withContext(Dispatchers.IO) { NativeRootRecord.decode(preferences.load()) }
+        val configurations = withContext(Dispatchers.IO) { NativeRootRecord.decode(storage.load()) }
         validate(configurations)
         configurations
     }
@@ -26,7 +29,7 @@ class NativeRootSettings(private val preferences: NativeRootPreferences = Native
     suspend fun save(configurations: List<NativeRootConfiguration>): Unit = configurationLock.withLock {
         val ordered = configurations.sortedBy { it.slot }
         validate(ordered)
-        withContext(Dispatchers.IO) { preferences.save(NativeRootRecord.encode(ordered)) }
+        withContext(Dispatchers.IO) { storage.save(NativeRootRecord.encode(ordered)) }
     }
 
     private fun validate(configurations: List<NativeRootConfiguration>) {

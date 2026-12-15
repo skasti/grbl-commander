@@ -1,20 +1,21 @@
 package no.grblcommander.desktop.mode.utils.terminal
 
-import no.grblcommander.core.controller.Controller
-import no.grblcommander.desktop.DesktopConnectionSettings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.*
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
+import no.grblcommander.desktop.mode.TestConfigurationStorage
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.machine.session.GrblMachineSession
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.test.*
-import kotlin.time.Duration.Companion.milliseconds
 
 private val TRAFFIC_BATCH_INTERVAL = 4.milliseconds
 
@@ -27,7 +28,7 @@ class TerminalPerformanceTest {
         val owner = Controller(scope, { _, child ->
             GrblMachineSession(transport, child)
         })
-        val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(), scope))
+        val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
         val stack = ScreenStack(terminal)
         try {
             setContent { MaterialTheme { AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) } } }

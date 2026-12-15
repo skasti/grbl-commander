@@ -1,11 +1,15 @@
 package no.grblcommander.core.connection
 
+import kotlinx.serialization.Required
+import kotlinx.serialization.Serializable
+
 /** Shared serial/TCP preferences. Reset always requires consent for this connection attempt. */
+@Serializable
 data class PostConnectActions(
-    val resetController: Boolean = false,
-    val firmwareInfo: FirmwareInfo = FirmwareInfo.BASIC,
-    val parameters: Boolean = true,
-    val parserState: Boolean = true,
+    @Required val resetController: Boolean = false,
+    @Required val firmwareInfo: FirmwareInfo = FirmwareInfo.BASIC,
+    @Required val parameters: Boolean = true,
+    @Required val parserState: Boolean = true,
 ) {
     enum class FirmwareInfo(val command: String?) { OFF(null), BASIC("\$I"), EXTENDED("\$I+") }
     fun queries(): List<String> = buildList {
