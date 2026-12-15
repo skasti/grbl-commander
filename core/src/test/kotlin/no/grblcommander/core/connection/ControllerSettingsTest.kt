@@ -1,48 +1,124 @@
 package no.grblcommander.core.connection
 
-import java.util.UUID
-import java.util.prefs.Preferences
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import no.grblcommander.configuration.ControllerEndpointPreferences
-import no.grblcommander.machine.transport.serial.SerialConfiguration
-import kotlin.test.*
+import kotlinx.serialization.json.Json
+import no.grblcommander.configuration.ConfigurationFile
+import no.grblcommander.core.filesystem.NativeRootConfiguration
+import no.grblcommander.core.filesystem.NativeRootSettings
+import org.junit.jupiter.api.io.TempDir
 
 class ControllerSettingsTest {
-    private class Fixture {
-        val node = Preferences.userRoot().node("no/grblcommander/tests/${UUID.randomUUID()}")
-        val settings = ControllerSettings(ControllerEndpointPreferences(node))
-        val draft = ControllerEndpointDraft(ControllerEndpointDraft.Transport.TCP, "localhost", "4321")
-    }
+    @TempDir lateinit var directory: Path
+    private val draft = ControllerEndpointDraft(
+        ControllerEndpointDraft.Transport.TCP, "localhost", "4321",
+        serialPort = "COM42", baudRate = "", postConnect = PostConnectActions(parameters = false),
+    )
+    private fun file() = ConfigurationFile("connection.json", directory)
 
-    private fun fixture(test: suspend Fixture.() -> Unit) = runBlocking<Unit> {
-        val fixture = Fixture()
-        try { fixture.test() } finally { fixture.node.removeNode(); Preferences.userRoot().flush() }
-    }
-
-    @Test fun `legacy preference record loads into core configuration and survives an application restart`() = fixture {
-        node.put("endpoint", "version=1\ntransport=SERIAL\ndevice=COM8\nbaud=230400\nbits=7\nstop=TWO\nparity=EVEN\nflow=RTS_CTS\ndtr=true\nrts=false")
-        val legacy = ControllerEndpoint.Serial(SerialConfiguration(
-            "COM8", 230400, 7, SerialConfiguration.StopBits.TWO, SerialConfiguration.Parity.EVEN,
-            SerialConfiguration.FlowControl.RTS_CTS, dtr = true, rts = false,
-        ))
-        assertEquals(legacy, settings.load().endpoint())
-        assertEquals(legacy, settings.configuration.value)
-        settings.save(draft)
-        assertEquals(draft.endpoint(), settings.configuration.value)
-        val restarted = ControllerSettings(ControllerEndpointPreferences(Preferences.userRoot().node(node.absolutePath())))
-        assertNull(restarted.configuration.value)
-        assertEquals(draft, restarted.load())
-        assertEquals(draft.endpoint(), restarted.configuration.value)
-    }
-
-    @Test fun `invalid loaded data clears configured endpoint and invalid edits leave saved configuration intact`() = fixture {
-        settings.save(draft)
-        val record = node.get("endpoint", null)
-        assertFailsWith<IllegalArgumentException> { settings.save(draft.copy(tcpPort = "0")) }
-        assertEquals(draft.endpoint(), settings.configuration.value)
-        assertEquals(record, node.get("endpoint", null))
-        node.put("endpoint", "version=1\ntransport=TCP\nhost=localhost\nport=0")
+    @Test fun `first load writes an editable form without selecting a controller`() = runBlocking {
+        val settings = ControllerSettings(file())
         assertEquals(ControllerEndpointDraft(), settings.load())
         assertNull(settings.configuration.value)
+        val template = checkNotNull(file().load())
+        val form = Json.decodeFromString<ControllerEndpointRecord>(template)
+        assertEquals("", form.serial.port)
+        val serial = Json.encodeToString(form.copy(serial = form.serial.copy(port = "COM7")))
+        file().save(serial)
+        assertEquals(ControllerEndpointDraft(serialPort = "COM7"), ControllerSettings(file()).load())
+        assertEquals(serial, file().load())
+        file().save("incomplete")
+        assertEquals(ControllerEndpointDraft(), settings.load())
+        assertEquals("incomplete", file().load())
+    }
+
+    @Test fun `restart recreates only the deleted file`() = runBlocking {
+        val rootsFile = ConfigurationFile("native-roots.json", directory)
+        val roots = NativeRootSettings(rootsFile)
+        roots.save(listOf(NativeRootConfiguration(2, "Jobs", directory.toString())))
+        val editedRoots = checkNotNull(rootsFile.load())
+        ControllerSettings(file()).load()
+        roots.createIfMissing()
+        assertEquals(editedRoots, rootsFile.load())
+        assertTrue(Files.exists(directory.resolve("connection.json")))
+
+        ControllerSettings(file()).save(draft)
+        val editedConnection = checkNotNull(file().load())
+        Files.delete(directory.resolve("native-roots.json"))
+        roots.createIfMissing()
+        assertEquals(draft, ControllerSettings(file()).load())
+        assertEquals(editedConnection, file().load())
+        assertTrue(Files.exists(directory.resolve("native-roots.json")))
+        assertTrue(roots.load().isEmpty())
+    }
+
+    @Test fun `independent files retain inactive fields and accept manual edits on restart`() = runBlocking {
+        val settings = ControllerSettings(file())
+        assertEquals(ControllerEndpointDraft(), settings.load())
+        assertNull(settings.configuration.value)
+        settings.save(draft)
+        val original = checkNotNull(file().load())
+        val rootsFile = ConfigurationFile("native-roots.json", directory)
+        val root = NativeRootConfiguration(3, "USB", directory.resolve("missing").toString())
+        NativeRootSettings(rootsFile).save(listOf(root))
+        assertEquals(original, file().load())
+        val roots = checkNotNull(rootsFile.load())
+        settings.save(draft.copy(tcpPort = "1234"))
+        assertEquals(roots, rootsFile.load())
+
+        file().save(original.replace("localhost", "cnc.local"))
+        rootsFile.save(roots.replace("USB", "Programs"))
+        val restarted = ControllerSettings(file())
+        assertNull(restarted.configuration.value)
+        val edited = draft.copy(host = "cnc.local")
+        assertEquals(edited, restarted.load())
+        assertEquals(edited.endpoint(), restarted.configuration.value)
+        assertEquals(listOf(root.copy(label = "Programs")), NativeRootSettings(rootsFile).load())
+    }
+
+    @Test fun `old Properties records are not imported`() = runBlocking {
+        for (version in 1..2) {
+            val legacy = "version=$version\ntransport=TCP\nhost=localhost\nport=1234\n" +
+                "post.reset=false\npost.firmware=BASIC\npost.parameters=true\npost.parser=true"
+            file().save(legacy)
+            val settings = ControllerSettings(file())
+            assertEquals(ControllerEndpointDraft(), settings.load())
+            assertNull(settings.configuration.value)
+            assertEquals(legacy, file().load())
+        }
+        val roots = ConfigurationFile("native-roots.json", directory)
+        assertTrue(NativeRootSettings(roots).load().isEmpty())
+    }
+
+    @Test fun `invalid loaded data clears endpoint and rejected edits preserve saved state`() = runBlocking {
+        val settings = ControllerSettings(file())
+        settings.save(draft)
+        val record = file().load()
+        assertFailsWith<IllegalArgumentException> { settings.save(draft.copy(tcpPort = "0")) }
+        assertEquals(draft.endpoint(), settings.configuration.value)
+        assertEquals(record, file().load())
+        file().save("invalid")
+        assertEquals(ControllerEndpointDraft(), settings.load())
+        assertNull(settings.configuration.value)
+    }
+
+    @Test fun `I-O failures do not publish unsaved settings`() = runBlocking {
+        val settings = ControllerSettings(file())
+        settings.save(draft)
+        val target = directory.resolve("connection.json")
+        Files.delete(target)
+        Files.createDirectory(target)
+        Files.createFile(target.resolve("keep"))
+        assertFailsWith<IOException> { settings.save(draft.copy(tcpPort = "1234")) }
+        assertFailsWith<IOException> { settings.load() }
+        assertEquals(draft, settings.savedDraft.value)
+        assertEquals(draft.endpoint(), settings.configuration.value)
     }
 }

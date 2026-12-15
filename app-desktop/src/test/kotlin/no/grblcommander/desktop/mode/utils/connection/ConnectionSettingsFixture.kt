@@ -1,17 +1,13 @@
 package no.grblcommander.desktop.mode.utils.connection
 
-import no.grblcommander.core.controller.Controller
-import no.grblcommander.desktop.DesktopConnectionSettings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.prefs.AbstractPreferences
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,11 +15,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import no.grblcommander.configuration.ControllerEndpointPreferences
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.core.connection.description
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.DesktopConnectionSettings
+import no.grblcommander.desktop.mode.TestConfigurationStorage
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
@@ -36,35 +34,10 @@ import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import kotlin.time.Duration.Companion.seconds
-
-/** A real preferences write paused at flush, without timing assumptions or physical devices. */
-internal class ConnectionTestPreferences : AbstractPreferences(null, "") {
-    private val values = mutableMapOf<String, String>()
-    @Volatile var blockFlush = false
-    val flushEntered = CountDownLatch(1)
-    val releaseFlush = CountDownLatch(1)
-    val flushes = AtomicInteger()
-    override fun putSpi(key: String, value: String) { values[key] = value }
-    override fun getSpi(key: String): String? = values[key]
-    override fun removeSpi(key: String) { values.remove(key) }
-    override fun keysSpi(): Array<String> = values.keys.toTypedArray()
-    override fun childrenNamesSpi(): Array<String> = emptyArray()
-    override fun childSpi(name: String): AbstractPreferences = error("No child nodes")
-    override fun removeNodeSpi() = Unit
-    override fun syncSpi() = Unit
-    override fun flushSpi() {
-        flushes.incrementAndGet()
-        if (blockFlush) {
-            flushEntered.countDown()
-            check(releaseFlush.await(10, TimeUnit.SECONDS)) { "Test did not release preferences flush" }
-        }
-    }
-}
 
 internal class ConnectionSettingsFixture : AutoCloseable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val preferences = ConnectionTestPreferences()
+    val storage = TestConfigurationStorage()
     var autoStatus = true
     val transports = java.util.concurrent.CopyOnWriteArrayList<ConnectionTestTransport>()
     val awaitEntered = AtomicInteger()
@@ -83,12 +56,12 @@ internal class ConnectionSettingsFixture : AutoCloseable {
             }
         }
     })
-    val settings = DesktopConnectionSettings(owner, ControllerSettings(ControllerEndpointPreferences(preferences)), scope)
+    val settings = DesktopConnectionSettings(owner, ControllerSettings(storage), scope)
     val root = Terminal(settings)
     val stack = ScreenStack(root)
     val draft = ControllerEndpointDraft(ControllerEndpointDraft.Transport.TCP, "localhost", "4321", postConnect = no.grblcommander.core.connection.noPostConnectActions())
     override fun close() {
-        preferences.releaseFlush.countDown()
+        storage.releaseSave.countDown()
         releaseClose?.complete(Unit)
         runBlocking { withTimeout(5_000) { owner.close() } }
         scope.cancel()

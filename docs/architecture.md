@@ -24,13 +24,31 @@ flowchart TD
 | --- | --- |
 | `:app-desktop` | `Main` wires startup and shutdown. `CommanderApp` assembles concrete mode roots and shared UI. Screens own interaction, view state and drafts. |
 | `:core` | `core.connection` owns endpoint and draft models, persisted settings, validation and session construction. `core.commands` owns source-tagged commands, results and the bounded operation buffer. `core.controller` owns the application Controller, session lifetime, polling, traffic history and exclusive operation reservation. Each operation owns its execution policy. |
-| `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.firmware` owns the build information model and tag parsing. `machine.transport` owns shared byte transport and exclusive transport views. Its `tcp` and `serial` subpackages own their I/O, and `serial` also owns discovery and configuration. `configuration` adapts JVM Preferences to opaque record storage. |
+| `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.firmware` owns the build information model and tag parsing. `machine.transport` owns shared byte transport and exclusive transport views. Its `tcp` and `serial` subpackages own their I/O, and `serial` also owns discovery and configuration. `configuration` selects per-user paths and stores opaque text records. |
 
 Core re-exports the infrastructure API used in its public contracts.
 Presentation can read shared values such as `MachineSnapshot` and traffic
 events. Screens access workflows through core. Core selects and constructs
 the session and transport at its connection boundary. Infrastructure depends
 on neither core models nor Compose.
+
+## Desktop configuration
+
+Core owns versioned, formatted UTF-8 JSON for [connection.json](controller-connection.md#settings-startup-and-shutdown)
+and [native-roots.json](filesystem.md). Infrastructure stores each independently
+in the following per-user directory.
+
+- Windows uses `%LOCALAPPDATA%\GRBL Commander` (fallback `AppData\Local\GRBL Commander` under the user home).
+- Linux uses `$XDG_CONFIG_HOME/grbl-commander` for an absolute XDG path and
+  `~/.config/grbl-commander` otherwise.
+
+At startup the application creates each missing settings file independently.
+Existing files, including malformed ones, are left untouched during startup.
+Edit the files while the application is closed and restart to apply changes.
+Saving creates the directory as needed and replaces the selected file from a
+temporary sibling, atomically where supported. Existing JVM Preferences are
+ignored and left untouched. Users upgrading from Preferences must reconfigure
+their connection and native roots once.
 
 ## Desktop package ownership
 

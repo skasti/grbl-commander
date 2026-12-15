@@ -16,6 +16,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import no.grblcommander.configuration.ConfigurationFile
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.ControllerSettings
@@ -97,11 +98,13 @@ class ToolChangeSimulatorTest {
             val scope = CoroutineScope(job + Dispatchers.Default)
             val changes = ManualToolChangeHost()
             val controller = Controller(scope, onToolChange = changes::show)
-            val settings = DesktopConnectionSettings(controller, ControllerSettings(), scope)
+            val roots = NativeRootSettings(ConfigurationFile("native-roots.json", directory))
+            val connection = ControllerSettings(ConfigurationFile("connection.json", directory))
+            val settings = DesktopConnectionSettings(controller, connection, scope)
             try {
                 runBlocking {
                     withTimeout(20.seconds) {
-                        NativeRootSettings().save(listOf(NativeRootConfiguration(1, "Jobs", jobs.toString())))
+                        roots.save(listOf(NativeRootConfiguration(1, "Jobs", jobs.toString())))
                         simulator.connectWhenReady {
                             controller.connect(ControllerEndpoint.Tcp("127.0.0.1", simulator.port))
                         }
@@ -111,7 +114,7 @@ class ToolChangeSimulatorTest {
                     }
                 }
                 runComposeUiTest {
-                    setContent { CommanderApp(controller, settings, changes) }
+                    setContent { CommanderApp(controller, settings, changes, roots::load) }
                     test(controller)
                 }
             } finally {

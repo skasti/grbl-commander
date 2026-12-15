@@ -22,7 +22,7 @@ gradle :core:build --configure-on-demand
 ```
 
 Core tests cover connection lifecycle, handshakes, cancellation, diagnostics,
-settings validation, legacy record compatibility, shared settings state and
+settings validation, JSON editing and restart behavior, shared settings state and
 simulated restarts. Core and desktop tests share a simulated transport through
 Gradle test fixtures. Headless Compose tests cover navigation, overlay input
 isolation and confirmation, plus connection form validation, serial discovery,
@@ -85,7 +85,7 @@ acknowledgment after a six-second dwell, Stop during a dwell followed by ordinar
 mount over TCP.
 
 The desktop task runs headless Compose tests tagged `simulator` with isolated
-JVM preferences. Program mode opens a temporary file through File Explorer,
+JSON configuration files. Program mode opens a temporary file through File Explorer,
 starts it with F1 and waits for the simulator to request a manual tool change.
 The test checks the tool number, resumes via the dialog’s F1 softkey and
 verifies completion of the same operation. It checks Idle and reads `$G` over
@@ -98,6 +98,12 @@ virtual-PTY simulator integration and controller hardware are outside the
 automated coverage.
 The upstream simulator is experimental with approximately real-time timing;
 passing these tests is not evidence of physical-machine safety.
+
+## Settings isolation
+
+Use a per-test JUnit `@TempDir` for configuration file tests. Desktop unit tests
+supply in-memory storage and explicit native root loaders. Never use the
+operator’s configuration directory or JVM Preferences in tests.
 
 ## Verification strategy
 

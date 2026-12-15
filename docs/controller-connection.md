@@ -24,25 +24,42 @@ workflows serialize configuration access, validate loaded/edited values and
 publish configuration after a successful read/write. Desktop starts one lazy startup job after presentation is ready. It loads
 the saved endpoint and requests a startup connection if the record is valid.
 Explicit settings actions supersede delayed startup. Save prevents startup
-admission through Controller and lets an admitted handshake continue. A preferences-read error
+admission through Controller and lets an admitted handshake continue. A settings file read error
 is visible in connection settings and leaves machine health disconnected.
 Connection failures are available through Controller health. Startup never
 requests a reset, retries, navigates or resumes motion. On window exit, Main
 cancels and joins startup, awaits Controller.close() and joins its application job.
 
-`ControllerEndpointRecord` in core maps typed endpoints to/from the versioned
-Properties text. Missing, incomplete, invalid or unsupported records leave the
-endpoint unselected and retain normal serial defaults. Infrastructure's
-`configuration.ControllerEndpointPreferences` reads/writes that opaque text using
-JVM per-user preferences, at node `no/grblcommander/controller`, key `endpoint`.
-The v2 record retains v1 endpoint fields and adds post-connect choices and the complete
-saved form, including unselected transport fields. Valid v1 records remain readable
-with explicit DTR/RTS preserved. Missing post-connect fields use normal defaults
-only for v1. Incomplete/invalid v2 records restore defaults. The endpoint field names and representation are stable. Storage does not interpret or
-validate endpoint models. This small string boundary keeps infrastructure
-independent of core without duplicating models or introducing a repository
-framework. Storage/flush failures propagate through core. Core dispatches storage
-I/O.
+Core stores the complete form once in `connection.json` in the
+[per-user directory](architecture.md#desktop-configuration). For example,
+
+```json
+{
+  "version": 1,
+  "transport": "TCP",
+  "tcp": { "host": "cnc.local", "port": "1234" },
+  "serial": {
+    "port": "COM3", "baudRate": "115200", "dataBits": "8",
+    "stopBits": "ONE", "parity": "NONE", "flowControl": "NONE",
+    "dtr": true, "rts": false
+  },
+  "postConnect": {
+    "resetController": false, "firmwareInfo": "BASIC",
+    "parameters": true, "parserState": true
+  }
+}
+```
+
+The first load creates a missing file with the default form. The serial port
+is empty, so startup stays disconnected. Fill in `serial.port` or set
+`transport` to `TCP` and fill in `tcp.host` and `tcp.port`.
+
+All fields are required. Text inputs retain their exact strings, including
+empty inactive fields. The draft builds and validates the selected endpoint
+(`TCP` or `SERIAL`). Missing, malformed, incomplete or unsupported records
+leave the endpoint unselected and restore the default form. Core dispatches
+storage I/O and propagates read and write failures. Only successful saves
+publish the updated configuration.
 
 `machine.transport.serial.SerialPortDiscovery` in `:infrastructure` enumerates
 jSerialComm ports on the I/O dispatcher, returning device paths/names and

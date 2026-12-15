@@ -1,6 +1,11 @@
 package no.grblcommander.desktop.mode.utils.connection
 
 import androidx.compose.ui.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
@@ -8,11 +13,6 @@ import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.activateSoftKey
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ConnectionLifecycleTest {
@@ -82,9 +82,9 @@ class ConnectionLifecycleTest {
         ConnectionSettingsFixture().use { fixture ->
             runBlocking { fixture.owner.connect(fixture.draft.endpoint()) }
             openConnectionSettings(fixture)
-            fixture.preferences.blockFlush = true
+            fixture.storage.blockSave = true
             assertTrue(activate(fixture, BottomSoftKeySlot.F7))
-            waitUntil(timeoutMillis = 5_000) { fixture.preferences.flushEntered.count == 0L }
+            waitUntil(timeoutMillis = 5_000) { fixture.storage.saveEntered.count == 0L }
             assertFalse(activate(fixture, BottomSoftKeySlot.F6))
             onNodeWithTag("softkey-F6").assertIsNotEnabled()
             screenshot("connection-saving")
@@ -94,12 +94,12 @@ class ConnectionLifecycleTest {
                 assertEquals(0, fixture.awaitEntered.get())
             }
             onNodeWithText("Interrupt current connection?").assertDoesNotExist()
-            fixture.preferences.releaseFlush.countDown()
+            fixture.storage.releaseSave.countDown()
             waitUntil(timeoutMillis = 5_000) { fixture.stack.softKeyDefinition(BottomSoftKeySlot.F7)!!.enabled() }
             onNodeWithText("Settings saved. The current connection is unchanged.").performScrollTo().assertIsDisplayed()
             screenshot("connection-saved")
             runOnIdle {
-                assertEquals(1, fixture.preferences.flushes.get())
+                assertEquals(1, fixture.storage.saves.get())
                 assertEquals(Connection.CONNECTED, fixture.owner.state.value.connection)
                 assertFalse(fixture.transports.single().closed)
             }
@@ -184,9 +184,9 @@ class ConnectionLifecycleTest {
     private fun saveAfterHandshake(loseConnection: Boolean) = runComposeUiTest {
         ConnectionSettingsFixture().use { fixture ->
             openConnectionSettings(fixture)
-            fixture.preferences.blockFlush = true
+            fixture.storage.blockSave = true
             assertTrue(activate(fixture, BottomSoftKeySlot.F6))
-            waitUntil(timeoutMillis = 5_000) { fixture.preferences.flushEntered.count == 0L }
+            waitUntil(timeoutMillis = 5_000) { fixture.storage.saveEntered.count == 0L }
             runOnIdle { assertEquals(Connection.CONNECTED, fixture.owner.state.value.connection) }
             if (loseConnection) {
                 fixture.transports.single().disconnect()
@@ -196,10 +196,10 @@ class ConnectionLifecycleTest {
             onNodeWithTag("softkey-F1").performClick()
             assertFalse(activate(fixture, BottomSoftKeySlot.F6))
             runOnIdle { assertEquals(loseConnection, fixture.transports.single().closed) }
-            fixture.preferences.releaseFlush.countDown()
+            fixture.storage.releaseSave.countDown()
             waitUntil(timeoutMillis = 5_000) { fixture.stack.softKeyDefinition(BottomSoftKeySlot.F7)!!.enabled() }
             runOnIdle {
-                assertEquals(1, fixture.preferences.flushes.get())
+                assertEquals(1, fixture.storage.saves.get())
                 assertEquals(fixture.draft.endpoint(), fixture.settings.let { runBlocking { it.load().endpoint() } })
                 val expectedHealth = if (loseConnection) Connection.FAILED else Connection.DISCONNECTED
                 assertEquals(expectedHealth, fixture.owner.state.value.connection)

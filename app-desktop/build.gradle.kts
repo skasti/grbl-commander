@@ -51,7 +51,6 @@ tasks.register<Test>("simulatorTest") {
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("simulator") }
-    systemProperty("java.util.prefs.userRoot", temporaryDir.absolutePath)
 }
 
 apply(from = rootProject.file("gradle/simulator-test.gradle.kts"))
@@ -171,4 +170,3 @@ compose.desktop {
         }
     }
 }
-

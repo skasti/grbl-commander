@@ -1,107 +1,59 @@
 package no.grblcommander.core.connection
 
-import java.io.StringReader
-import java.io.StringWriter
-import java.util.Properties
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import no.grblcommander.machine.transport.serial.SerialConfiguration
 
-/** Versioned endpoint configuration mapping, independent of the persistence mechanism. */
-internal object ControllerEndpointRecord {
-    private const val VERSION_FIELD = "version"
-    private const val INITIAL_VERSION = "1"
-    private const val POST_CONNECT_VERSION = "2"
+/** Keep the complete form. Only the selected transport has to be a valid endpoint. */
+@Serializable
+internal data class ControllerEndpointRecord(
+    val version: Int,
+    val transport: ControllerEndpointDraft.Transport,
+    val tcp: Tcp,
+    val serial: Serial,
+    val postConnect: PostConnectActions,
+) {
+    @Serializable
+    data class Tcp(val host: String, val port: String)
 
-    fun decode(record: String?): ControllerEndpoint? {
-        if (record == null) return null
-        return try {
-            val values = Properties().apply { load(StringReader(record)) }
-            fun field(name: String) = requireNotNull(values.getProperty(name))
-            val version = field(VERSION_FIELD)
-            require(version == INITIAL_VERSION || version == POST_CONNECT_VERSION)
-            fun optionalBoolean(name: String, fallback: Boolean) = if (version == POST_CONNECT_VERSION) field(name).toBooleanStrict() else values.getProperty(name)?.toBooleanStrict() ?: fallback
-            val actions = PostConnectActions(
-                resetController = optionalBoolean("post.reset", false),
-                firmwareInfo = (if (version == POST_CONNECT_VERSION) field("post.firmware") else values.getProperty("post.firmware"))?.let(PostConnectActions.FirmwareInfo::valueOf)
-                    ?: PostConnectActions.FirmwareInfo.BASIC,
-                parameters = optionalBoolean("post.parameters", true),
-                parserState = optionalBoolean("post.parser", true),
-            )
-            when (field("transport")) {
-                "TCP" -> ControllerEndpoint.Tcp(field("host"), field("port").toInt(), actions)
-                "SERIAL" -> ControllerEndpoint.Serial(SerialConfiguration(
-                    port = field("device"), baudRate = field("baud").toInt(), dataBits = field("bits").toInt(),
-                    stopBits = SerialConfiguration.StopBits.valueOf(field("stop")),
-                    parity = SerialConfiguration.Parity.valueOf(field("parity")),
-                    flowControl = SerialConfiguration.FlowControl.valueOf(field("flow")),
-                    dtr = field("dtr").toBooleanStrict(), rts = field("rts").toBooleanStrict(),
-                ), actions)
-                else -> null
-            }
-        } catch (_: IllegalArgumentException) { null }
-    }
+    @Serializable
+    data class Serial(
+        val port: String,
+        val baudRate: String,
+        val dataBits: String,
+        val stopBits: SerialConfiguration.StopBits,
+        val parity: SerialConfiguration.Parity,
+        val flowControl: SerialConfiguration.FlowControl,
+        val dtr: Boolean,
+        val rts: Boolean,
+    )
 
-    fun encode(endpoint: ControllerEndpoint, draft: ControllerEndpointDraft? = null): String {
-        val values = Properties().apply {
-            setProperty(VERSION_FIELD, POST_CONNECT_VERSION)
-            with(endpoint.postConnect) {
-                setProperty("post.reset", resetController.toString())
-                setProperty("post.firmware", firmwareInfo.name)
-                setProperty("post.parameters", parameters.toString())
-                setProperty("post.parser", parserState.toString())
-            }
-            when (endpoint) {
-                is ControllerEndpoint.Tcp -> {
-                    setProperty("transport", "TCP")
-                    setProperty("host", endpoint.host)
-                    setProperty("port", endpoint.port.toString())
-                }
-                is ControllerEndpoint.Serial -> with(endpoint.configuration) {
-                    setProperty("transport", "SERIAL")
-                    setProperty("device", port)
-                    setProperty("baud", baudRate.toString())
-                    setProperty("bits", dataBits.toString())
-                    setProperty("stop", stopBits.name)
-                    setProperty("parity", parity.name)
-                    setProperty("flow", flowControl.name)
-                    setProperty("dtr", dtr.toString())
-                    setProperty("rts", rts.toString())
-                }
+    private fun draft() = ControllerEndpointDraft(
+        transport, tcp.host, tcp.port, serial.port, serial.baudRate, serial.dataBits,
+        serial.stopBits, serial.parity, serial.flowControl, serial.dtr, serial.rts, postConnect,
+    )
+
+    companion object {
+        private const val VERSION = 1
+        private val json = Json { prettyPrint = true }
+
+        fun encode(draft: ControllerEndpointDraft): String = with(draft) {
+            json.encodeToString(ControllerEndpointRecord(
+                VERSION, transport, Tcp(host, tcpPort),
+                Serial(serialPort, baudRate, dataBits, stopBits, parity, flowControl, dtr, rts),
+                postConnect,
+            ))
+        }
+
+        fun decodeDraft(record: String?): ControllerEndpointDraft? {
+            if (record == null) return null
+            return try {
+                val saved = json.decodeFromString<ControllerEndpointRecord>(record)
+                require(saved.version == VERSION)
+                saved.draft().also { it.endpoint() }
+            } catch (_: IllegalArgumentException) {
+                null
             }
         }
-        draft?.let { setDraft(values, it) }
-        return StringWriter().also { values.store(it, null) }.toString()
-    }
-    /** Restore the complete saved form, including unselected transport fields. */
-    fun decodeDraft(record: String?): ControllerEndpointDraft? {
-        val endpoint = decode(record) ?: return null
-        return try {
-            val values = Properties().apply { load(StringReader(record!!)) }
-            val base = ControllerEndpointDraft.from(endpoint)
-            if (values.stringPropertyNames().none { it.startsWith("draft.") }) return base
-            fun field(name: String) = requireNotNull(values.getProperty("draft." + name))
-            val draft = base.copy(
-                host = field("host"), tcpPort = field("tcpPort"), serialPort = field("serialPort"),
-                baudRate = field("baudRate"), dataBits = field("dataBits"),
-                stopBits = SerialConfiguration.StopBits.valueOf(field("stopBits")),
-                parity = SerialConfiguration.Parity.valueOf(field("parity")),
-                flowControl = SerialConfiguration.FlowControl.valueOf(field("flowControl")),
-                dtr = field("dtr").toBooleanStrict(), rts = field("rts").toBooleanStrict(),
-            )
-            require(draft.endpoint() == endpoint)
-            draft
-        } catch (_: IllegalArgumentException) { null }
-    }
-
-    private fun setDraft(values: Properties, draft: ControllerEndpointDraft) = with(draft) {
-        values.setProperty("draft.host", host)
-        values.setProperty("draft.tcpPort", tcpPort)
-        values.setProperty("draft.serialPort", serialPort)
-        values.setProperty("draft.baudRate", baudRate)
-        values.setProperty("draft.dataBits", dataBits)
-        values.setProperty("draft.stopBits", stopBits.name)
-        values.setProperty("draft.parity", parity.name)
-        values.setProperty("draft.flowControl", flowControl.name)
-        values.setProperty("draft.dtr", dtr.toString())
-        values.setProperty("draft.rts", rts.toString())
     }
 }

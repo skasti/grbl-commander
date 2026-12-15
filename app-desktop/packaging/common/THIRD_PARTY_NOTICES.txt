@@ -19,6 +19,8 @@ Principal runtime components
   https://github.com/Kotlin/kotlinx.collections.immutable
 * Kotlin Coroutines — Apache License 2.0
   https://github.com/Kotlin/kotlinx.coroutines
+* Kotlin Serialization (core and JSON) — Apache License 2.0
+  https://github.com/Kotlin/kotlinx.serialization
 * Compose Multiplatform (Desktop, Material 3, resources) and AndroidX
   Compose components — Apache License 2.0
   https://github.com/JetBrains/compose-multiplatform

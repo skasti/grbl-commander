@@ -27,10 +27,26 @@ establishes the result.
 `NativeRootSettings` in core loads and saves up to three labeled native roots
 in stable slots 1 through 3. Load returns the saved configurations. Load and
 save validate the slots, labels and native path syntax without accessing the
-configured directories. Infrastructure's `configuration.NativeRootPreferences`
-stores the complete configuration as an opaque versioned record in JVM per-user
-preferences at node `no/grblcommander/filesystem`, key `native-roots`, subject
-to the JVM preferences value size limit. An empty configuration has no roots.
+configured directories. Core stores `native-roots.json` in the
+[per-user directory](architecture.md#desktop-configuration). For example,
+
+```json
+{
+  "version": 1,
+  "roots": [
+    { "slot": 3, "label": "USB", "directory": "/media/usb" }
+  ]
+}
+```
+
+Startup creates a missing file with slots 1 through 3, even if Program is
+never opened. Fill in both `label` and `directory` for each desired slot.
+Two empty strings leave the slot unused. A partially filled slot is invalid.
+On Windows, escape backslashes in JSON (for example, `"C:\\CNC\\Programs"`).
+
+Slots are unique and may have gaps. Supply a nonblank label and an absolute
+path for the host platform. A missing file or empty array yields no roots.
+Invalid records and storage failures propagate to the caller.
 
 Call `NativeRootConfiguration.folder()` to resolve a configured root and
 observe its metadata. The returned folder uses the configured label for its

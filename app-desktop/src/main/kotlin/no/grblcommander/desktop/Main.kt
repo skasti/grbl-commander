@@ -5,28 +5,39 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import java.awt.Dimension
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.connection.ControllerSettings
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.filesystem.NativeRootSettings
 import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_icon
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.ManualToolChangeHost
 import org.jetbrains.compose.resources.painterResource
-import java.awt.Dimension
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
 
 fun main() {
     val applicationJob = SupervisorJob()
     val scope = CoroutineScope(applicationJob + Dispatchers.Default)
     val toolChanges = ManualToolChangeHost()
     val connection = Controller(scope, onToolChange = toolChanges::show)
+    val roots = NativeRootSettings()
     val settings = DesktopConnectionSettings(connection, ControllerSettings(), scope)
+    scope.launch {
+        try {
+            roots.createIfMissing()
+        } catch (failure: IOException) {
+            System.err.println("Could not create native root settings: ${failure.message}")
+        }
+    }
     try {
         // Let Compose return so finally can close and await the machine connection.
         application(exitProcessOnExit = false) {
@@ -52,7 +63,7 @@ fun main() {
                     updateMinimumSize()
                     onDispose { window.removeComponentListener(listener) }
                 }
-                CommanderApp(connection, settings, toolChanges)
+                CommanderApp(connection, settings, toolChanges, roots::load)
             }
         }
     } finally {
