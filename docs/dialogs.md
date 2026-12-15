@@ -89,6 +89,13 @@ selection. New roots can be selected as they arrive while others are loading.
 
 ![File Explorer at 1024 × 720](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/program-explorer/1024x720.png)
 
+## Manual tool change dialog
+
+The [manual tool change prompt](programs-macros-tools.md#manual-tool-changes)
+belongs to the application window and follows the active operation across
+mode stacks. The dialog owns focus and its F1 and F7 buttons. Escape and outside
+clicks cannot complete a tool change. Realtime failures appear above it.
+
 ## Realtime failure dialogs
 
 The application window presents failures from operator-triggered Terminal, Program and

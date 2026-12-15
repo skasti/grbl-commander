@@ -113,6 +113,22 @@ active line is unknown, and distinguishes a sent or accepted block from
 completion. It identifies a rejected line or reports an interrupted run with
 unknown completion.
 
+### Manual tool changes
+
+During Program or MDI execution a [manual Tool report](grbl-session.md#manual-tool-changes)
+opens a window-level prompt, including when viewing a different mode. Opening
+the prompt acknowledges the request once. A literal T and M6 on the last
+acknowledged block can supply a tool number and optional semicolon comment.
+Otherwise the prompt asks for the requested tool without guessing from the
+active tool or the last sent line.
+
+After changing the tool, **F1 Cycle Start** continues the same operation.
+The prompt remains while firmware still reports Tool. **F7 Abort** requests
+[firmware Stop](grbl-session.md#firmware-stop) for this operation. It never
+falls back to Reset. A failed acknowledgment leaves Cycle Start disabled.
+
+![Manual tool change](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/manual-tool-change/1024x720.png)
+
 ## Programs and G-code
 
 ### Program Model

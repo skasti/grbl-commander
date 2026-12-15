@@ -67,10 +67,10 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
     }
     // Each application window owns one persistent ScreenStack for each UI mode.
     val realtimeFailures = remember(connection) { mutableStateListOf<RealtimeFailure>() }
+    val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { action, outcome ->
+        realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
+    }
     val stacks = remember(connection) {
-        val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { action, outcome ->
-            realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
-        }
         mapOf(
             OperatorMode.Program to ScreenStack(Welcome(NativeRootSettings()::load, controllerRoot, connection, reportRealtimeOutcome)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
@@ -115,6 +115,7 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
                     activeStack = stacks.getValue(activeMode),
                 )
             }
+            ManualToolChange(connection, reportRealtimeOutcome)
             realtimeFailures.firstOrNull()?.let { failure ->
                 RealtimeFailureDialog(failure) {
                     if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
