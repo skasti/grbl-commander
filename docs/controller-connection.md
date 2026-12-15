@@ -50,6 +50,10 @@ Core stores the complete form once in `connection.json` in the
 }
 ```
 
+The first load creates a missing file with the default form. The serial port
+is empty, so startup stays disconnected. Fill in `serial.port` or set
+`transport` to `TCP` and fill in `tcp.host` and `tcp.port`.
+
 All fields are required. Text inputs retain their exact strings, including
 empty inactive fields. The draft builds and validates the selected endpoint
 (`TCP` or `SERIAL`). Missing, malformed, incomplete or unsupported records

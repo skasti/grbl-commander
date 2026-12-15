@@ -20,7 +20,11 @@ class ControllerSettings(private val storage: ConfigurationStorage = Configurati
     private val serialPorts = SerialPortDiscovery()
 
     suspend fun load(): ControllerEndpointDraft = configurationLock.withLock {
-        val draft = withContext(Dispatchers.IO) { ControllerEndpointRecord.decodeDraft(storage.load()) }
+        val draft = withContext(Dispatchers.IO) {
+            val record = storage.load()
+            if (record == null) storage.createIfMissing(ControllerEndpointRecord.encode(ControllerEndpointDraft()))
+            ControllerEndpointRecord.decodeDraft(record)
+        }
         mutableConfiguration.value = draft?.endpoint()
         mutableSavedDraft.value = draft ?: ControllerEndpointDraft()
         mutableSavedDraft.value

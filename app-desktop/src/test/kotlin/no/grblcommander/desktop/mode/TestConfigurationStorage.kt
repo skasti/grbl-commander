@@ -18,6 +18,10 @@ internal class TestConfigurationStorage(private val failRead: Boolean = false) :
         return value
     }
 
+    override fun createIfMissing(record: String) {
+        if (value == null) value = record
+    }
+
     override fun save(record: String) {
         saves.incrementAndGet()
         if (blockSave) {

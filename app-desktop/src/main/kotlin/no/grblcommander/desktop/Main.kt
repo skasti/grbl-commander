@@ -8,10 +8,12 @@ import androidx.compose.ui.window.rememberWindowState
 import java.awt.Dimension
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.core.controller.Controller
@@ -29,6 +31,13 @@ fun main() {
     val connection = Controller(scope, onToolChange = toolChanges::show)
     val roots = NativeRootSettings()
     val settings = DesktopConnectionSettings(connection, ControllerSettings(), scope)
+    scope.launch {
+        try {
+            roots.createIfMissing()
+        } catch (failure: IOException) {
+            System.err.println("Could not create native root settings: ${failure.message}")
+        }
+    }
     try {
         // Let Compose return so finally can close and await the machine connection.
         application(exitProcessOnExit = false) {

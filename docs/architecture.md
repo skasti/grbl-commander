@@ -42,7 +42,9 @@ in the following per-user directory.
 - Linux uses `$XDG_CONFIG_HOME/grbl-commander` for an absolute XDG path and
   `~/.config/grbl-commander` otherwise.
 
-Edit files while the application is closed. Reads leave missing files absent.
+At startup the application creates each missing settings file independently.
+Existing files, including malformed ones, are left untouched during startup.
+Edit the files while the application is closed and restart to apply changes.
 Saving creates the directory as needed and replaces the selected file from a
 temporary sibling, atomically where supported. Existing JVM Preferences are
 ignored and left untouched. Users upgrading from Preferences must reconfigure

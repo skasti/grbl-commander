@@ -39,6 +39,11 @@ configured directories. Core stores `native-roots.json` in the
 }
 ```
 
+Startup creates a missing file with slots 1 through 3, even if Program is
+never opened. Fill in both `label` and `directory` for each desired slot.
+Two empty strings leave the slot unused. A partially filled slot is invalid.
+On Windows, escape backslashes in JSON (for example, `"C:\\CNC\\Programs"`).
+
 Slots are unique and may have gaps. Supply a nonblank label and an absolute
 path for the host platform. A missing file or empty array yields no roots.
 Invalid records and storage failures propagate to the caller.

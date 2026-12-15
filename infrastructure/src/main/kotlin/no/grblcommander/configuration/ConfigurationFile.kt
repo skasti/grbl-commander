@@ -1,11 +1,13 @@
 package no.grblcommander.configuration
 
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.CREATE_NEW
 
 class ConfigurationFile(filename: String, directory: Path = configurationDirectory()) : ConfigurationStorage {
     private val path = directory.resolve(filename)
@@ -14,6 +16,16 @@ class ConfigurationFile(filename: String, directory: Path = configurationDirecto
         Files.readString(path)
     } catch (_: NoSuchFileException) {
         null
+    }
+
+    override fun createIfMissing(record: String) {
+        if (Files.exists(path)) return
+        Files.createDirectories(path.parent)
+        try {
+            Files.writeString(path, record, CREATE_NEW)
+        } catch (_: FileAlreadyExistsException) {
+            // Another writer created the file first. Preserve its contents.
+        }
     }
 
     override fun save(record: String) {

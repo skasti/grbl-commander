@@ -19,6 +19,28 @@ class NativeRootSettingsTest {
     @TempDir lateinit var workspace: Path
 
     @Test
+    fun `startup creates three editable slots and preserves existing files`() = runBlocking<Unit> {
+        val storage = ConfigurationFile("native-roots.json", workspace.resolve("settings"))
+        val settings = NativeRootSettings(storage)
+        settings.createIfMissing()
+        val slots = NativeRootRecord.decode(checkNotNull(storage.load()))
+        assertEquals((1..3).map { NativeRootConfiguration(it, "", "") }, slots)
+        assertTrue(settings.load().isEmpty())
+
+        val root = NativeRootConfiguration(2, "Jobs", workspace.resolve("absent").toString())
+        val edited = NativeRootRecord.encode(listOf(slots.first(), root, slots.last()))
+        storage.save(edited)
+        settings.createIfMissing()
+        assertEquals(edited, storage.load())
+        assertEquals(listOf(root), settings.load())
+        storage.save(NativeRootRecord.encode(listOf(root.copy(directory = ""))))
+        assertFailsWith<IllegalArgumentException> { settings.load() }
+        storage.save("incomplete")
+        settings.createIfMissing()
+        assertEquals("incomplete", storage.load())
+    }
+
+    @Test
     fun `three named slots survive a fresh settings instance`() = runBlocking<Unit> {
         val path = Files.createDirectory(workspace.resolve("G-code æ"))
         val other = Files.createDirectory(workspace.resolve("macros"))

@@ -22,6 +22,22 @@ class ControllerSettingsTest {
     )
     private fun file() = ConfigurationFile("connection.json", directory)
 
+    @Test fun `first load writes an editable form without selecting a controller`() = runBlocking {
+        val settings = ControllerSettings(file())
+        assertEquals(ControllerEndpointDraft(), settings.load())
+        assertNull(settings.configuration.value)
+        val template = checkNotNull(file().load())
+        assertEquals(ControllerEndpointRecord.encode(ControllerEndpointDraft()), template)
+        val serial = template.replaceAfter("\"serial\": {", template.substringAfter("\"serial\": {")
+            .replaceFirst("\"port\": \"\"", "\"port\": \"COM7\""))
+        file().save(serial)
+        assertEquals(ControllerEndpointDraft(serialPort = "COM7"), ControllerSettings(file()).load())
+        assertEquals(serial, file().load())
+        file().save("incomplete")
+        assertEquals(ControllerEndpointDraft(), settings.load())
+        assertEquals("incomplete", file().load())
+    }
+
     @Test fun `independent files retain inactive fields and accept manual edits on restart`() = runBlocking {
         val settings = ControllerSettings(file())
         assertEquals(ControllerEndpointDraft(), settings.load())
