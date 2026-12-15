@@ -1,12 +1,13 @@
 name: Release
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 concurrency:
   group: grbl-commander-release
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   prepare:
     name: Determine release version
-    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'
+    if: github.event.deleted == false
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -23,21 +24,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Fetch release tags
         run: git fetch --tags --force
       - name: Calculate release version
         id: version
         env:
-          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-        run: python3 .github/scripts/release_version.py next
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            python3 .github/scripts/release_version.py next --merged-pr-sha "$GITHUB_SHA"
       - name: Test versioning rules
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
   package:
     name: Package (${{ matrix.os }})
     needs: prepare
+    if: needs.prepare.outputs.tag != ''
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -56,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -86,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -99,7 +104,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGE_SHA: ${{ github.sha }}
         shell: bash
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
