@@ -115,16 +115,16 @@ unknown completion.
 
 ### Manual tool changes
 
-During Program or MDI execution a [transition into Tool](controller.md#manual-tool-changes)
-opens a window-level prompt, including when viewing a different mode. Controller
+A [transition into Tool](controller.md#manual-tool-changes) opens a global
+prompt in any mode, even without an active operation. Controller
 acknowledges the request once after activating the prompt. A literal T and M6 on the last
-acknowledged block can supply a tool number and optional semicolon comment.
+acknowledged Program or MDI block can supply a tool number and optional semicolon comment.
 Otherwise the prompt asks for the requested tool without guessing from the
 active tool or the last sent line.
 
 After changing the tool, **F1 Cycle Start** continues the same operation.
 The prompt remains while firmware still reports Tool. **F7 Abort** requests
-[firmware Stop](grbl-session.md#firmware-stop) for this operation. It never
+[firmware Stop](grbl-session.md#firmware-stop) for the pending tool change. It never
 falls back to Reset. A failed acknowledgment leaves Cycle Start disabled.
 
 ![Manual tool change](https://raw.githubusercontent.com/skasti/grbl-commander/pr-assets/main/manual-tool-change/1024x720.png)

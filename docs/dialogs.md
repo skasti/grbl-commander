@@ -100,8 +100,8 @@ the same actions. Unassigned keys are blank and disabled.
 ### Manual tool change dialog
 
 The [manual tool change prompt](programs-macros-tools.md#manual-tool-changes)
-belongs to the application window and follows the active operation across
-mode stacks. The dialog buttons share the actions and enabled state of
+stays visible until the machine leaves Tool or disconnects. Completion of
+a Terminal command does not dismiss it. The dialog buttons share the actions and enabled state of
 **F1 Cycle Start** and **F7 Abort**. Escape and outside
 clicks cannot complete a tool change. Realtime failures appear above it.
 

@@ -89,7 +89,9 @@ JVM preferences. Program mode opens a temporary file through File Explorer,
 starts it with F1 and waits for the simulator to request a manual tool change.
 The test checks the tool number, resumes via the dialog’s F1 softkey and
 verifies completion of the same operation. It checks Idle and reads `$G` over
-TCP to confirm that the units changed from G21 to G20 after M6.
+TCP to confirm that the units changed from G21 to G20 after M6. Terminal
+tests submit T1 M6, wait for the command to retire and exercise F1 Cycle Start
+and F7 Abort separately. Both paths must restore Terminal and reach Idle.
 
 Linux CI runs both tasks in the simulator job. Physical serial ports,
 virtual-PTY simulator integration and controller hardware are outside the

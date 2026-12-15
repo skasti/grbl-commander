@@ -4,25 +4,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.Controller
-import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.ui.components.dialogs.ToolChangeDialog
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.machine.protocol.ControllerStateType
+import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 
 internal class ManualToolChangeHost {
     private var prompt by mutableStateOf<Prompt?>(null)
 
-    fun show(operation: GCodeOperation, acknowledgment: Deferred<RealtimeOutcome>) {
-        prompt = Prompt(operation, acknowledgment)
+    fun show(tool: String?, acknowledgment: Deferred<RealtimeOutcome>) {
+        prompt = Prompt(tool, acknowledgment)
     }
 
     @Composable
@@ -31,8 +31,7 @@ internal class ManualToolChangeHost {
         val window = rememberCoroutineScope()
         val current = prompt ?: return null
         val snapshot by controller.state.collectAsState()
-        val active by controller.activeOperation.collectAsState()
-        if (active !== current.operation || !snapshot.inState(ControllerStateType.TOOL)) {
+        if (!snapshot.changingTool()) {
             LaunchedEffect(current) { if (prompt === current) prompt = null }
             return null
         }
@@ -44,7 +43,7 @@ internal class ManualToolChangeHost {
         }
         return remember(current) {
             val dialog = ToolChangeDialog(
-                tool = current.operation.requestedTool(),
+                tool = current.tool,
                 canContinue = { !current.busy && current.acknowledged },
                 canAbort = { !current.busy },
                 onContinue = {
@@ -55,7 +54,7 @@ internal class ManualToolChangeHost {
                 },
                 onAbort = {
                     if (claim(current, controller)) window.launch {
-                        report("Abort", controller.stop(current.operation))
+                        report("Abort", controller.stop())
                         current.busy = false
                     }
                 },
@@ -65,14 +64,15 @@ internal class ManualToolChangeHost {
     }
 
     private fun claim(current: Prompt, controller: Controller): Boolean {
-        if (current.busy || prompt !== current || controller.activeOperation.value !== current.operation ||
-            !controller.state.value.inState(ControllerStateType.TOOL)
-        ) return false
+        if (current.busy || prompt !== current || !controller.state.value.changingTool()) return false
         current.busy = true
         return true
     }
 
-    private class Prompt(val operation: GCodeOperation, val acknowledgment: Deferred<RealtimeOutcome>) {
+    private fun MachineSnapshot.changingTool() =
+        connection == MachineSnapshot.Connection.CONNECTED && inState(ControllerStateType.TOOL)
+
+    private class Prompt(val tool: String?, val acknowledgment: Deferred<RealtimeOutcome>) {
         var busy by mutableStateOf(true)
         var acknowledged by mutableStateOf(false)
     }

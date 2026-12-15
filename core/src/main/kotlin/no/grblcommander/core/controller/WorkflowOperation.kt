@@ -25,6 +25,7 @@ class WorkflowOperation<T> internal constructor(
     override fun canStart(snapshot: MachineSnapshot) = admission(snapshot)
 
     override fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit {
+        if (snapshot.inState(ControllerStateType.TOOL)) return {}
         check(allowsCycleStart) { "Cycle Start is unavailable during this operation" }
         return super.prepareCycleStart(snapshot)
     }

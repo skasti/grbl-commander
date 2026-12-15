@@ -26,7 +26,7 @@ import kotlin.time.Duration.Companion.seconds
 class StopTest {
     private fun scenario(
         status: String = "<Idle|FW:grblHAL>",
-        onToolChange: ((GCodeOperation, Deferred<RealtimeOutcome>) -> Unit)? = null,
+        onToolChange: ((String?, Deferred<RealtimeOutcome>) -> Unit)? = null,
         block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
@@ -46,9 +46,8 @@ class StopTest {
         val operation = GCodeOperation(listOf("T1 M6 ;flat end mill", "G21"), CommandSource.Program("tools.nc"))
         var calls = 0
         lateinit var acknowledgment: Deferred<RealtimeOutcome>
-        scenario(onToolChange = { running, ack ->
-            assertSame(operation, running)
-            assertEquals("T1 — flat end mill", running.requestedTool())
+        scenario(onToolChange = { tool, ack ->
+            assertEquals("T1 — flat end mill", tool)
             assertFalse(ack.isCompleted)
             calls++
             acknowledgment = ack
@@ -77,6 +76,34 @@ class StopTest {
             assertEquals(1, calls)
             assertTrue(transport.drainWrites().all { it == "?" })
         }
+    }
+
+    @Test fun toolChangeCanBeAbortedWithoutAnOperation() = scenario(
+        onToolChange = { tool, _ -> assertNull(tool) },
+    ) { controller, transport ->
+        transport.autoStatus = false
+        assertIs<RealtimeOutcome.Unavailable>(controller.stop())
+        transport.emit("<Tool|FW:grblHAL>\n")
+        assertEquals(0xA3, transport.nextNonStatusWrite().single().code)
+        assertNull(controller.activeOperation.value)
+        val stop = async { controller.stop() }
+        assertEquals("\u0019", transport.nextNonStatusWrite())
+        transport.emit("[MSG:Stop]\n<Idle>\n")
+        assertIs<RealtimeOutcome.Success>(stop.await())
+    }
+
+    @Test fun toolChangeCanResumeDuringAManualCommand() = scenario(
+        onToolChange = { tool, _ -> assertNull(tool) },
+    ) { controller, transport ->
+        transport.autoStatus = false
+        val command = async { controller.executeLine("M6") }
+        assertEquals("M6\n", transport.nextNonStatusWrite())
+        transport.emit("<Tool>\n")
+        assertEquals(0xA3, transport.nextNonStatusWrite().single().code)
+        assertIs<RealtimeOutcome.Success>(controller.sendRealtime(RealtimeCommand.CYCLE_START))
+        assertEquals("~", transport.nextNonStatusWrite())
+        transport.emit("ok\n<Idle>\n")
+        assertTrue(command.await().accepted)
     }
 
     @Test fun confirmedStopResumesOrdinaryCommandsWithoutResetAndIgnoresOldAck() = scenario { controller, transport ->
