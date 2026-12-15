@@ -17,7 +17,6 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
-import no.grblcommander.machine.session.ManualToolChange
 import java.time.Instant
 
 class GCodeOperation internal constructor(
@@ -52,11 +51,11 @@ class GCodeOperation internal constructor(
         val failedLine: Int? = null,
         val error: String? = null,
         val dispatchPaused: Boolean = false,
-        val toolChange: ManualToolChange? = null,
     )
 
     private val state = MutableStateFlow(Progress())
     val progress = state.asStateFlow()
+
     /** Only a directly acknowledged, literal T/M6 block identifies the requested tool. */
     fun requestedTool(): String? {
         val row = progress.value.acknowledged ?: return null
@@ -84,9 +83,9 @@ class GCodeOperation internal constructor(
     }
 
     override fun prepareCycleStart(snapshot: MachineSnapshot): (Long) -> Unit = synchronized(gate) {
-        check(snapshot.toolChange != null || snapshot.inState(ControllerStateType.HOLD) ||
+        check(snapshot.inState(ControllerStateType.HOLD, ControllerStateType.TOOL) ||
             heldAfter?.let { snapshot.reportSequence > it } == true) {
-            "Cycle Start requires Hold:0 or an Idle report newer than the requested Hold"
+            "Cycle Start requires Tool, Hold:0 or an Idle report newer than the requested Hold"
         }
         val request = holdRequest
         return@synchronized { sequence ->
@@ -228,7 +227,6 @@ class GCodeOperation internal constructor(
             it.copy(
                 phase = phase,
                 dispatchPaused = phase == Phase.RUNNING && heldAfter != null,
-                toolChange = snapshot.toolChange.takeIf { phase == Phase.RUNNING },
                 executing = executing.takeUnless { phase == Phase.COMPLETED },
                 executingLineChangedAt = when {
                     phase == Phase.COMPLETED -> null

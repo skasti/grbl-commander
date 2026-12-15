@@ -64,10 +64,22 @@ sequence from the session's successful outcome to the operation that approved
 it. A change of active operation during the writer wait leaves those
 operation decisions attached to the original request. The [session
 writer](grbl-session.md#realtime-control-and-connection-loss) checks Cycle Start
-against fresh synchronized Idle or Hold:0 for ordinary Cycle Start.
-For a [manual tool change](grbl-session.md#manual-tool-changes), the caller
-supplies the active G-code operation and the specific change for acknowledgment,
-Cycle Start or Abort. Abort uses the existing Stop reservation.
+against fresh synchronized Idle, Hold:0 or Tool.
+
+### Manual tool changes
+
+While a G-code operation is active, Controller detects the transition into
+`Tool` in its session observer. It excludes reported online automatic changers
+and MPG control. With an operator callback registered, Controller invokes
+`onToolChange` outside the controller lock, then sends
+[`TOOL_ACK`](grbl-session.md#manual-tool-changes) on the observed session.
+The callback activates the prompt and returns immediately. It receives the
+operation and a deferred write result so the UI can report failure without
+blocking status handling on operator input. Repeated Tool reports do not
+trigger another callback. The prompt uses `sendRealtime(CYCLE_START)` and
+`stop(operation)`.
+
+### Reset and Stop
 
 `reset()` delegates to the current session. `stop(operation)` checks the
 active reservation atomically with session barrier acceptance. Stop and Reset

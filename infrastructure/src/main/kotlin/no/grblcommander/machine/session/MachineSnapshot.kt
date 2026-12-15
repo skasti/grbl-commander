@@ -10,9 +10,6 @@ import java.time.Instant
 
 internal val STATUS_MAX_AGE = Duration.ofSeconds(3)
 
-/** Identity of one continuous manual Tool report interval on this session. */
-class ManualToolChange internal constructor()
-
 data class MachineSnapshot(
     val connection: Connection = Connection.DISCONNECTED,
     /** Last observation. Check [connection] and [isFresh] before treating it as live. */
@@ -34,7 +31,6 @@ data class MachineSnapshot(
     /** Ordinary command generation associated with this published state. */
     val commandEpoch: Long = 0,
     val executingLineChangedAt: Instant? = null,
-    val toolChange: ManualToolChange? = null,
     val parserState: GCodeParserState = GCodeParserState(),
 ) {
     val alarm: ControllerAlarm? get() = alarmCode?.let { ControllerAlarm.fromCode(it, alarmDescription) }

@@ -29,7 +29,7 @@ class TerminalTest {
         }
     }
     private fun ComposeUiTest.hostApplication(f: Fixture) {
-        setContent { CommanderApp(f.owner, f.settings) }
+        setContent { CommanderApp(f.owner, f.settings, f.toolChanges) }
         onNodeWithContentDescription("Util").performClick().assertIsSelected()
         // Leave wall-clock timestamps out of the captured traffic rows.
         onNodeWithTag("softkey-F7").performClick()

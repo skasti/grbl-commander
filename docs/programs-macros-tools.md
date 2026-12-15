@@ -115,9 +115,9 @@ unknown completion.
 
 ### Manual tool changes
 
-During Program or MDI execution a [manual Tool report](grbl-session.md#manual-tool-changes)
-opens a window-level prompt, including when viewing a different mode. Opening
-the prompt acknowledges the request once. A literal T and M6 on the last
+During Program or MDI execution a [transition into Tool](controller.md#manual-tool-changes)
+opens a window-level prompt, including when viewing a different mode. Controller
+acknowledges the request once after activating the prompt. A literal T and M6 on the last
 acknowledged block can supply a tool number and optional semicolon comment.
 Otherwise the prompt asks for the requested tool without guessing from the
 active tool or the last sent line.

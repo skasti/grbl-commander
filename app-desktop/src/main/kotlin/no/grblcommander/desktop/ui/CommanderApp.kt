@@ -51,7 +51,11 @@ private enum class OperatorMode(val label: String) {
 }
 
 @Composable
-fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
+internal fun CommanderApp(
+    connection: Controller,
+    settings: DesktopConnectionSettings,
+    toolChanges: ManualToolChangeHost = remember(connection) { ManualToolChangeHost() },
+) {
     LaunchedEffect(settings) { settings.presentationReady() }
     val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
     rememberCurrentTime()
@@ -115,7 +119,7 @@ fun CommanderApp(connection: Controller, settings: DesktopConnectionSettings) {
                     activeStack = stacks.getValue(activeMode),
                 )
             }
-            ManualToolChangeHost(connection, reportRealtimeOutcome)
+            toolChanges.Render(connection, reportRealtimeOutcome)
             realtimeFailures.firstOrNull()?.let { failure ->
                 RealtimeFailureDialog(failure) {
                     if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)

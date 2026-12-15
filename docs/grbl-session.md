@@ -312,7 +312,7 @@ when the transport is available to the ordinary protocol.
 The session serializes each realtime byte and checks the connection at its
 writer. For `cycleStart()`, it also checks the latest status and
 command synchronization. The report must be [fresh](#status-freshness) and
-show completed Hold:0 or Idle. An alarm or unresolved Stop or Reset blocks
+show completed Hold:0, Idle or Tool. An alarm or unresolved Stop or Reset blocks
 Cycle Start.
 
 `sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
@@ -342,16 +342,14 @@ pinned source findings and simulator versus in-memory verification coverage.
 
 ## Manual tool changes
 
-A continuous sequence of `Tool` reports identifies one change. The session
-excludes reported online automatic changers and MPG control. Neither a current
-`T` field nor the `TC` capability identifies the requested tool. A scoped
-`sendToolChange` checks the change identity, freshness and synchronization at
-the writer. A pending normal line can still own its reply slot.
+The session reports `Tool` as a typed state. The realtime command
+`TOOL_ACK` (0xA3) acknowledges
+the sender's awareness of a tool change and leaves the pending line's response
+slot intact. [Controller](controller.md#manual-tool-changes) owns transition
+detection and acknowledgment timing. The controller can keep reporting Tool
+after acknowledgment or Cycle Start.
 
-The session attempts `CMD_TOOL_ACK` (0xA3) once per change. Only a successful
-write permits the operator's scoped Cycle Start. Ordinary Cycle Start keeps its
-Idle and Hold:0 rules. The controller can keep reporting Tool after either
-write. [Core 0d157514](https://github.com/grblHAL/core/blob/0d157514154d489cd5422518dcfec1059380ecc7/stream.c#L173-L215)
+[Core 0d157514](https://github.com/grblHAL/core/blob/0d157514154d489cd5422518dcfec1059380ecc7/stream.c#L173-L215)
 and [FlexiHAL e22aa46c](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/stream.c#L124-L159)
 save buffered input on acknowledgment. Never replay that line.
 

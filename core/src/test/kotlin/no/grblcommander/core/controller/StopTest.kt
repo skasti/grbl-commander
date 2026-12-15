@@ -2,6 +2,7 @@ package no.grblcommander.core.controller
 
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -15,23 +16,23 @@ import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertSame
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class StopTest {
     private fun scenario(
         status: String = "<Idle|FW:grblHAL>",
+        onToolChange: ((GCodeOperation, Deferred<RealtimeOutcome>) -> Unit)? = null,
         block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport().apply { statusReport = status }
             val session = GrblMachineSession(transport, this, handshakeTimeout = 1.seconds)
-            val controller = Controller(this)
+            val controller = Controller(this, onToolChange = onToolChange)
             try {
                 controller.connect(session)
                 block(controller, transport)
@@ -41,33 +42,41 @@ class StopTest {
         }
     }
 
-    @Test fun toolCommandsBelongToOneChangeWhileTheNextLineIsPending() = scenario { controller, transport ->
-        transport.autoStatus = false
+    @Test fun enteringToolNotifiesTheAppBeforeAcknowledgingOnce() {
         val operation = GCodeOperation(listOf("T1 M6 ;flat end mill", "G21"), CommandSource.Program("tools.nc"))
-        controller.run(operation)
-        assertEquals("T1 M6 ;flat end mill\n", transport.nextNonStatusWrite())
-        transport.emit("ok\n")
-        assertEquals("G21\n", transport.nextNonStatusWrite())
-        transport.emit("<Tool|T:0>\n")
-        val change = assertNotNull(operation.progress.first { it.toolChange != null }.toolChange)
-        assertEquals("T1 — flat end mill", operation.requestedTool())
-        assertIs<RealtimeOutcome.Unavailable>(controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START))
-        assertIs<RealtimeOutcome.Success>(controller.sendToolChange(operation, change, RealtimeCommand.TOOL_ACK))
-        assertEquals(0xA3, transport.nextNonStatusWrite().single().code)
-        transport.emit("<Tool>\n")
-        assertIs<RealtimeOutcome.Unavailable>(controller.sendToolChange(operation, change, RealtimeCommand.TOOL_ACK))
-        assertIs<RealtimeOutcome.Success>(controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START))
-        assertEquals("~", transport.nextNonStatusWrite())
-        transport.emit("<Run>\n")
-        operation.progress.first { it.toolChange == null }
-        assertIs<RealtimeOutcome.Unavailable>(controller.sendToolChange(operation, change, RealtimeCommand.CYCLE_START))
-        assertIs<RealtimeOutcome.Unavailable>(controller.stop(operation, change))
-        transport.emit("ok\n")
-        operation.progress.first { it.acknowledged == 2 }
-        transport.emit("<Idle>\n")
-        operation.awaitFinished()
-        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
-        assertTrue(transport.drainWrites().all { it == "?" })
+        var calls = 0
+        lateinit var acknowledgment: Deferred<RealtimeOutcome>
+        scenario(onToolChange = { running, ack ->
+            assertSame(operation, running)
+            assertEquals("T1 — flat end mill", running.requestedTool())
+            assertFalse(ack.isCompleted)
+            calls++
+            acknowledgment = ack
+        }) { controller, transport ->
+            transport.autoStatus = false
+            controller.run(operation)
+            assertEquals("T1 M6 ;flat end mill\n", transport.nextNonStatusWrite())
+            transport.emit("ok\n")
+            assertEquals("G21\n", transport.nextNonStatusWrite())
+            assertEquals(0, calls)
+            transport.onWrite = { if (it.single().code == 0xA3) assertEquals(1, calls) }
+            transport.emit("<Tool|T:0>\n")
+            assertEquals(0xA3, transport.nextNonStatusWrite().single().code)
+            assertIs<RealtimeOutcome.Success>(acknowledgment.await())
+            val first = controller.state.value.reportSequence
+            transport.emit("<Tool>\n")
+            controller.state.first { it.reportSequence > first }
+            assertIs<RealtimeOutcome.Success>(controller.sendRealtime(RealtimeCommand.CYCLE_START))
+            assertEquals("~", transport.nextNonStatusWrite())
+            transport.onWrite = null
+            transport.emit("<Run>\nok\n")
+            operation.progress.first { it.acknowledged == 2 }
+            transport.emit("<Idle>\n")
+            operation.awaitFinished()
+            assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
+            assertEquals(1, calls)
+            assertTrue(transport.drainWrites().all { it == "?" })
+        }
     }
 
     @Test fun confirmedStopResumesOrdinaryCommandsWithoutResetAndIgnoresOldAck() = scenario { controller, transport ->

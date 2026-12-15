@@ -20,7 +20,7 @@ class MdiModeTest {
     @Test fun `MDI workspace places its editor, DRO and keypad pages`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             fixture.connect()
-            setContent { CommanderApp(fixture.owner, fixture.settings) }
+            setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) }
             onNode(hasText("MDI") and hasClickAction()).performClick()
             onNode(readoutText("No axes available")).assertIsDisplayed()
             screenshot("mdi-unavailable")
@@ -168,7 +168,7 @@ class MdiModeTest {
             waitUntilExactlyOneExists(hasText("Held", substring = true), timeoutMillis = 5_000)
             start.assertTextContains("Cycle Start", substring = true).assertIsEnabled().performClick()
             waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
-            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle or Hold:0").assertIsDisplayed()
+            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle, Hold:0 or Tool").assertIsDisplayed()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
             screenshot("mdi-cycle-start-unavailable")
             onNodeWithText("OK").performClick()
@@ -474,7 +474,7 @@ class MdiModeTest {
     private fun ComposeUiTest.openMdi(fixture: ControllerFixture) {
         fixture.connect()
         fixture.receive("[AXS:3:XYZ]")
-        setContent { CommanderApp(fixture.owner, fixture.settings) }
+        setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) }
         onNode(hasText("MDI") and hasClickAction()).performClick()
     }
 

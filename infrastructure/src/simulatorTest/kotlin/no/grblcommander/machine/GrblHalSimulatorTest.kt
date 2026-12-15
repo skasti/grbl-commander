@@ -225,17 +225,15 @@ class GrblHalSimulatorTest {
                         val pending = async { session.executeLine("G20") }
                         session.communication.first { it.direction == CommunicationEvent.Direction.TX && it.text == "G20\n" }
                         session.sendRealtime(RealtimeCommand.STATUS_QUERY_ALL).getOrThrow()
-                        val change = assertNotNull(session.state.first {
-                            it.status?.fields?.get("FW") == "grblHAL" && it.toolChange != null
-                        }.toolChange)
-                        session.sendToolChange(change, RealtimeCommand.TOOL_ACK).getOrThrow()
+                        session.state.first { it.status?.fields?.get("FW") == "grblHAL" && it.status?.executionState == "Tool" }
+                        session.sendRealtime(RealtimeCommand.TOOL_ACK).getOrThrow()
                         assertEquals("Tool", session.queryStatus().executionState)
                         assertFalse(pending.isCompleted)
                         if (abort) {
                             session.stop().getOrThrow()
                             assertFailsWith<CommandCorrelationException> { pending.await() }
                         } else {
-                            session.sendToolChange(change, RealtimeCommand.CYCLE_START).getOrThrow()
+                            session.sendRealtime(RealtimeCommand.CYCLE_START).getOrThrow()
                             assertTrue(pending.await().accepted)
                         }
                         assertEquals("Idle", session.queryStatus().executionState)
