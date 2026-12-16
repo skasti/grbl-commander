@@ -5,13 +5,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.desktop.mode.shared.ProgramEditor
-import no.grblcommander.machine.session.RealtimeOutcome
 
 class MdiMode(
     controller: Controller,
-    reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
-) : ProgramEditor(controller, reportRealtimeOutcome, "mdi") {
+    reportFailure: (String, ControllerActionException) -> Unit = { _, _ -> },
+) : ProgramEditor(controller, reportFailure, "mdi") {
     override val commandSource = CommandSource.MDI
 
     @Composable

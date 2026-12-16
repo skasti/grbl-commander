@@ -50,23 +50,22 @@ import kotlinx.coroutines.yield
 import no.grblcommander.core.connection.ControllerTraffic
 import no.grblcommander.core.connection.description
 import no.grblcommander.core.controller.Controller
-import no.grblcommander.core.controller.ControllerAction
+import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.desktop.DesktopConnectionSettings
+import no.grblcommander.desktop.mode.shared.ControllerCommands
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
 import no.grblcommander.desktop.ui.components.controls.*
-import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Persistent Util root, observing the application connection rather than owning I/O. */
 class Terminal(
     private val connection: Controller,
     private val settings: DesktopConnectionSettings,
-    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
+    reportFailure: (String, ControllerActionException) -> Unit = { _, _ -> },
 ) : Screen<Unit>(Unit) {
     internal val filters = TerminalFilters()
     internal var prompt by mutableStateOf(TextFieldValue())
@@ -99,16 +98,19 @@ class Terminal(
         BottomSoftKeySlot.F6 to SoftKeyDefinition("⏱\nTime", action = { filters.time = !filters.time }, active = { filters.time }),
         BottomSoftKeySlot.F7 to SoftKeyDefinition("↩\nBack", action = { filtersOpen = false }, repeatable = false),
     )
+    private val controls = ControllerCommands(this, reportFailure) { scope }
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime("Cycle Start", connection.cycleStart) }, enabled = { connection.cycleStart.enabled && terminalAllowsStart }, repeatable = false),
-                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime("Feed Hold", connection.feedHold) }, enabled = { connection.feedHold.enabled }, repeatable = false),
+                BottomSoftKeySlot.F1 to controls.key("Cycle Start", connection.cycleStart, "▶️\nCycle Start (~)") {
+                    terminalAllowsStart
+                },
+                BottomSoftKeySlot.F2 to controls.key("Feed Hold", connection.feedHold, "⏸️\nFeed Hold (!)"),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { connection.reset.enabled }, repeatable = false),
+                BottomSoftKeySlot.F1 to controls.resetKey(connection.reset),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("Copy selected\ntext", action = { copySelection?.invoke() }, enabled = { selectedText.isNotEmpty() && copySelection != null }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("🧹\nClear view", action = ::clearView, repeatable = false),
             ),
@@ -128,20 +130,6 @@ class Terminal(
 
     fun openConnection() {
         if (screenStack.top === this) ControllerConnectionSettings(settings).open(this)
-    }
-
-    private fun realtime(name: String, action: ControllerAction<RealtimeOutcome>) {
-        if (screenStack.top !== this) return
-        scope?.launch(Dispatchers.Main) {
-            reportRealtimeOutcome(name, action())
-        }
-    }
-
-    private fun confirmReset() {
-        if (!connection.reset.enabled || screenStack.top !== this) return
-        controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) realtime("Soft Reset", connection.reset)
-        }
     }
 
     internal fun submit() {

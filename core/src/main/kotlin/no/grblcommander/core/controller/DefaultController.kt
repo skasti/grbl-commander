@@ -8,11 +8,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import no.grblcommander.core.STATUS_POLL_INTERVAL
+import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
 import no.grblcommander.core.controller.Controller.ConnectionIntent
 import no.grblcommander.core.controller.Controller.SessionIdentity
+import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.grbl.GrblFileSystem
 import no.grblcommander.machine.firmware.FirmwareInfo
@@ -228,7 +230,7 @@ class DefaultController(
     override val home = manualAction("\$H") { manualReady(it) && !it.inState(ControllerStateType.CHECK) }
     override val unlock = manualAction("\$X", ::manualReady)
 
-    private fun manualAction(command: String, admission: (MachineSnapshot) -> Boolean): ControllerAction<CommandAcknowledgment> =
+    private fun manualAction(command: String, admission: (MachineSnapshot) -> Boolean): ControllerAction =
         DefaultControllerAction(
             available = {
                 synchronized(gate) {
@@ -236,7 +238,18 @@ class DefaultController(
                     entry != null && entry.isReady() && active.value == null && entry.readyFor(admission)
                 }
             },
-            request = { executeLine(command, admission) },
+            request = {
+                val reply = try {
+                    executeLine(command, admission)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // CommandBuffer marks an attempted or completed handoff without a correlated reply.
+                    val reason = if (failure is CommandOutcomeUnknownException) Reason.UNCONFIRMED else Reason.NOT_SENT
+                    throw ControllerActionException(reason, failure.message ?: "Manual command failed", failure)
+                }
+                if (!reply.accepted) throw ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
+            },
         )
 
     private fun Connection.readyFor(admission: (MachineSnapshot) -> Boolean): Boolean {
@@ -294,31 +307,31 @@ class DefaultController(
         }
     }
 
-    override val feedHold = realtimeAction { sendRealtime(RealtimeCommand.FEED_HOLD) }
-    override val cycleStart = realtimeAction(
-        blocked = { if (it.inState(ControllerStateType.RUN)) "Cycle Start is unavailable during Run" else null },
-    ) { sendRealtime(RealtimeCommand.CYCLE_START) }
-    override val reset = realtimeAction(
-        blocked = { if (it.resetInProgress) "Reset already in progress" else null },
-    ) { realtimeRequest { synchronized(gate) { readyConnection().session }.reset() } }
+    override val feedHold = realtimeAction(RealtimeCommand.FEED_HOLD)
+    override val cycleStart = realtimeAction(RealtimeCommand.CYCLE_START) {
+        if (it.inState(ControllerStateType.RUN)) "Cycle Start is unavailable during Run" else null
+    }
+    override val reset = realtimeAction(RealtimeCommand.SOFT_RESET) {
+        if (it.resetInProgress) "Reset already in progress" else null
+    }
 
     private fun realtimeAction(
+        command: RealtimeCommand,
         blocked: (MachineSnapshot) -> String? = { null },
-        request: suspend () -> RealtimeOutcome,
-    ): ControllerAction<RealtimeOutcome> {
+    ): ControllerAction {
         fun reason() = synchronized(gate) {
             val entry = connection
             if (entry == null || !entry.isReady()) "Controller session is unavailable"
             else blocked(entry.session.state.value)
         }
         return DefaultControllerAction({ reason() == null }) {
-            val rejection = reason()
-            if (rejection != null) RealtimeOutcome.Unavailable(rejection) else request()
+            reason()?.let { throw ControllerActionException(Reason.NOT_SENT, it) }
+            ControllerActionException.from(sendRealtime(command))?.let { throw it }
         }
     }
 
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
-        RealtimeCommand.SOFT_RESET -> reset()
+        RealtimeCommand.SOFT_RESET -> realtimeRequest { synchronized(gate) { readyConnection().session }.reset() }
         RealtimeCommand.CYCLE_START -> requestCycleStart()
         else -> realtimeRequest {
             val session = synchronized(gate) {
@@ -341,7 +354,7 @@ class DefaultController(
                 throw cancelled
             } catch (rejected: IllegalStateException) {
                 return@realtimeRequest RealtimeOutcome.Unavailable(
-                    rejected.message ?: "The active operation rejected Cycle Start",
+                    rejected.message ?: "The active operation rejected Cycle Start", rejected,
                 )
             }
             session to onWritten
@@ -387,7 +400,7 @@ class DefaultController(
         return try {
             action()
         } catch (rejected: RealtimeAdmissionRejected) {
-            RealtimeOutcome.Unavailable(rejected.message)
+            RealtimeOutcome.Unavailable(rejected.message, rejected)
         }
     }
 

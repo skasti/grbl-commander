@@ -1,16 +1,16 @@
 package no.grblcommander.core.controller
 
-/** A live availability check and a request that validates admission again when invoked. */
-interface ControllerAction<T> {
+/** Invocation rechecks admission and throws ControllerActionException on command failure. */
+interface ControllerAction {
     val enabled: Boolean
-    suspend operator fun invoke(): T
+    suspend operator fun invoke()
 }
 
-internal class DefaultControllerAction<T>(
+internal class DefaultControllerAction(
     private val available: () -> Boolean,
-    private val request: suspend () -> T,
-) : ControllerAction<T> {
+    private val request: suspend () -> Unit,
+) : ControllerAction {
     override val enabled: Boolean get() = available()
 
-    override suspend fun invoke(): T = request()
+    override suspend fun invoke() = request()
 }

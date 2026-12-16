@@ -39,7 +39,7 @@ internal class ComposableController(actual: Controller) : Controller by actual {
         reset.refresh()
     }
 
-    internal class ObservableAction<T>(private val actual: ControllerAction<T>) : ControllerAction<T> by actual {
+    internal class ObservableAction(private val actual: ControllerAction) : ControllerAction by actual {
         override var enabled by mutableStateOf(actual.enabled)
             private set
 

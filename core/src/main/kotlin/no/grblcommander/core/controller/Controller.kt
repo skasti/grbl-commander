@@ -24,11 +24,11 @@ interface Controller {
     val sessionIdentity: StateFlow<SessionIdentity?>
     fun statusIsFresh(): Boolean
 
-    val home: ControllerAction<CommandAcknowledgment>
-    val unlock: ControllerAction<CommandAcknowledgment>
-    val feedHold: ControllerAction<RealtimeOutcome>
-    val cycleStart: ControllerAction<RealtimeOutcome>
-    val reset: ControllerAction<RealtimeOutcome>
+    val home: ControllerAction
+    val unlock: ControllerAction
+    val feedHold: ControllerAction
+    val cycleStart: ControllerAction
+    val reset: ControllerAction
 
     fun run(operation: Operation)
     suspend fun executeLine(command: String): CommandAcknowledgment

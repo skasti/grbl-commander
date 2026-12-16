@@ -38,7 +38,7 @@ Terminal offers [realtime Cycle Start](controller.md#operator-actions) only
 for fresh Idle or completed Hold (`Hold:0`). Reset requires confirmation.
 
 A rejected or unconfirmed operator realtime command opens an acknowledgment
-dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
+dialog with the action and reason. See [controller action failure dialogs](dialogs.md#controller-action-failure-dialogs).
 
 If a command triggers a [manual tool change](dialogs.md#manual-tool-change-dialog),
 the global prompt provides F1 Cycle Start and F7 Abort even after the command

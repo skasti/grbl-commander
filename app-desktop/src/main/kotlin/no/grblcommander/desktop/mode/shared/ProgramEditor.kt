@@ -10,11 +10,9 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
-import no.grblcommander.core.controller.ControllerAction
+import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
@@ -23,19 +21,16 @@ import no.grblcommander.desktop.ui.components.controls.Keymaps
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
-import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
-import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.session.RealtimeOutcome
 
 abstract class ProgramEditor(
     private val controller: Controller,
-    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit,
+    reportFailure: (String, ControllerActionException) -> Unit,
     private val tag: String,
 ) : Screen<Unit>(Unit) {
     protected val editor = GCodeEditor()
@@ -68,41 +63,19 @@ abstract class ProgramEditor(
     }
     override val rightKeys get() = pages.keys
 
+    private val commands = ControllerCommands(this, reportFailure) {
+        controlError = null
+        scope
+    }
+
     override val bottomKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),
-        BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "⏸️\nFeed Hold (!)", action = { control("Feed Hold", controller.feedHold) },
-            enabled = { controller.feedHold.enabled }, repeatable = false,
-        ),
-        BottomSoftKeySlot.F5 to manualCommand("Home", controller.home),
-        BottomSoftKeySlot.F6 to manualCommand("Unlock", controller.unlock),
-        BottomSoftKeySlot.F7 to SoftKeyDefinition(
-            "🔄\nSoft Reset", action = ::confirmReset,
-            enabled = { controller.reset.enabled }, repeatable = false,
-        ),
-    )
-
-    private fun manualCommand(
-        name: String,
-        command: ControllerAction<CommandAcknowledgment>,
-    ) = SoftKeyDefinition(
-        name,
-        enabled = { command.enabled },
-        repeatable = false,
-        action = {
-            scope?.launch(Dispatchers.Main.immediate) {
-                controlError = null
-                try {
-                    val reply = command()
-                    if (!reply.accepted) controlError = "$name rejected (error:${reply.errorCode})"
-                } catch (failure: Exception) {
-                    ensureActive()
-                    controlError = "$name failed or outcome unknown. ${failure.message.orEmpty()}"
-                }
-            }
-        },
+        BottomSoftKeySlot.F2 to commands.key("Feed Hold", controller.feedHold, "⏸️\nFeed Hold (!)"),
+        BottomSoftKeySlot.F5 to commands.key("Home", controller.home),
+        BottomSoftKeySlot.F6 to commands.key("Unlock", controller.unlock),
+        BottomSoftKeySlot.F7 to commands.resetKey(controller.reset),
     )
 
     private val requestsRealtimeCycleStart get() =
@@ -131,7 +104,7 @@ abstract class ProgramEditor(
     private fun cycleStart() {
         if (screenStack.top !== this || !canCycleStart()) return
         if (requestsRealtimeCycleStart) {
-            control("Cycle Start", controller.cycleStart)
+            commands.run("Cycle Start", controller.cycleStart)
             return
         }
         controlError = null
@@ -143,23 +116,6 @@ abstract class ProgramEditor(
             if (running) editor.readOnly = true
         } catch (failure: Exception) {
             controlError = failure.message ?: "Unable to start program"
-        }
-    }
-
-    private fun confirmReset() {
-        if (!controller.reset.enabled || screenStack.top !== this) return
-        controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) control("Soft Reset", controller.reset)
-        }
-    }
-
-    private fun control(name: String, action: ControllerAction<RealtimeOutcome>) {
-        val activeScope = scope ?: return
-        if (screenStack.top !== this) return
-        controlError = null
-        // The Skiko composition dispatcher can resume inline on a controller thread.
-        activeScope.launch(Dispatchers.Main) {
-            reportRealtimeOutcome(name, action())
         }
     }
 

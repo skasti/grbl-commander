@@ -502,6 +502,9 @@ class MdiModeTest {
             assertEquals("\$X\n", fixture.nextCommand())
             fixture.receive("error:9")
             waitUntilExactlyOneExists(hasText("Unlock rejected (error:9)"), timeoutMillis = 5_000)
+            onNodeWithText("OK").performClick()
+            onNodeWithText("Unlock rejected (error:9)").assertDoesNotExist()
+            onNodeWithTag("mdi-workspace").assertIsDisplayed()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
         }
     }

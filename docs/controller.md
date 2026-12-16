@@ -57,7 +57,7 @@ winning admission and leaves an admitted handshake running.
 
 ### Operator actions
 
-The `ControllerAction<T>` interface exposes read-only availability and a
+The `ControllerAction` interface exposes read-only availability and a
 suspending call. `DefaultController` evaluates availability on demand. The
 [desktop wrapper](screen-stack.md#screen-owned-softkey-contract) exposes an
 observable presentation of that value through the same interface. For example,
@@ -67,15 +67,25 @@ admission again against the current session before sending.
 
 - `home` and `unlock` use [manual command admission](machine-operations.md#manual-commands-and-post-connect-work),
   including exclusive ownership and the report boundary after retirement.
-  Home excludes Check. A disabled call throws `IllegalStateException` with the
-  admission reason. A firmware reply returns `CommandAcknowledgment`, including
-  a possible rejection code.
+  Home excludes Check. Both actions wait for the correlated firmware reply.
+  Acknowledgment alone does not establish physical completion.
 - `feedHold` requires a connection. `reset` also excludes an ongoing reset.
   `cycleStart` allows a realtime request while connected outside Run. Screens
   can further restrict when they offer it. A request can still be declined by
   the active operation or the session writer.
 
-Realtime methods return [`RealtimeOutcome`](grbl-session.md#realtime-control-and-connection-loss).
+All five actions return `Unit` on success. On failure they throw
+`ControllerActionException` with a reason, message and underlying cause when
+available. Caller cancellation propagates as `CancellationException`.
+
+| Reason | Meaning |
+| --- | --- |
+| `NOT_SENT` | Admission failed or the command was locally rejected before transmission. |
+| `REJECTED` | Firmware returned a correlated error. The message includes its code. |
+| `UNCONFIRMED` | The command may have reached the machine, but the write or required reply could not be confirmed. |
+
+The lower-level `executeLine()` returns `CommandAcknowledgment`, including firmware
+rejections. `sendRealtime()` and `stop()` return [`RealtimeOutcome`](grbl-session.md#realtime-control-and-connection-loss).
 Controller and operation admission failures return `Unavailable` with a reason.
 After admission, Controller returns the session's outcome. `sendRealtime(STATUS_QUERY)`
 completes at the write and `queryStatus()` awaits a subsequent report. For Feed Hold and Cycle Start, the Controller selects the

@@ -105,12 +105,12 @@ a Terminal command does not dismiss it. The dialog buttons share the actions and
 **F1 Cycle Start** and **F7 Abort**. Escape and outside
 clicks cannot complete a tool change. Realtime failures appear above it.
 
-## Realtime failure dialogs
+## Controller action failure dialogs
 
-The application window presents failures from operator-triggered Terminal, Program and
-MDI realtime commands over the workspace. The title names the
-action. The message includes the reason and says whether the command was unsent
-or its outcome could not be confirmed. **F8 Dismiss** and the **OK** button
+Terminal, Program and MDI use `ControllerCommands` for [operator actions](controller.md#operator-actions).
+The window presents failures above the workspace. The title names the action.
+The message distinguishes an unsent command, a firmware rejection with its
+error code and an unconfirmed outcome. **F8 Dismiss** and the **OK** button
 both restore the previous screen or a still-pending tool change.
 The outcome is visible even after the operator navigates away from the originating
 screen. Background status polling does not open this dialog.

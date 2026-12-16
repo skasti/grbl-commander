@@ -323,7 +323,8 @@ respective firmware boundaries. The status can be absent, such as when Stop
 is confirmed without a subsequent report. For Feed Hold and Cycle Start, the
 status can predate the write. `Unavailable` means the command is known to
 be unsent. `Unconfirmed` means the write outcome or expected firmware
-response could not be established. Caller cancellation propagates.
+response could not be established. Both failure outcomes expose the original
+exception through `cause` when available. Caller cancellation propagates.
 
 The controller determines which controls it processes in each state. Critical
 loops continue status/reset handling but must not be assumed to execute Feed
