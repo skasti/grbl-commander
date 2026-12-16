@@ -107,7 +107,7 @@ class FileExplorerTest {
         val settings = CompletableDeferred<List<NativeRootConfiguration>>()
         Files.writeString(directories.resolve("local.nc"), "M30")
         ControllerFixture().use { fixture ->
-            val editor = Editor({ settings.await() }, MutableStateFlow(mount), fixture.owner)
+            val editor = Editor({ settings.await() }, MutableStateFlow(mount), fixture.controller)
             val stack = ScreenStack(LabelScreen("Caller"))
             editor.explorer().open(stack)
             setContent { ExplorerShell(stack) }
@@ -272,11 +272,11 @@ class FileExplorerTest {
         val valid = TestFile("valid.nc", mount, "; Program\nG0 X0")
         mount.entries = listOf(denied, unreadable, broken, valid)
         ControllerFixture().use { fixture ->
-            val program = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(mount), fixture.owner) { _, _ -> })
+            val program = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(mount), fixture.controller))
             val other = ScreenStack(LabelScreen("Other mode"))
             var active by mutableStateOf(program)
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.owner) {
+                CompositionLocalProvider(LocalController provides fixture.controller) {
                     ExplorerShell(active, listOf(program, other))
                 }
             }
@@ -371,9 +371,9 @@ class FileExplorerTest {
             TestFile("both.nc", writable, writable = true),
         )
         ControllerFixture().use { fixture ->
-            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.owner))
+            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) }
+                CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) }
             }
             for (name in listOf("folder.nc", "file.nc", "both.nc")) {
                 openProgram(name)
@@ -391,11 +391,11 @@ class FileExplorerTest {
         val file = TestFile("plate.nc", root, "\uFEFFG0X0\r\nM30\r\n", writable = true)
         root.entries = listOf(file, TestFile("broken.nc", root, readError = IOException("Missing.")))
         ControllerFixture().use { fixture ->
-            val program = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.owner))
+            val program = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
             val other = ScreenStack(LabelScreen("Other mode"))
             var active by mutableStateOf(program)
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.owner) {
+                CompositionLocalProvider(LocalController provides fixture.controller) {
                     ExplorerShell(active, listOf(program, other))
                 }
             }
@@ -480,9 +480,9 @@ class FileExplorerTest {
         ControllerFixture().use { fixture ->
             fixture.connect()
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
-            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.owner))
+            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.owner) {
+                CompositionLocalProvider(LocalController provides fixture.controller) {
                     ExplorerShell(stack, shell = ShellState("Program", "Simulated controller", "CONNECTED"))
                 }
             }
@@ -549,9 +549,9 @@ class FileExplorerTest {
         root.entries = listOf(first, second)
         val stack = ScreenStack(LabelScreen("Welcome"))
         ControllerFixture().use { fixture ->
-            Editor({ emptyList() }, MutableStateFlow(root), fixture.owner).open(stack)
+            Editor({ emptyList() }, MutableStateFlow(root), fixture.controller).open(stack)
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) }
+                CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) }
             }
             openProgram(first.name)
             awaitText(first.name)
@@ -592,8 +592,8 @@ class FileExplorerTest {
         root.entries = listOf(TestFile("broken.nc", root, readError = IOException("Missing.")), TestFile("ok.nc", root))
         ControllerFixture().use { fixture ->
             fixture.connect()
-            val stack = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(root), fixture.owner) { _, _ -> })
-            setContent { CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) } }
+            val stack = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(root), fixture.controller))
+            setContent { CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) } }
             val splash = onNodeWithContentDescription("GRBL Commander splash screen")
             for (slot in (1..8).map { "F$it" } + (2..8).map { "R$it" }) {
                 onNodeWithTag("softkey-$slot").assertIsNotEnabled()
@@ -621,9 +621,9 @@ class FileExplorerTest {
         ControllerFixture().use { fixture ->
             val stack = ScreenStack(Welcome(
                 { listOf(NativeRootConfiguration(1, "Jobs", directory.toString())) },
-                MutableStateFlow(null), fixture.owner,
-            ) { _, _ -> })
-            setContent { CompositionLocalProvider(LocalController provides fixture.owner) { ExplorerShell(stack) } }
+                MutableStateFlow(null), fixture.controller,
+            ))
+            setContent { CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) } }
             openProgram("existing.nc")
             awaitText("existing.nc")
             onNodeWithTag("softkey-R3").performClick()

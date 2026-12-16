@@ -14,6 +14,7 @@ import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
+import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.desktop.mode.manual.ManualMode
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.navigation.*
@@ -24,7 +25,7 @@ class UtilModeTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val owner = DefaultController(scope)
         try {
-            val root = Terminal(owner, DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+            val root = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
             val util = ScreenStack(root)
             val program = ScreenStack(ManualMode())
             var active by mutableStateOf(util)

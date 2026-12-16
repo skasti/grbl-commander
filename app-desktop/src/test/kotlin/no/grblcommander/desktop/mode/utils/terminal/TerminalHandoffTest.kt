@@ -6,6 +6,7 @@ import no.grblcommander.core.connection.*
 import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
+import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 
@@ -16,7 +17,7 @@ class TerminalHandoffTest {
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 val transport = ConnectionTestTransport()
                 val owner = DefaultController(scope, { _, child -> GrblMachineSession(transport, child) })
-                val terminal = Terminal(owner, DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+                val terminal = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
                 val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
                 try {
                     owner.connect(ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions()))
@@ -42,7 +43,7 @@ class TerminalHandoffTest {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val transport = ConnectionTestTransport()
             val owner = DefaultController(scope, { _, child -> GrblMachineSession(transport, child) })
-            val terminal = Terminal(owner, DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+            val terminal = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
             val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
             try {
                 owner.connect(ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions()))

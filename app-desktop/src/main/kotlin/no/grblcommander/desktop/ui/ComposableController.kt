@@ -6,18 +6,26 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.ControllerAction
+import no.grblcommander.core.controller.ControllerActionException
+import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.machine.session.MachineSnapshot
 
 /** One set of observable actions for all retained screens in a window. */
-internal class ComposableController(actual: Controller) : Controller by actual {
-    override val home = ObservableAction(actual.home)
-    override val unlock = ObservableAction(actual.unlock)
-    override val cycleStart = ObservableAction(actual.cycleStart)
-    override val feedHold = ObservableAction(actual.feedHold)
-    override val reset = ObservableAction(actual.reset)
+internal class ComposableController(
+    actual: Controller,
+    private val windowScope: CoroutineScope,
+    private val reportFailure: (String, ControllerActionException) -> Unit,
+) : Controller by actual {
+    override val home = ObservableAction("Home", actual.home)
+    override val unlock = ObservableAction("Unlock", actual.unlock)
+    override val cycleStart = ObservableAction("Cycle Start", actual.cycleStart)
+    override val feedHold = ObservableAction("Feed Hold", actual.feedHold)
+    override val reset = ObservableAction("Soft Reset", actual.reset)
 
     /** Observe once at the window root, including operation changes and expiry without a report. */
     @Composable
@@ -39,12 +47,33 @@ internal class ComposableController(actual: Controller) : Controller by actual {
         reset.refresh()
     }
 
-    internal class ObservableAction(private val actual: ControllerAction) : ControllerAction by actual {
+    internal inner class ObservableAction(
+        private val name: String,
+        private val actual: ControllerAction,
+    ) : ControllerAction by actual {
         override var enabled by mutableStateOf(actual.enabled)
             private set
 
         fun refresh() {
             enabled = actual.enabled
+        }
+
+        fun softKey(label: String = name, allowed: () -> Boolean = { true }) = SoftKeyDefinition(
+            label,
+            action = ::request,
+            enabled = { enabled && allowed() },
+            repeatable = false,
+        )
+
+        fun request() {
+            // The Skiko composition dispatcher can resume inline on a controller thread.
+            windowScope.launch(Dispatchers.Main) {
+                try {
+                    actual()
+                } catch (failure: ControllerActionException) {
+                    reportFailure(name, failure)
+                }
+            }
         }
     }
 }

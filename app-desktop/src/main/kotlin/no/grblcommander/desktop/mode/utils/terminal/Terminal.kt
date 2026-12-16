@@ -49,11 +49,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import no.grblcommander.core.connection.ControllerTraffic
 import no.grblcommander.core.connection.description
-import no.grblcommander.core.controller.Controller
-import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.desktop.DesktopConnectionSettings
-import no.grblcommander.desktop.mode.shared.ControllerCommands
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
+import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
@@ -62,10 +60,9 @@ import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
 
 /** Persistent Util root, observing the application connection rather than owning I/O. */
-class Terminal(
-    private val connection: Controller,
+internal class Terminal(
+    private val connection: ComposableController,
     private val settings: DesktopConnectionSettings,
-    reportFailure: (String, ControllerActionException) -> Unit = { _, _ -> },
 ) : Screen<Unit>(Unit) {
     internal val filters = TerminalFilters()
     internal var prompt by mutableStateOf(TextFieldValue())
@@ -98,19 +95,18 @@ class Terminal(
         BottomSoftKeySlot.F6 to SoftKeyDefinition("⏱\nTime", action = { filters.time = !filters.time }, active = { filters.time }),
         BottomSoftKeySlot.F7 to SoftKeyDefinition("↩\nBack", action = { filtersOpen = false }, repeatable = false),
     )
-    private val controls = ControllerCommands(this, reportFailure) { scope }
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to controls.key("Cycle Start", connection.cycleStart, "▶️\nCycle Start (~)") {
+                BottomSoftKeySlot.F1 to connection.cycleStart.softKey("▶️\nCycle Start (~)") {
                     terminalAllowsStart
                 },
-                BottomSoftKeySlot.F2 to controls.key("Feed Hold", connection.feedHold, "⏸️\nFeed Hold (!)"),
+                BottomSoftKeySlot.F2 to connection.feedHold.softKey("⏸️\nFeed Hold (!)"),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
             mapOf(
-                BottomSoftKeySlot.F1 to controls.key("Soft Reset", connection.reset, "🔄\nSoft Reset"),
+                BottomSoftKeySlot.F1 to connection.reset.softKey("🔄\nSoft Reset"),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("Copy selected\ntext", action = { copySelection?.invoke() }, enabled = { selectedText.isNotEmpty() && copySelection != null }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("🧹\nClear view", action = ::clearView, repeatable = false),
             ),

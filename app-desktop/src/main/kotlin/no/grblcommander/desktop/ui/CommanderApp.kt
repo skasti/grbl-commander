@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -57,7 +58,14 @@ internal fun CommanderApp(
     loadRoots: suspend () -> List<NativeRootConfiguration>,
 ) {
     LaunchedEffect(settings) { settings.presentationReady() }
-    val controller = remember(connection) { ComposableController(connection) }
+    val failures = remember(connection) { mutableStateListOf<ControllerActionFailure>() }
+    val reportFailure: (String, ControllerActionException) -> Unit = { action, failure ->
+        failures.add(ControllerActionFailure(action, failure))
+    }
+    val windowScope = rememberCoroutineScope()
+    val controller = remember(connection, windowScope) {
+        ComposableController(connection, windowScope, reportFailure)
+    }
     val connectionState = controller.observeState()
     val endpoint by connection.selectedEndpoint.collectAsState()
     val controllerRoot = remember(connection) { MutableStateFlow<Folder?>(null) }
@@ -70,16 +78,12 @@ internal fun CommanderApp(
         }
     }
     // Each application window owns one persistent ScreenStack for each UI mode.
-    val failures = remember(connection) { mutableStateListOf<ControllerActionFailure>() }
-    val reportFailure: (String, ControllerActionException) -> Unit = { action, failure ->
-        failures.add(ControllerActionFailure(action, failure))
-    }
     val stacks = remember(connection) {
         mapOf(
-            OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, controller, reportFailure)),
+            OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, controller)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
-            OperatorMode.Mdi to ScreenStack(MdiMode(controller, reportFailure)),
-            OperatorMode.Util to ScreenStack(Terminal(controller, settings, reportFailure)),
+            OperatorMode.Mdi to ScreenStack(MdiMode(controller)),
+            OperatorMode.Util to ScreenStack(Terminal(controller, settings)),
         )
     }
     var activeMode by remember { mutableStateOf(OperatorMode.Program) }

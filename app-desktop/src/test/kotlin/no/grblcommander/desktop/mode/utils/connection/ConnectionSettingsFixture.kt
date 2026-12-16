@@ -22,6 +22,7 @@ import no.grblcommander.core.connection.description
 import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
+import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
@@ -57,7 +58,7 @@ internal class ConnectionSettingsFixture : AutoCloseable {
         }
     })
     val settings = DesktopConnectionSettings(owner, ControllerSettings(storage), scope)
-    val root = Terminal(owner, settings)
+    val root = Terminal(owner.forTestWindow(scope), settings)
     val stack = ScreenStack(root)
     val draft = ControllerEndpointDraft(ControllerEndpointDraft.Transport.TCP, "localhost", "4321", postConnect = no.grblcommander.core.connection.noPostConnectActions())
     override fun close() {

@@ -12,6 +12,7 @@ import no.grblcommander.core.connection.*
 import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
+import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.*
@@ -28,7 +29,7 @@ class TerminalPerformanceTest {
         val owner = DefaultController(scope, { _, child ->
             GrblMachineSession(transport, child)
         })
-        val terminal = Terminal(owner, DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+        val terminal = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
         val stack = ScreenStack(terminal)
         try {
             setContent { MaterialTheme { AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) } } }

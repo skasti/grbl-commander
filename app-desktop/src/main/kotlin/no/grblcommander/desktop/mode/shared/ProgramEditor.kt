@@ -8,12 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
-import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.core.controller.GCodeOperation
+import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
@@ -28,9 +27,8 @@ import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
-abstract class ProgramEditor(
-    private val controller: Controller,
-    reportFailure: (String, ControllerActionException) -> Unit,
+internal abstract class ProgramEditor(
+    private val controller: ComposableController,
     private val tag: String,
 ) : Screen<Unit>(Unit) {
     protected val editor = GCodeEditor()
@@ -41,7 +39,7 @@ abstract class ProgramEditor(
     protected fun replaceSource(lines: List<String>) {
         editor.replaceSource(lines)
         operation = null
-        controlError = null
+        startError = null
     }
 
     private var operation by mutableStateOf<GCodeOperation?>(null)
@@ -49,8 +47,7 @@ abstract class ProgramEditor(
     private var fresh by mutableStateOf(false)
     private var busy by mutableStateOf(false)
     private var dispatchPaused by mutableStateOf(false)
-    private var scope: CoroutineScope? = null
-    private var controlError by mutableStateOf<String?>(null)
+    private var startError by mutableStateOf<String?>(null)
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
     protected open val programKeys: Map<RightSoftKeySlot, SoftKeyDefinition> = emptyMap()
@@ -63,19 +60,14 @@ abstract class ProgramEditor(
     }
     override val rightKeys get() = pages.keys
 
-    private val commands = ControllerCommands(this, reportFailure) {
-        controlError = null
-        scope
-    }
-
     override val bottomKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),
-        BottomSoftKeySlot.F2 to commands.key("Feed Hold", controller.feedHold, "⏸️\nFeed Hold (!)"),
-        BottomSoftKeySlot.F5 to commands.key("Home", controller.home),
-        BottomSoftKeySlot.F6 to commands.key("Unlock", controller.unlock),
-        BottomSoftKeySlot.F7 to commands.key("Soft Reset", controller.reset, "🔄\nSoft Reset"),
+        BottomSoftKeySlot.F2 to controller.feedHold.softKey("⏸️\nFeed Hold (!)"),
+        BottomSoftKeySlot.F5 to controller.home.softKey(),
+        BottomSoftKeySlot.F6 to controller.unlock.softKey(),
+        BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
 
     private val requestsRealtimeCycleStart get() =
@@ -103,11 +95,11 @@ abstract class ProgramEditor(
 
     private fun cycleStart() {
         if (screenStack.top !== this || !canCycleStart()) return
+        startError = null
         if (requestsRealtimeCycleStart) {
-            commands.run("Cycle Start", controller.cycleStart)
+            controller.cycleStart.request()
             return
         }
-        controlError = null
         try {
             val run = GCodeOperation(editor.source, commandSource ?: return)
             controller.run(run)
@@ -115,7 +107,7 @@ abstract class ProgramEditor(
             running = controller.activeOperation.value === run
             if (running) editor.readOnly = true
         } catch (failure: Exception) {
-            controlError = failure.message ?: "Unable to start program"
+            startError = failure.message ?: "Unable to start program"
         }
     }
 
@@ -135,11 +127,6 @@ abstract class ProgramEditor(
             dispatchPaused = editingLocked && progress?.dispatchPaused == true
             running = editingLocked
             editor.readOnly = readOnly || editingLocked
-        }
-        val compositionScope = rememberCoroutineScope()
-        DisposableEffect(compositionScope) {
-            scope = compositionScope
-            onDispose { scope = null }
         }
         val executingLine = progress?.executing?.takeIf { editingLocked && statusFresh && controller.activeOperation.value === run }
         val sentLine = progress?.sent?.takeIf { line ->
@@ -161,7 +148,7 @@ abstract class ProgramEditor(
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            controlError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            startError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 

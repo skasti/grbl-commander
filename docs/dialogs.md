@@ -107,7 +107,9 @@ clicks cannot complete a tool change. Realtime failures appear above it.
 
 ## Controller action failure dialogs
 
-Terminal, Program and MDI use `ControllerCommands` for [operator actions](controller.md#operator-actions).
+Terminal, Program and MDI launch [operator actions](controller.md#operator-actions)
+through `ComposableController` in the window's coroutine scope. Switching screens
+does not cancel a pending request or change where its failure appears.
 The window presents failures above the workspace. The title names the action.
 The message distinguishes an unsent command, a firmware rejection with its
 error code and an unconfirmed outcome. **F8 Dismiss** and the **OK** button
