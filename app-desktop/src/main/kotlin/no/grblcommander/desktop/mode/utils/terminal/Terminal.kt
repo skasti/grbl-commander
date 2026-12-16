@@ -55,7 +55,6 @@ import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
-import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
 
@@ -78,7 +77,6 @@ internal class Terminal(
     private var historyIndex by mutableIntStateOf(0)
     private var draft = TextFieldValue()
     private var scope: CoroutineScope? = null
-    private var terminalAllowsStart by mutableStateOf(false)
 
     private var filtersOpen by mutableStateOf(false)
     private var copySelection by mutableStateOf<(() -> Unit)?>(null)
@@ -98,9 +96,7 @@ internal class Terminal(
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to connection.cycleStart.softKey("▶️\nCycle Start (~)") {
-                    terminalAllowsStart
-                },
+                BottomSoftKeySlot.F1 to connection.cycleStart.softKey("▶️\nCycle Start (~)"),
                 BottomSoftKeySlot.F2 to connection.feedHold.softKey("⏸️\nFeed Hold (!)"),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
@@ -196,11 +192,6 @@ internal class Terminal(
         val endpoint by connection.selectedEndpoint.collectAsState()
         val active by connection.activeOperation.collectAsState()
         val statusFresh = connection.statusIsFresh()
-        SideEffect {
-            val mode = state.status?.state
-            terminalAllowsStart = statusFresh &&
-                (mode?.type == ControllerStateType.IDLE || (mode?.type == ControllerStateType.HOLD && mode.code == 0))
-        }
         val lines = history
         val list = rememberLazyListState()
         var userScrollingDown by remember { mutableStateOf(false) }

@@ -359,23 +359,24 @@ class TerminalTest {
         }
     }
 
-    @Test fun cycleStartExpiresWithoutAnotherReportOrUserInput() = runComposeUiTest {
+    @Test fun `stale status warns without disabling Cycle Start`() = runComposeUiTest {
         Fixture().use { f ->
             f.connect()
             f.transport.autoStatus = false
             host(f)
-            val start = hasTestTag("softkey-F1")
-            waitUntilExactlyOneExists(start and isEnabled(), timeoutMillis = 5_000)
-            waitUntilExactlyOneExists(start and isNotEnabled(), timeoutMillis = 6_000)
+            val stale = hasText("Machine state is stale or unavailable.")
+            waitUntilExactlyOneExists(stale, timeoutMillis = 6_000)
+            onNodeWithTag("softkey-F1").assertIsEnabled()
             onNodeWithTag("softkey-F2").assertIsEnabled()
             runBlocking { f.transport.emit("<Idle>\n") }
-            waitUntilExactlyOneExists(start and isEnabled(), timeoutMillis = 5_000)
+            waitUntilDoesNotExist(stale, timeoutMillis = 5_000)
         }
     }
 
-    @Test fun `Cycle Start is restored after acknowledged motion reaches completed feed hold`() = runComposeUiTest {
+    @Test fun `Cycle Start follows the controller action while the session checks hold completion`() = runComposeUiTest {
         Fixture().use { f ->
-            f.connect(); host(f)
+            f.connect()
+            hostApplication(f)
             onNodeWithText("▶️\nCycle Start (~)").assertExists()
             onNodeWithText("⏸️\nFeed Hold (!)").assertExists()
             onNodeWithText("⬆️\nPrev Cmd").assertExists()
@@ -398,16 +399,15 @@ class TerminalTest {
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             f.transport.statusReport = "<Hold:1|MPos:2,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Hold:1" }
-            waitUntil(timeoutMillis = 5_000) {
-                runCatching { onNodeWithTag("softkey-F1").assertIsNotEnabled() }.isSuccess
-            }
-            onNodeWithTag("softkey-F1").assertIsNotEnabled()
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-F1").performClick()
+            waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
+            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle, Hold:0 or Tool").assertIsDisplayed()
+            assertTrue(f.transport.drainWrites().all { it == "?" })
+            onNodeWithText("OK").performClick()
             f.transport.statusReport = "<Hold:0|MPos:3,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) {
-                runCatching { onNodeWithTag("softkey-F1").assertIsEnabled() }.isSuccess
-            }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Hold:0" }
             onNodeWithTag("softkey-F1").assertIsEnabled().performClick()
             assertEquals("~", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             assertTrue(f.transport.drainWrites().all { it == "?" })

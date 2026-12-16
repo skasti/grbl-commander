@@ -58,10 +58,10 @@ internal class ComposableController(
             enabled = actual.enabled
         }
 
-        fun softKey(label: String = name, allowed: () -> Boolean = { true }) = SoftKeyDefinition(
+        fun softKey(label: String = name) = SoftKeyDefinition(
             label,
             action = ::request,
-            enabled = { enabled && allowed() },
+            enabled = { enabled },
             repeatable = false,
         )
 

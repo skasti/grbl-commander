@@ -132,8 +132,7 @@ Its `observeState()` collects machine state and active operation and uses
 `rememberCurrentTime()` to detect report expiry. A `SideEffect` refreshes the
 five observable availability values. Use `controller.home.softKey()` to bind
 a non-repeating key with the action's name and availability. A custom label
-only changes the key text. Terminal adds its own Cycle Start restriction
-with the optional `allowed` predicate. Invocation always delegates to core for a fresh admission check.
+only changes the key text. Invocation always delegates to core for a fresh admission check.
 
 Ordinary predicate changes recompose the tiles without replacing their bindings
 or reconstructing their maps. When a definition/override genuinely changes,

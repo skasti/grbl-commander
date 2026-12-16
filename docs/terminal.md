@@ -34,8 +34,9 @@ and restore the unsent draft. See [command recall ingestion](#terminal-subscript
 
 ## Realtime controls and softkey pages
 
-Terminal offers [realtime Cycle Start](controller.md#operator-actions) only
-for fresh Idle or completed Hold (`Hold:0`).
+Terminal binds F1 directly to [Cycle Start](controller.md#operator-actions).
+A stale status warning leaves the key's availability up to the action.
+The session checks freshness and machine state before sending `~`.
 
 A rejected or unconfirmed operator realtime command opens an acknowledgment
 dialog with the action and reason. See [controller action failure dialogs](dialogs.md#controller-action-failure-dialogs).
