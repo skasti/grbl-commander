@@ -348,9 +348,13 @@ class TerminalTest {
             }
             onNodeWithTag("softkey-F2").performClick()
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
-            onNode(hasText("MDI") and hasClickAction()).performClick()
-            onNodeWithTag("mdi-workspace").assertIsDisplayed()
-            releaseWrite.complete(Unit)
+            try {
+                onNodeWithTag("softkey-F2").assertIsEnabled()
+                onNode(hasText("MDI") and hasClickAction()).performClick()
+                onNodeWithTag("mdi-workspace").assertIsDisplayed()
+            } finally {
+                releaseWrite.complete(Unit)
+            }
 
             waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
             onNodeWithText("OK").performClick()

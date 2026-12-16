@@ -50,6 +50,7 @@ import kotlinx.coroutines.yield
 import no.grblcommander.core.connection.ControllerTraffic
 import no.grblcommander.core.connection.description
 import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.ControllerAction
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
 import no.grblcommander.desktop.ui.components.controls.*
@@ -81,7 +82,6 @@ class Terminal(
     private var historyIndex by mutableIntStateOf(0)
     private var draft = TextFieldValue()
     private var scope: CoroutineScope? = null
-    private val realtimeBusy = mutableStateMapOf<BottomSoftKeySlot, Boolean>()
     private var terminalAllowsStart by mutableStateOf(false)
 
     private var filtersOpen by mutableStateOf(false)
@@ -102,13 +102,13 @@ class Terminal(
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1, "Cycle Start") { connection.cycleStart() } }, enabled = { connection.cycleStart.enabled && terminalAllowsStart && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
-                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2, "Feed Hold") { connection.feedHold() } }, enabled = { connection.feedHold.enabled && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime("Cycle Start", connection.cycleStart) }, enabled = { connection.cycleStart.enabled && terminalAllowsStart }, repeatable = false),
+                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime("Feed Hold", connection.feedHold) }, enabled = { connection.feedHold.enabled }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { connection.reset.enabled && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { connection.reset.enabled }, repeatable = false),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("Copy selected\ntext", action = { copySelection?.invoke() }, enabled = { selectedText.isNotEmpty() && copySelection != null }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("🧹\nClear view", action = ::clearView, repeatable = false),
             ),
@@ -130,22 +130,17 @@ class Terminal(
         if (screenStack.top === this) ControllerConnectionSettings(settings).open(this)
     }
 
-    private fun realtime(slot: BottomSoftKeySlot, name: String, action: suspend () -> RealtimeOutcome) {
-        if (realtimeBusy[slot] == true || screenStack.top !== this) return
-        realtimeBusy[slot] = true
+    private fun realtime(name: String, action: ControllerAction<RealtimeOutcome>) {
+        if (screenStack.top !== this) return
         scope?.launch(Dispatchers.Main) {
-            try {
-                reportRealtimeOutcome(name, action())
-            } finally {
-                realtimeBusy[slot] = false
-            }
-        } ?: run { realtimeBusy[slot] = false }
+            reportRealtimeOutcome(name, action())
+        }
     }
 
     private fun confirmReset() {
         if (!connection.reset.enabled || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) realtime(BottomSoftKeySlot.F1, "Soft Reset") { connection.reset() }
+            if (confirmed) realtime("Soft Reset", connection.reset)
         }
     }
 

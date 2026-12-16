@@ -35,8 +35,7 @@ and restore the unsent draft. See [command recall ingestion](#terminal-subscript
 ## Realtime controls and softkey pages
 
 Terminal offers [realtime Cycle Start](controller.md#operator-actions) only
-for fresh Idle or completed Hold (`Hold:0`). A pending request disables its
-slot. Reset requires confirmation.
+for fresh Idle or completed Hold (`Hold:0`). Reset requires confirmation.
 
 A rejected or unconfirmed operator realtime command opens an acknowledgment
 dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
@@ -61,7 +60,7 @@ navigation, and log actions.
 
 History and copy actions are enabled when there is a command to recall or text
 to copy, respectively. Realtime actions suppress keyboard repeat.
-Realtime requests reserve separate in-flight slots. Soft Reset confirmation
+Soft Reset confirmation
 warns that reset interrupts work and invalidates pending commands.
 
 ### Right softkeys

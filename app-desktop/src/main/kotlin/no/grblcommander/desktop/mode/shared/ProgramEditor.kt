@@ -55,9 +55,6 @@ abstract class ProgramEditor(
     private var busy by mutableStateOf(false)
     private var dispatchPaused by mutableStateOf(false)
     private var scope: CoroutineScope? = null
-    private var controlPending by mutableStateOf(false)
-    private var cycleStartPending by mutableStateOf(false)
-    private val controlsBusy get() = controlPending || cycleStartPending
     private var controlError by mutableStateOf<String?>(null)
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
@@ -76,29 +73,26 @@ abstract class ProgramEditor(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),
         BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.feedHold() } },
-            enabled = { controller.feedHold.enabled && !controlsBusy }, repeatable = false,
+            "⏸️\nFeed Hold (!)", action = { control("Feed Hold", controller.feedHold) },
+            enabled = { controller.feedHold.enabled }, repeatable = false,
         ),
         BottomSoftKeySlot.F5 to manualCommand("Home", controller.home),
         BottomSoftKeySlot.F6 to manualCommand("Unlock", controller.unlock),
         BottomSoftKeySlot.F7 to SoftKeyDefinition(
             "🔄\nSoft Reset", action = ::confirmReset,
-            enabled = { controller.reset.enabled && !controlsBusy }, repeatable = false,
+            enabled = { controller.reset.enabled }, repeatable = false,
         ),
     )
-
-    private var manualPending by mutableStateOf(false)
 
     private fun manualCommand(
         name: String,
         command: ControllerAction<CommandAcknowledgment>,
     ) = SoftKeyDefinition(
         name,
-        enabled = { command.enabled && !controlsBusy && !manualPending },
+        enabled = { command.enabled },
         repeatable = false,
         action = {
             scope?.launch(Dispatchers.Main.immediate) {
-                manualPending = true
                 controlError = null
                 try {
                     val reply = command()
@@ -106,8 +100,6 @@ abstract class ProgramEditor(
                 } catch (failure: Exception) {
                     ensureActive()
                     controlError = "$name failed or outcome unknown. ${failure.message.orEmpty()}"
-                } finally {
-                    manualPending = false
                 }
             }
         },
@@ -118,9 +110,9 @@ abstract class ProgramEditor(
 
     private fun canCycleStart(): Boolean =
         if (requestsRealtimeCycleStart) {
-            controller.cycleStart.enabled && !cycleStartPending
+            controller.cycleStart.enabled
         } else {
-            !controlsBusy && startBlockReason(connectionState) == null
+            startBlockReason(connectionState) == null
         }
 
     private fun startBlockReason(state: MachineSnapshot): String? = when {
@@ -139,7 +131,7 @@ abstract class ProgramEditor(
     private fun cycleStart() {
         if (screenStack.top !== this || !canCycleStart()) return
         if (requestsRealtimeCycleStart) {
-            control("Cycle Start", cycleStarting = true) { controller.cycleStart() }
+            control("Cycle Start", controller.cycleStart)
             return
         }
         controlError = null
@@ -157,23 +149,17 @@ abstract class ProgramEditor(
     private fun confirmReset() {
         if (!controller.reset.enabled || screenStack.top !== this) return
         controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) control("Soft Reset") { controller.reset() }
+            if (confirmed) control("Soft Reset", controller.reset)
         }
     }
 
-    private fun control(name: String, cycleStarting: Boolean = false, action: suspend () -> RealtimeOutcome) {
+    private fun control(name: String, action: ControllerAction<RealtimeOutcome>) {
         val activeScope = scope ?: return
-        val pending = if (cycleStarting) cycleStartPending else controlsBusy
-        if (pending || screenStack.top !== this) return
-        if (cycleStarting) cycleStartPending = true else controlPending = true
+        if (screenStack.top !== this) return
         controlError = null
         // The Skiko composition dispatcher can resume inline on a controller thread.
         activeScope.launch(Dispatchers.Main) {
-            try {
-                reportRealtimeOutcome(name, action())
-            } finally {
-                if (cycleStarting) cycleStartPending = false else controlPending = false
-            }
+            reportRealtimeOutcome(name, action())
         }
     }
 

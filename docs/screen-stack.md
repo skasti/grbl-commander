@@ -208,7 +208,7 @@ consumes their key-up events, even for blank/disabled slots, before workspace
 children can process them. Definitions default to repeatable key-down activation. `repeatable = false`
 consumes repeated key-downs until physical release. Terminal realtime actions use
 this option. The shell remembers physical keys across navigation, preventing held
-keys from activating a replacement binding. Owners also guard in-flight requests.
+keys from activating a replacement binding. Pending realtime requests do not lock softkey slots.
 Hardware-panel integration is planned and should use the same slot activation function.
 
 Inherited definitions follow the same reactive rules. An inactive stack

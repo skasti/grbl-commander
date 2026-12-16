@@ -8,6 +8,7 @@ import androidx.compose.ui.text.TextRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.controller.GCodeOperation
@@ -447,6 +448,24 @@ class MdiModeTest {
             assertEquals("\u0018", fixture.nextCommand())
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             onNodeWithText("Controller reset is required before sending commands.").assertDoesNotExist()
+        }
+    }
+
+    @Test fun feedHoldCanBeRequestedWhileCycleStartIsStillWriting() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.report("<Hold:0>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            val releaseStart = CompletableDeferred<Unit>()
+            fixture.transport.onWrite = { if (it == "~") releaseStart.await() }
+            try {
+                onNodeWithTag("softkey-F1").performClick()
+                assertEquals("~", fixture.nextCommand())
+                onNodeWithTag("softkey-F2").assertIsEnabled().performClick()
+            } finally {
+                releaseStart.complete(Unit)
+            }
+            assertEquals("!", fixture.nextCommand())
         }
     }
 

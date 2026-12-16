@@ -90,12 +90,12 @@ line near the center of the editor. R6 and R7 toggle the executing and sent mark
 F2 sends Feed Hold. F1 requests realtime Cycle Start when the machine reports
 Hold or the editor’s active operation has paused dispatch. This includes an eligible
 Idle after an external Cycle Start lets the firmware drain its queued moves.
-F1 is disabled during Run and while a Cycle Start request is pending.
+F1 is disabled during Run. Feed Hold remains available while a realtime
+Cycle Start request is pending. The session serializes the writes.
 Controller, the operation and the session validate realtime requests.
 
 F3 and F4 are empty. F5 Home requests `$H` and F6 Unlock requests `$X` through
 the Controller's [operator actions](controller.md#operator-actions).
-The editor disables both keys while a manual request or realtime control is pending.
 [Session alarm rules](grbl-session.md#alarms-and-command-correlation) still apply.
 Firmware checks the configuration and interlocks. Acknowledgment alone does
 not establish homing or alarm clearance. Neither action triggers another request.
