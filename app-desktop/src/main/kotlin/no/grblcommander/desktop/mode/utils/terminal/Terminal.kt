@@ -110,7 +110,7 @@ class Terminal(
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
             mapOf(
-                BottomSoftKeySlot.F1 to controls.resetKey(connection.reset),
+                BottomSoftKeySlot.F1 to controls.key("Soft Reset", connection.reset, "🔄\nSoft Reset"),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("Copy selected\ntext", action = { copySelection?.invoke() }, enabled = { selectedText.isNotEmpty() && copySelection != null }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("🧹\nClear view", action = ::clearView, repeatable = false),
             ),

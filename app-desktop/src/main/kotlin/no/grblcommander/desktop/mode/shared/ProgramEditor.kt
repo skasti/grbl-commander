@@ -75,7 +75,7 @@ abstract class ProgramEditor(
         BottomSoftKeySlot.F2 to commands.key("Feed Hold", controller.feedHold, "⏸️\nFeed Hold (!)"),
         BottomSoftKeySlot.F5 to commands.key("Home", controller.home),
         BottomSoftKeySlot.F6 to commands.key("Unlock", controller.unlock),
-        BottomSoftKeySlot.F7 to commands.resetKey(controller.reset),
+        BottomSoftKeySlot.F7 to commands.key("Soft Reset", controller.reset, "🔄\nSoft Reset"),
     )
 
     private val requestsRealtimeCycleStart get() =

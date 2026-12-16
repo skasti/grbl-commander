@@ -392,7 +392,7 @@ class MdiModeTest {
         }
     }
 
-    @Test fun `MDI shows rejection and requires confirmation before an interrupting reset`() = runAtScreenshotSizes { screenshot ->
+    @Test fun `MDI shows rejection and a single Reset press interrupts an active operation`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             openMdi(fixture)
             saveLine("N70 G0 X1")
@@ -412,14 +412,7 @@ class MdiModeTest {
             assertEquals("N70 G0 X1\n", fixture.nextCommand())
             val reset = onNodeWithTag("softkey-F7")
             onNodeWithTag("gcode-input").assertDoesNotExist()
-            reset.performClick()
-            onNodeWithText("Reset controller?").assertExists()
-            screenshot("mdi-reset-confirmation")
-            onNodeWithTag("softkey-F8").performClick()
-            assertTrue(fixture.transport.drainWrites().all { it == "?" })
-
-            reset.performClick()
-            onNodeWithTag("softkey-F1").performClick()
+            reset.assertIsEnabled().performClick()
             assertEquals("\u0018", fixture.nextCommand())
             waitUntilExactlyOneExists(hasText("Interrupted · completion unknown", substring = true), timeoutMillis = 5_000)
             waitUntil(timeoutMillis = 5_000) {
@@ -443,8 +436,7 @@ class MdiModeTest {
             screenshot("mdi-start-blocked")
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
 
-            onNodeWithTag("softkey-F7").performClick()
-            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("softkey-F7").performKeyInput { pressKey(Key.F7) }
             assertEquals("\u0018", fixture.nextCommand())
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             onNodeWithText("Controller reset is required before sending commands.").assertDoesNotExist()

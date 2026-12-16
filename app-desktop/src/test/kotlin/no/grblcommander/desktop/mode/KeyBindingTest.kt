@@ -50,7 +50,6 @@ class KeyBindingTest {
                 assertFalse(activateSoftKey({ f.util }, BottomSoftKeySlot.F8))
             }
             onNodeWithTag("softkey-F3").performClick() // OK filter, never Reset.
-            onNodeWithText("Reset controller?").assertDoesNotExist()
             assertTrue(f.transport.drainWrites().all { it == "?" }) // No realtime action leaked.
             onNodeWithTag("keypad-CODE-next").performClick()
             onNodeWithTag("keypad-NUM+-next").performClick()

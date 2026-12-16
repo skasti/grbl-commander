@@ -35,7 +35,7 @@ and restore the unsent draft. See [command recall ingestion](#terminal-subscript
 ## Realtime controls and softkey pages
 
 Terminal offers [realtime Cycle Start](controller.md#operator-actions) only
-for fresh Idle or completed Hold (`Hold:0`). Reset requires confirmation.
+for fresh Idle or completed Hold (`Hold:0`).
 
 A rejected or unconfirmed operator realtime command opens an acknowledgment
 dialog with the action and reason. See [controller action failure dialogs](dialogs.md#controller-action-failure-dialogs).
@@ -51,7 +51,7 @@ navigation, and log actions.
 
 | Bottom softkey | Page 1 | Page 2 |
 | --- | --- | --- |
-| F1 | ▶️ Cycle Start. Sends `~` when [core admission](controller.md#operator-actions) permits it. | 🔄 Soft Reset. Asks for confirmation before resetting the controller. |
+| F1 | ▶️ Cycle Start. Sends `~` when [core admission](controller.md#operator-actions) permits it. | 🔄 Soft Reset. Resets the controller immediately. |
 | F2 | ⏸️ Feed Hold. Sends `!` to pause motion. | Copy selected text from the log. |
 | F3 | ⬆️ Prev Cmd. Recall the previous command. | 🧹 Clear view. Clear the displayed log. |
 | F4 | ⬇️ Next Cmd. Move forward through command history. | |
@@ -60,8 +60,7 @@ navigation, and log actions.
 
 History and copy actions are enabled when there is a command to recall or text
 to copy, respectively. Realtime actions suppress keyboard repeat.
-Soft Reset confirmation
-warns that reset interrupts work and invalidates pending commands.
+Soft Reset interrupts active work and invalidates pending commands.
 
 ### Right softkeys
 

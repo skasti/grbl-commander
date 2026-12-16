@@ -267,7 +267,7 @@ class TerminalTest {
         }
     }
 
-    @Test fun `realtime controls use correct shared path without a status key and Reset requires confirmation`() = runComposeUiTest {
+    @Test fun `realtime controls use the shared path and one press on page two sends Soft Reset`() = runComposeUiTest {
         Fixture().use { f ->
             host(f)
             onNodeWithTag("softkey-F1").assertIsNotEnabled()
@@ -282,13 +282,9 @@ class TerminalTest {
             assertEquals("~", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             onNodeWithTag("softkey-F8").performClick()
             onNodeWithTag("softkey-F1").performClick()
-            onNodeWithText("Reset controller?").assertExists()
-            onNodeWithTag("softkey-F8").performClick()
-            assertTrue(f.transport.drainWrites().all { it == "?" })
-            onNodeWithTag("softkey-F1").performClick()
-            onNodeWithTag("softkey-F1").performClick()
             assertEquals("\u0018", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.resetInProgress }
+            assertTrue(f.transport.drainWrites().all { it == "?" })
             runOnIdle { assertSame(f.terminal, f.util.top) }
         }
     }

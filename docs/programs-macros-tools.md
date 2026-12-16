@@ -100,7 +100,7 @@ the Controller's [operator actions](controller.md#operator-actions).
 Firmware checks the configuration and interlocks. Acknowledgment alone does
 not establish homing or alarm clearance. Neither action triggers another request.
 
-F7 opens Soft Reset confirmation. A confirmed reset interrupts the operation.
+F7 sends Soft Reset immediately and interrupts the active operation.
 Starting another run requires an explicit Cycle Start.
 
 A failed controller action opens an acknowledgment
