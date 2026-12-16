@@ -25,6 +25,7 @@ import no.grblcommander.machine.session.CommunicationEvent
 class TerminalTest {
     private fun ComposeUiTest.host(f: Fixture) {
         setContent {
+            f.controller.observeState()
             MaterialTheme { AppShell(ShellState.startup(), { f.util }) { ScreenStackHost(f.util) } }
         }
     }
@@ -273,7 +274,7 @@ class TerminalTest {
             onNodeWithTag("softkey-F2").assertIsNotEnabled()
             onNodeWithText("❔\nStatus (?)").assertDoesNotExist()
             f.connect()
-            waitUntil(timeoutMillis = 5_000) { f.util.softKeyDefinition(BottomSoftKeySlot.F2)!!.enabled() }
+            waitUntilExactlyOneExists(hasTestTag("softkey-F2") and isEnabled(), timeoutMillis = 5_000)
             f.transport.drainWrites()
             onNodeWithTag("softkey-F2").performClick()
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })

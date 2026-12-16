@@ -19,7 +19,7 @@ import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.core.connection.description
-import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
@@ -42,7 +42,7 @@ internal class ConnectionSettingsFixture : AutoCloseable {
     val transports = java.util.concurrent.CopyOnWriteArrayList<ConnectionTestTransport>()
     val awaitEntered = AtomicInteger()
     var releaseClose: CompletableDeferred<Unit>? = null
-    val owner = Controller(scope, { _, child ->
+    val owner = DefaultController(scope, { _, child ->
         val transport = ConnectionTestTransport().apply { autoStatus = this@ConnectionSettingsFixture.autoStatus }
         transports += transport
         val session = GrblMachineSession(
@@ -57,7 +57,7 @@ internal class ConnectionSettingsFixture : AutoCloseable {
         }
     })
     val settings = DesktopConnectionSettings(owner, ControllerSettings(storage), scope)
-    val root = Terminal(settings)
+    val root = Terminal(owner, settings)
     val stack = ScreenStack(root)
     val draft = ControllerEndpointDraft(ControllerEndpointDraft.Transport.TCP, "localhost", "4321", postConnect = no.grblcommander.core.connection.noPostConnectActions())
     override fun close() {

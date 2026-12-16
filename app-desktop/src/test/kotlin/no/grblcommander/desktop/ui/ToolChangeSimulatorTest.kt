@@ -21,6 +21,7 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.ControllerSettings
 import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.core.filesystem.NativeRootSettings
@@ -97,7 +98,7 @@ class ToolChangeSimulatorTest {
             val job = SupervisorJob()
             val scope = CoroutineScope(job + Dispatchers.Default)
             val changes = ManualToolChangeHost()
-            val controller = Controller(scope, onToolChange = changes::show)
+            val controller = DefaultController(scope, onToolChange = changes::show)
             val roots = NativeRootSettings(ConfigurationFile("native-roots.json", directory))
             val connection = ControllerSettings(ConfigurationFile("connection.json", directory))
             val settings = DesktopConnectionSettings(controller, connection, scope)

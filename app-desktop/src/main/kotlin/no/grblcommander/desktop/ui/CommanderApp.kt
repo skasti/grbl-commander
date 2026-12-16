@@ -58,8 +58,8 @@ internal fun CommanderApp(
     loadRoots: suspend () -> List<NativeRootConfiguration>,
 ) {
     LaunchedEffect(settings) { settings.presentationReady() }
-    val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
-    rememberCurrentTime()
+    val controller = remember(connection) { ComposableController(connection) }
+    val connectionState = controller.observeState()
     val endpoint by connection.selectedEndpoint.collectAsState()
     val controllerRoot = remember(connection) { MutableStateFlow<Folder?>(null) }
     LaunchedEffect(connection) {
@@ -77,15 +77,15 @@ internal fun CommanderApp(
     }
     val stacks = remember(connection) {
         mapOf(
-            OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, connection, reportRealtimeOutcome)),
+            OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, controller, reportRealtimeOutcome)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
-            OperatorMode.Mdi to ScreenStack(MdiMode(connection, reportRealtimeOutcome)),
-            OperatorMode.Util to ScreenStack(Terminal(settings, reportRealtimeOutcome)),
+            OperatorMode.Mdi to ScreenStack(MdiMode(controller, reportRealtimeOutcome)),
+            OperatorMode.Util to ScreenStack(Terminal(controller, settings, reportRealtimeOutcome)),
         )
     }
     var activeMode by remember { mutableStateOf(OperatorMode.Program) }
 
-    val toolDialog = toolChanges.rememberDialog(connection, reportRealtimeOutcome)
+    val toolDialog = toolChanges.rememberDialog(controller, reportRealtimeOutcome)
     val failure = realtimeFailures.firstOrNull()
     val overlay = remember(failure) {
         failure?.let {
@@ -95,7 +95,7 @@ internal fun CommanderApp(
         }
     } ?: toolDialog
 
-    CompositionLocalProvider(LocalController provides connection) {
+    CompositionLocalProvider(LocalController provides controller) {
         MaterialTheme(colorScheme = darkColorScheme()) {
             AppShell(
                 state = ShellState.startup().copy(

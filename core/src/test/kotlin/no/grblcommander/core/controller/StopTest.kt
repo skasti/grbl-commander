@@ -1,6 +1,15 @@
 package no.grblcommander.core.controller
 
 import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -13,26 +22,17 @@ import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 
 class StopTest {
     private fun scenario(
         status: String = "<Idle|FW:grblHAL>",
         onToolChange: ((String?, Deferred<RealtimeOutcome>) -> Unit)? = null,
-        block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit,
+        block: suspend CoroutineScope.(DefaultController, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
             val transport = ConnectionTestTransport().apply { statusReport = status }
             val session = GrblMachineSession(transport, this, handshakeTimeout = 1.seconds)
-            val controller = Controller(this, onToolChange = onToolChange)
+            val controller = DefaultController(this, onToolChange = onToolChange)
             try {
                 controller.connect(session)
                 block(controller, transport)

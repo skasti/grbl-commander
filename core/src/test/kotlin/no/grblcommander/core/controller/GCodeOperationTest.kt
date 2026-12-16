@@ -1,6 +1,10 @@
 package no.grblcommander.core.controller
 
 import java.time.Instant
+import kotlin.test.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -11,15 +15,11 @@ import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
-import kotlin.test.*
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
 
 class GCodeOperationTest {
-    private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
+    private fun scenario(block: suspend CoroutineScope.(DefaultController, ConnectionTestTransport) -> Unit) = runBlocking {
         withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
-            val controller = Controller(this)
+            val controller = DefaultController(this)
             val transport = ConnectionTestTransport()
             try {
                 controller.connect(GrblMachineSession(transport, this))

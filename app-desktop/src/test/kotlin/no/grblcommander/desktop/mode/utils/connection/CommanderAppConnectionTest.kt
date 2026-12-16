@@ -18,7 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.connection.ControllerEndpointDraft
 import no.grblcommander.core.connection.ControllerSettings
-import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
 import no.grblcommander.desktop.ui.CommanderApp
@@ -74,7 +74,7 @@ class CommanderAppConnectionTest {
 
     @Test fun `startup storage failure stays in settings and leaves machine disconnected`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val owner = Controller(scope, { _, _ -> error("A storage failure must not open a session") })
+        val owner = DefaultController(scope, { _, _ -> error("A storage failure must not open a session") })
         val settings = DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage(failRead = true)), scope)
         try {
             setContent { CommanderApp(owner, settings) { emptyList() } }
@@ -99,7 +99,7 @@ class CommanderAppConnectionTest {
             ControllerSettings(storage).save(ControllerEndpointDraft(ControllerEndpointDraft.Transport.TCP, "localhost", "1234"))
         }
         var attempts = 0
-        val owner = Controller(scope, { _, _ -> attempts++; error("Startup endpoint unavailable") })
+        val owner = DefaultController(scope, { _, _ -> attempts++; error("Startup endpoint unavailable") })
         val settings = DesktopConnectionSettings(owner, ControllerSettings(storage), scope)
         try {
             setContent { CommanderApp(owner, settings) { emptyList() } }
@@ -122,7 +122,7 @@ class CommanderAppConnectionTest {
     @Test fun `gear selects Util and invalid form stays on same stack across modes without opening transport`() = runAtScreenshotSizes { screenshot ->
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var opened = 0
-        val owner = Controller(scope, { _, _ -> opened++; error("Invalid form must not open transport") })
+        val owner = DefaultController(scope, { _, _ -> opened++; error("Invalid form must not open transport") })
         try {
             val settings = DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope)
             setContent { CommanderApp(owner, settings) { emptyList() } }

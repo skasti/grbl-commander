@@ -19,9 +19,9 @@ import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 
 class ControllerTest {
-    private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
+    private fun scenario(block: suspend CoroutineScope.(DefaultController, ConnectionTestTransport) -> Unit) = runBlocking {
         withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
-            val controller = Controller(this)
+            val controller = DefaultController(this)
             val transport = ConnectionTestTransport()
             try {
                 controller.connect(GrblMachineSession(transport, this))
@@ -362,7 +362,7 @@ class ControllerTest {
     @Test fun rejectsStaleBusyAndUnsynchronizedSessionWithoutConsumingOperation() = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
             var clockOffset = 10.seconds
-            val controller = Controller(this, now = { Instant.now().plus(clockOffset.toJavaDuration()) })
+            val controller = DefaultController(this, now = { Instant.now().plus(clockOffset.toJavaDuration()) })
             val transport = ConnectionTestTransport()
             val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
             try {

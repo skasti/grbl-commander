@@ -49,6 +49,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import no.grblcommander.core.connection.ControllerTraffic
 import no.grblcommander.core.connection.description
+import no.grblcommander.core.controller.Controller
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
 import no.grblcommander.desktop.ui.components.controls.*
@@ -62,10 +63,10 @@ import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Persistent Util root, observing the application connection rather than owning I/O. */
 class Terminal(
+    private val connection: Controller,
     private val settings: DesktopConnectionSettings,
     private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
 ) : Screen<Unit>(Unit) {
-    private val connection get() = settings.connection
     internal val filters = TerminalFilters()
     internal var prompt by mutableStateOf(TextFieldValue())
     internal var localError by mutableStateOf<String?>(null)
@@ -81,9 +82,7 @@ class Terminal(
     private var draft = TextFieldValue()
     private var scope: CoroutineScope? = null
     private val realtimeBusy = mutableStateMapOf<BottomSoftKeySlot, Boolean>()
-    private var cycleStartEnabled by mutableStateOf(false)
-    private var holdEnabled by mutableStateOf(false)
-    private var resetEnabled by mutableStateOf(false)
+    private var terminalAllowsStart by mutableStateOf(false)
 
     private var filtersOpen by mutableStateOf(false)
     private var copySelection by mutableStateOf<(() -> Unit)?>(null)
@@ -103,13 +102,13 @@ class Terminal(
     private val bottomPages = SoftKeyPages(
         pages = listOf(
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1, "Cycle Start") { connection.cycleStart() } }, enabled = { cycleStartEnabled && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
-                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2, "Feed Hold") { connection.feedHold() } }, enabled = { holdEnabled && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("▶️\nCycle Start (~)", action = { realtime(BottomSoftKeySlot.F1, "Cycle Start") { connection.cycleStart() } }, enabled = { connection.cycleStart.enabled && terminalAllowsStart && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
+                BottomSoftKeySlot.F2 to SoftKeyDefinition("⏸️\nFeed Hold (!)", action = { realtime(BottomSoftKeySlot.F2, "Feed Hold") { connection.feedHold() } }, enabled = { connection.feedHold.enabled && realtimeBusy[BottomSoftKeySlot.F2] != true }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("⬆️\nPrev Cmd", action = { browseHistory(-1) }, enabled = { !submitting && historyIndex > 0 }),
                 BottomSoftKeySlot.F4 to SoftKeyDefinition("⬇️\nNext Cmd", action = { browseHistory(1) }, enabled = { !submitting && historyIndex < commands.size }),
             ),
             mapOf(
-                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { resetEnabled && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
+                BottomSoftKeySlot.F1 to SoftKeyDefinition("🔄\nSoft Reset", action = ::confirmReset, enabled = { connection.reset.enabled && realtimeBusy[BottomSoftKeySlot.F1] != true }, repeatable = false),
                 BottomSoftKeySlot.F2 to SoftKeyDefinition("Copy selected\ntext", action = { copySelection?.invoke() }, enabled = { selectedText.isNotEmpty() && copySelection != null }, repeatable = false),
                 BottomSoftKeySlot.F3 to SoftKeyDefinition("🧹\nClear view", action = ::clearView, repeatable = false),
             ),
@@ -220,10 +219,8 @@ class Terminal(
         val statusFresh = connection.statusIsFresh()
         SideEffect {
             val mode = state.status?.state
-            cycleStartEnabled = connection.cycleStart.enabled && statusFresh &&
+            terminalAllowsStart = statusFresh &&
                 (mode?.type == ControllerStateType.IDLE || (mode?.type == ControllerStateType.HOLD && mode.code == 0))
-            holdEnabled = connection.feedHold.enabled
-            resetEnabled = connection.reset.enabled
         }
         val lines = history
         val list = rememberLazyListState()

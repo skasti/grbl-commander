@@ -124,12 +124,15 @@ and is disabled. There is no visibility flag. Disabled labelled definitions
 retain their content. `SoftKeyModifier` transforms a definition, typically with
 `copy`, preserving callbacks and predicates unless explicitly replaced.
 Screens should create definitions once and let predicates read instance state.
-Terminal and the shared Program/MDI editor collect Controller state and the
-active operation in their content. They use `rememberCurrentTime()` to recheck
-freshness even when reports stop. A `SideEffect` copies the resulting
-[operator action](controller.md#operator-actions) availability into observable
-screen properties read by the retained predicates. Reading `enabled` alone
-does not subscribe Compose to changes.
+
+`CommanderApp` remembers one `ComposableController` per controller in the window.
+It passes that instance to Program, MDI, Terminal and `LocalController`.
+The wrapper delegates to the core [Controller](controller.md#operator-actions).
+Its `observeState()` collects machine state and active operation and uses
+`rememberCurrentTime()` to detect report expiry. A `SideEffect` refreshes the
+five observable availability values. A retained predicate can read
+`controller.home.enabled` directly and combine it with screen-specific
+restrictions. Invocation always delegates to core for a fresh admission check.
 
 Ordinary predicate changes recompose the tiles without replacing their bindings
 or reconstructing their maps. When a definition/override genuinely changes,

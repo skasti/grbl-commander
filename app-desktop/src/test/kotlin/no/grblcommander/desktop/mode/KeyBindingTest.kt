@@ -24,9 +24,10 @@ class KeyBindingTest {
     @Test fun `only the active screen handles keys and mode switches preserve each editor`() = runComposeUiTest {
         Fixture().use { f ->
             f.connect()
-            val mdi = ScreenStack(MdiMode(f.owner))
+            val mdi = ScreenStack(MdiMode(f.controller))
             var active by mutableStateOf(f.util)
             setContent {
+                f.controller.observeState()
                 MaterialTheme {
                     AppShell(ShellState.startup(), { active }) { ScreenStackHost(listOf(f.util, mdi), active) }
                 }

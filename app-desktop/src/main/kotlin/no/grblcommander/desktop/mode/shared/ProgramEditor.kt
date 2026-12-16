@@ -53,11 +53,6 @@ abstract class ProgramEditor(
     private var connectionState by mutableStateOf(controller.state.value)
     private var fresh by mutableStateOf(false)
     private var busy by mutableStateOf(false)
-    private var homeEnabled by mutableStateOf(false)
-    private var unlockEnabled by mutableStateOf(false)
-    private var resumeEnabled by mutableStateOf(false)
-    private var holdEnabled by mutableStateOf(false)
-    private var resetEnabled by mutableStateOf(false)
     private var dispatchPaused by mutableStateOf(false)
     private var scope: CoroutineScope? = null
     private var controlPending by mutableStateOf(false)
@@ -82,13 +77,13 @@ abstract class ProgramEditor(
         ),
         BottomSoftKeySlot.F2 to SoftKeyDefinition(
             "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.feedHold() } },
-            enabled = { holdEnabled && !controlsBusy }, repeatable = false,
+            enabled = { controller.feedHold.enabled && !controlsBusy }, repeatable = false,
         ),
-        BottomSoftKeySlot.F5 to manualCommand("Home", controller.home) { homeEnabled },
-        BottomSoftKeySlot.F6 to manualCommand("Unlock", controller.unlock) { unlockEnabled },
+        BottomSoftKeySlot.F5 to manualCommand("Home", controller.home),
+        BottomSoftKeySlot.F6 to manualCommand("Unlock", controller.unlock),
         BottomSoftKeySlot.F7 to SoftKeyDefinition(
             "🔄\nSoft Reset", action = ::confirmReset,
-            enabled = { resetEnabled && !controlsBusy }, repeatable = false,
+            enabled = { controller.reset.enabled && !controlsBusy }, repeatable = false,
         ),
     )
 
@@ -97,10 +92,9 @@ abstract class ProgramEditor(
     private fun manualCommand(
         name: String,
         command: ControllerAction<CommandAcknowledgment>,
-        enabled: () -> Boolean,
     ) = SoftKeyDefinition(
         name,
-        enabled = { enabled() && !controlsBusy && !manualPending },
+        enabled = { command.enabled && !controlsBusy && !manualPending },
         repeatable = false,
         action = {
             scope?.launch(Dispatchers.Main.immediate) {
@@ -124,7 +118,7 @@ abstract class ProgramEditor(
 
     private fun canCycleStart(): Boolean =
         if (requestsRealtimeCycleStart) {
-            resumeEnabled && !cycleStartPending
+            controller.cycleStart.enabled && !cycleStartPending
         } else {
             !controlsBusy && startBlockReason(connectionState) == null
         }
@@ -195,11 +189,6 @@ abstract class ProgramEditor(
         SideEffect {
             connectionState = currentConnection
             fresh = statusFresh
-            homeEnabled = controller.home.enabled
-            unlockEnabled = controller.unlock.enabled
-            resumeEnabled = controller.cycleStart.enabled
-            holdEnabled = controller.feedHold.enabled
-            resetEnabled = controller.reset.enabled
             busy = active != null
             dispatchPaused = editingLocked && progress?.dispatchPaused == true
             running = editingLocked

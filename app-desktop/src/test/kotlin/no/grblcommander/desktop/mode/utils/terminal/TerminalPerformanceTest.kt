@@ -9,7 +9,7 @@ import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.*
-import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
 import no.grblcommander.desktop.ui.layout.AppShell
@@ -25,10 +25,10 @@ class TerminalPerformanceTest {
     @Test fun `production buffers remain responsive with 10000 rows and sustained traffic`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val transport = ConnectionTestTransport()
-        val owner = Controller(scope, { _, child ->
+        val owner = DefaultController(scope, { _, child ->
             GrblMachineSession(transport, child)
         })
-        val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+        val terminal = Terminal(owner, DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
         val stack = ScreenStack(terminal)
         try {
             setContent { MaterialTheme { AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) } } }

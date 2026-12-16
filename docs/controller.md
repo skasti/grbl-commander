@@ -22,7 +22,8 @@ permanently retire the buffer, and local disposal sends no realtime control.
 
 ## Session and execution ownership
 
-The public `Controller` owns one machine session. `state` publishes the
+The `Controller` interface exposes the application’s machine connection.
+`DefaultController` owns one machine session. `state` publishes the
 session's `MachineSnapshot`, including connection health and the timestamp of
 the last observation. `statusIsFresh()` requires a connected snapshot with a
 [fresh observation](grbl-session.md#status-freshness).
@@ -56,7 +57,10 @@ winning admission and leaves an admitted handshake running.
 
 ### Operator actions
 
-Each Controller exposes callable `ControllerAction<T>` properties. For example,
+The `ControllerAction<T>` interface exposes read-only availability and a
+suspending call. `DefaultController` evaluates availability on demand. The
+[desktop wrapper](screen-stack.md#screen-owned-softkey-contract) exposes an
+observable presentation of that value through the same interface. For example,
 `controller.home.enabled` reads current availability and `controller.home()`
 suspends for a reply. Reading availability reserves nothing. Invocation checks
 admission again against the current session before sending.
