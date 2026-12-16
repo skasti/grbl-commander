@@ -409,6 +409,8 @@ class MdiModeTest {
             fixture.report("<Idle>")
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             start.performClick()
+            assertEquals("\n", fixture.nextCommand())
+            fixture.receive("ok")
             assertEquals("N70 G0 X1\n", fixture.nextCommand())
             val reset = onNodeWithTag("softkey-F7")
             onNodeWithTag("gcode-input").assertDoesNotExist()

@@ -69,6 +69,8 @@ class WorkflowTest {
         transport.emit("<Check>\n")
         controller.state.first { it.reportSequence > sequence }
         val checkCommand = async { controller.executeLine("G4 P0") }
+        assertEquals("\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertTrue(checkCommand.await().accepted)

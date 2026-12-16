@@ -78,6 +78,7 @@ class GrblMachineSession(
     // All lease state is guarded by gate. A normal read owns reads through decoding.
     private var transportLease: ExclusiveTransportLease? = null
     private var pending: Pending? = null
+    private var lastLineRejected = false
     @Volatile private var commandEpoch = 0L
     private var blockingAlarmLatched = false
     private var resetClearedAlarmCode: Int? = null
@@ -154,34 +155,49 @@ class GrblMachineSession(
             expectedEpoch ?: commandEpoch
         }
         return normalCommands.withLock {
-            val request = Pending()
-            var locallyRejected = false
-            try {
-                writes.withLock {
-                    currentCoroutineContext().ensureActive()
-                    synchronized(gate) {
-                        checkNormalCommands()
-                        if (epoch != commandEpoch) {
-                            throw CommandCorrelationException("Line invalidated before transmission")
-                        }
-                        pending = request
-                        request.transmissionStarted = true
-                    }
-                    try {
-                        writeObserved(bytes, CommunicationEvent.Category.COMMAND)
-                    } catch (error: Throwable) {
-                        locallyRejected = error is IllegalArgumentException
-                        if (!locallyRejected) onUncertainWrite()
-                        throw error
-                    }
-                    onSent()
-                }
-                request.response.await()
-            } catch (error: Throwable) {
-                if (!transport.isConnected) terminate(error)
-                else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
-                throw error
+            // grblHAL processes blank lines and $ commands even with a latched parser error.
+            val first = command.firstOrNull { it != ' ' }
+            if (first != null && first != '$' && synchronized(gate) { lastLineRejected }) {
+                val clear = exchangeLine(GrblProtocol.encodeCommand(""), epoch)
+                if (!clear.accepted) throw IOException("Cannot clear previous error (error:${clear.errorCode}); command not sent")
             }
+            exchangeLine(bytes, epoch, onUncertainWrite, onSent)
+        }
+    }
+
+    private suspend fun exchangeLine(
+        bytes: ByteArray,
+        epoch: Long,
+        onUncertainWrite: () -> Unit = {},
+        onSent: () -> Unit = {},
+    ): CommandAcknowledgment {
+        val request = Pending()
+        var locallyRejected = false
+        try {
+            writes.withLock {
+                currentCoroutineContext().ensureActive()
+                synchronized(gate) {
+                    checkNormalCommands()
+                    if (epoch != commandEpoch) {
+                        throw CommandCorrelationException("Line invalidated before transmission")
+                    }
+                    pending = request
+                    request.transmissionStarted = true
+                }
+                try {
+                    writeObserved(bytes, CommunicationEvent.Category.COMMAND)
+                } catch (error: Throwable) {
+                    locallyRejected = error is IllegalArgumentException
+                    if (!locallyRejected) onUncertainWrite()
+                    throw error
+                }
+                onSent()
+            }
+            return request.response.await()
+        } catch (error: Throwable) {
+            if (!transport.isConnected) terminate(error)
+            else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
+            throw error
         }
     }
 
@@ -647,6 +663,7 @@ class GrblMachineSession(
         }
         discardPending(CommandCorrelationException("Startup banner invalidated the outstanding line"))
         blockingAlarmLatched = false
+        lastLineRejected = false
         unownedAcknowledgment = false
         mutableState.value = state.value.withoutObservations().copy(
             lastMessage = line,
@@ -779,6 +796,7 @@ class GrblMachineSession(
             return
         }
         pending = null
+        lastLineRejected = errorCode != null
         refreshSynchronization()
         request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList()), state.value.reportSequence))
     }
