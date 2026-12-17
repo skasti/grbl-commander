@@ -74,9 +74,10 @@ runs.
 
 ## grblHAL controller storage
 
-`Controller.discoverStorage()` returns session-bound `Folder` roots. The
-backend in `filesystem.grbl` implements listing and metadata through the same
-session used by the application. Each `list()` returns immediate children of
+`Controller.discoverStorage()` returns session-bound `Folder` roots. In
+`filesystem.grbl`, `GrblFolder` and `GrblFile` delegate I/O to their
+`GrblFileSystem`, which coordinates the listing and transfer providers
+on the application's machine session. Each `list()` returns immediate children of
 the selected folder. Returned handles keep their immediate parent and retain
 the observed name and byte size. grblHAL's listing has no modification time.
 A file with an `UNUSABLE` marker still appears by its reported name.
