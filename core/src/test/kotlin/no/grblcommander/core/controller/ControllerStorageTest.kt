@@ -64,7 +64,7 @@ class ControllerStorageTest {
         assertEquals(FileExtension("txt"), readme.extension)
         assertEquals(4_294_967_295L, readme.size)
         assertNull(readme.modifiedAt)
-        assertEquals(Permissions(read = false, write = false, delete = false), readme.permissions)
+        assertEquals(Permissions(read = true, write = false, delete = false), readme.permissions)
 
         val nested = async { jobs.list() }
         transport.reply("\$PWD", "[CWD:/]")
@@ -76,6 +76,7 @@ class ControllerStorageTest {
         assertIs<Folder>(empty)
         assertSame(jobs, empty.folder)
         assertSame(jobs, part.folder)
+        assertEquals(Permissions(read = true, write = false, delete = false), part.permissions)
         assertEquals("empty", empty.name)
 
         val emptyList = async { empty.list() }
@@ -88,7 +89,6 @@ class ControllerStorageTest {
 
         assertFailsWith<NotImplementedError> { root.createFolder("unused") }
         assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { root.createFile("unused") }.kind)
-        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { readme.load() }.kind)
         assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { readme.save(byteArrayOf()) }.kind)
         assertFailsWith<NotImplementedError> { readme.delete() }
         assertTrue(transport.drainWrites().all { it == "?" })

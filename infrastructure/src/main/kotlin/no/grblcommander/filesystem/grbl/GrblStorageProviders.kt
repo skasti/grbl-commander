@@ -4,19 +4,18 @@ import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.FileSystemEntry
 
 internal interface ListProvider {
-    suspend fun mounts(epoch: Long): List<GrblStorageReports.Mount>
+    suspend fun roots(epoch: Long): List<String>
     fun supports(path: String): Boolean
     suspend fun list(folder: GrblFolder, epoch: Long): List<FileSystemEntry>
 }
 
 internal interface FileReader {
-    fun supports(mount: GrblStorageReports.Mount): Boolean
-    fun supports(path: String): Boolean
-    suspend fun read(mount: GrblStorageReports.Mount, path: String, epoch: Long): ByteArray
+    fun supports(file: GrblFile): Boolean
+    suspend fun read(file: GrblFile, epoch: Long): ByteArray
 }
 
 internal interface FileWriter {
-    fun supports(mount: GrblStorageReports.Mount): Boolean
+    fun supportsPath(path: String): Boolean
     fun supports(name: String, target: String): Boolean
     suspend fun write(folder: GrblFolder, name: String, content: ByteArray, replace: Boolean): File
 }

@@ -9,7 +9,6 @@ import no.grblcommander.machine.session.SESSION_TEST_TIMEOUT
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GrblFileSystemTest {
@@ -29,7 +28,7 @@ class GrblFileSystemTest {
         scenario("[NEWOPT:$options]\n[PLUGIN:$plugin]\n") { filesystem ->
             val root = filesystem.discoverRoots().single()
             val file = assertProgramListing(root, 42)
-            assertFalse(file.permissions.read)
+            assertEquals(plugin == "SDCARD v1.13", file.permissions.read)
             assertEquals(writable, root.permissions.write)
             assertEquals(writable, file.permissions.write)
         }

@@ -9,7 +9,6 @@ import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
 import no.grblcommander.filesystem.grbl.GrblStorageReports
 import no.grblcommander.filesystem.grbl.ListProvider
 import no.grblcommander.filesystem.grbl.VfsListing
-import no.grblcommander.filesystem.grbl.verifyMount
 import no.grblcommander.machine.session.MachineSession
 
 internal class YModemWriter(
@@ -18,27 +17,31 @@ internal class YModemWriter(
     private val lister: ListProvider,
     private val maxLength: Int,
 ) : FileWriter {
-    override fun supports(mount: GrblStorageReports.Mount) = mount.isFatFs
+    override fun supportsPath(path: String) = lister !is VfsListing || lister.mountFor(path)?.isFatFs == true
 
     override fun supports(name: String, target: String): Boolean =
+        supportsPath(target) && validNameAndPath(name, target)
+
+    private fun validNameAndPath(name: String, target: String) =
         name.isNotBlank() && name.first() != ' ' && name.last() !in ". " &&
             name.none { it in "/:*?\"<>|" } && target.all { it.code in 32..126 && it != '\\' } &&
             ':' !in target && target.length <= maxLength
 
     override suspend fun write(folder: GrblFolder, name: String, content: ByteArray, replace: Boolean): File {
         val path = folder.childPath(name)
-        if (!supports(name, path)) {
-            throw GrblStorageException(Kind.INVALID_PATH, "Cannot write controller path: $path")
-        }
-        if (!replace && lister is VfsListing && !GrblStorageReports.canReportFile(path, name)) {
-            throw GrblStorageException(
-                Kind.INVALID_PATH,
-                "Cannot create $path because the controller may omit an existing file from its listing",
-            )
+        if (!replace) {
+            if (!supports(name, path)) {
+                throw GrblStorageException(Kind.INVALID_PATH, "Cannot create controller path: $path")
+            }
+            if (lister is VfsListing && !GrblStorageReports.canReportFile(path, name)) {
+                throw GrblStorageException(
+                    Kind.INVALID_PATH,
+                    "Cannot create $path because the controller may omit an existing file from its listing",
+                )
+            }
         }
 
         val epoch = session.normalCommandEpoch
-        if (lister is VfsListing) session.verifyMount(folder.mount, path, epoch)
         val listing = lister.list(folder, epoch)
         val existing = listing.firstOrNull { it.name.equals(name, ignoreCase = true) }
         if (!replace && existing != null) {

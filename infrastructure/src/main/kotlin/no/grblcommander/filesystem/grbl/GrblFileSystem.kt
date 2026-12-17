@@ -44,16 +44,22 @@ class GrblFileSystem(private val session: MachineSession) {
         plugins.find { it.name == "FS stream" } ?: plugins.find { it.name == "SDCARD" }
     } ?: unsupportedStorage(info)
     private val lister = getLister(plugin)
-    private val fileReader = getReader(plugin)
+    private val readers = getReaders(plugin)
     private val fileWriter = getWriter(plugin)
 
     private fun getLister(plugin: FirmwarePlugin): ListProvider =
         if (plugin.name == "FS stream") VfsListing(session) else SdListing(session)
 
-    private fun getReader(plugin: FirmwarePlugin): FileReader? {
-        if (!info.enabled(OptionKey.YModem) || plugin != FirmwarePlugin("FS stream", "1.17")) return null
-        return YModemReader(session, ymodem)
+    private fun getReaders(plugin: FirmwarePlugin): List<FileReader> = buildList {
+        if (lister is VfsListing && plugin.version == "1.17") {
+            if (info.enabled(OptionKey.YModem)) add(YModemReader(ymodem, lister))
+            add(TextFileReader(session))
+        } else if (plugin == FirmwarePlugin("SDCARD", "1.13")) {
+            add(TextFileReader(session))
+        }
     }
+
+    internal fun readerFor(file: GrblFile) = readers.firstOrNull { it.supports(file) }
 
     private fun getWriter(plugin: FirmwarePlugin): FileWriter? {
         if (!info.enabled(OptionKey.YModem)) return null
@@ -83,20 +89,17 @@ class GrblFileSystem(private val session: MachineSession) {
     suspend fun discoverRoots(): List<Folder> = discoverRoots(parent = null)
 
     private suspend fun discoverRoots(parent: Folder?): List<Folder> = directoryAccess.withLock {
-        val epoch = session.normalCommandEpoch
-        val paths = lister.mounts(epoch)
-        val hasMountedRoot = paths.any { it.path == "/" }
-        paths.map { mount -> GrblFolder(this, mount.path, mount.path, parent, mount, hasMountedRoot) }
+        lister.roots(session.normalCommandEpoch).map { path -> GrblFolder(this, path, path, parent) }
     }
 
-    internal fun folderPermissions(path: String, mount: GrblStorageReports.Mount): Permissions {
+    internal fun folderPermissions(path: String): Permissions {
         val canList = lister.supports(path)
-        return Permissions(read = canList, write = canList && fileWriter?.supports(mount) == true, delete = false)
+        return Permissions(read = canList, write = canList && fileWriter?.supportsPath(path) == true, delete = false)
     }
 
-    internal fun filePermissions(folder: GrblFolder, name: String, path: String) = Permissions(
-        read = fileReader?.supports(folder.mount) == true && fileReader.supports(path),
-        write = folder.permissions.write && fileWriter?.supports(name, path) == true,
+    internal fun filePermissions(file: GrblFile) = Permissions(
+        read = file.reader != null,
+        write = file.folder.permissions.write && fileWriter?.supports(file.name, file.path) == true,
         delete = false,
     )
 
@@ -104,14 +107,14 @@ class GrblFileSystem(private val session: MachineSession) {
         lister.list(folder, session.normalCommandEpoch)
     }
 
-    internal suspend fun readFile(folder: GrblFolder, path: String): ByteArray = directoryAccess.withLock {
-        val reader = fileReader?.takeIf { it.supports(folder.mount) } ?: unsupportedTransfer("Reading")
-        reader.read(folder.mount, path, session.normalCommandEpoch)
+    internal suspend fun readFile(file: GrblFile): ByteArray = directoryAccess.withLock {
+        val reader = file.reader ?: unsupportedTransfer("Reading")
+        reader.read(file, session.normalCommandEpoch)
     }
 
     internal suspend fun writeFile(folder: GrblFolder, name: String, content: ByteArray, replace: Boolean): File =
         directoryAccess.withLock {
-            val writer = fileWriter?.takeIf { it.supports(folder.mount) } ?: unsupportedTransfer("Writing")
+            val writer = fileWriter ?: unsupportedTransfer("Writing")
             writer.write(folder, name, content, replace)
         }
 

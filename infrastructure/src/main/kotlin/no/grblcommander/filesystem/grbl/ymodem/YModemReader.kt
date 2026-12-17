@@ -1,21 +1,13 @@
 package no.grblcommander.filesystem.grbl.ymodem
 
 import no.grblcommander.filesystem.grbl.FileReader
-import no.grblcommander.filesystem.grbl.GrblStorageException
-import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
-import no.grblcommander.filesystem.grbl.GrblStorageReports
-import no.grblcommander.filesystem.grbl.verifyMount
-import no.grblcommander.machine.session.MachineSession
+import no.grblcommander.filesystem.grbl.GrblFile
+import no.grblcommander.filesystem.grbl.VfsListing
 
-internal class YModemReader(private val session: MachineSession, private val ymodem: GrblYModem) : FileReader {
-    override fun supports(mount: GrblStorageReports.Mount) = mount.isFatFs || mount.isLittleFs
-    override fun supports(path: String) = ymodem.supportsReceivePath(path)
+internal class YModemReader(private val ymodem: GrblYModem, private val lister: VfsListing) : FileReader {
+    override fun supports(file: GrblFile) = supportsPath(file.path) && ymodem.supportsReceivePath(file.path)
 
-    override suspend fun read(mount: GrblStorageReports.Mount, path: String, epoch: Long): ByteArray {
-        if (!supports(path)) {
-            throw GrblStorageException(Kind.INVALID_PATH, "Cannot read controller path: $path")
-        }
-        session.verifyMount(mount, path, epoch)
-        return ymodem.receive(path, epoch)
-    }
+    private fun supportsPath(path: String) = lister.mountFor(path)?.let { it.isFatFs || it.isLittleFs } == true
+
+    override suspend fun read(file: GrblFile, epoch: Long) = ymodem.receive(file.path, epoch)
 }

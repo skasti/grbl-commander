@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
@@ -92,6 +93,127 @@ class GrblFileTransferTest {
     }
 
     @Test
+    fun sdDumpAcceptsAttachedAcknowledgmentsWithoutRelisting() =
+        scenario(plugin = "SDCARD v1.13", ymodem = false) {
+            val file = file()
+            val listings = peer.listings
+            for (program in listOf("", "M30", "G0\r", "G0\n", "G0\r\n", "ok\r\nerror:1\n<Idle>\rG1\r\n")) {
+                val read = async { file.load() }
+                peer.expectText("\$F<=/part.nc\n")
+                peer.emit("${program}ok\r\n")
+                assertContentEquals(program.encodeToByteArray(), read.await())
+            }
+            assertEquals(listings, peer.listings)
+        }
+
+    @Test
+    fun unencodableFilePathsRejectBothOperationsBeforeTransfer() {
+        for (plugin in listOf("SDCARD v1.13", "FS stream v1.17")) {
+            scenario(plugin = plugin) {
+                peer.listing = "[FILE:/part?.nc|SIZE:3|UNUSABLE]\r\n"
+                val file = file()
+                assertFalse(file.permissions.read)
+                assertFalse(file.permissions.write)
+                assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.load() }.kind)
+                assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.save(byteArrayOf()) }.kind)
+                peer.assertNoTransferWrites()
+            }
+        }
+    }
+
+    @Test
+    fun unencodableFolderRejectsListingAndCreationBeforeChangingDirectory() = scenario {
+        peer.listing = "[FILE:/bad?/part.nc|SIZE:1]\r\n"
+        val folder = assertIs<Folder>(root().list().single())
+        assertFalse(folder.permissions.read)
+        assertFalse(folder.permissions.write)
+        assertEquals(Kind.INVALID_PATH, assertFailsWith<GrblStorageException> { folder.list() }.kind)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { folder.createFile("new.nc") }.kind)
+        assertEquals("/", peer.cwd)
+        peer.assertNoTransferWrites()
+    }
+
+    @Test
+    fun textReaderFindsTheSuffixAcrossEveryTrailerSplit() = scenario(plugin = "SDCARD v1.13") {
+        val file = file()
+        val trailer = "ok\r\n"
+        for (split in 1..3) {
+            val read = async { file.load() }
+            peer.expectText("\$F<=/part.nc\n")
+            peer.emit("M30o" + trailer.take(split))
+            peer.emit(trailer.drop(split))
+            assertEquals("M30o", read.await().decodeToString())
+            assertTrue(session.executeLine("\$G").accepted)
+        }
+    }
+
+    @Test
+    fun sdDumpTimeoutRestartsOnEachFragment() = scenario(plugin = "SDCARD v1.13") {
+        val file = file()
+        val read = async { file.load() }
+        peer.expectText("\$F<=/part.nc\n")
+        for (fragment in listOf("A", "o", "k\r", "\n")) {
+            delay(150.milliseconds)
+            peer.emit(fragment)
+        }
+        assertContentEquals("A".encodeToByteArray(), read.await())
+    }
+
+    @Test
+    fun textDumpNeverReturnsPartialDataOnTimeoutOrRejection() {
+        for (response in listOf("error:61\r\n", "ABCok\r\nX", "G0 X1\r\n", "")) {
+            scenario(plugin = "SDCARD v1.13") {
+                val file = file()
+                val read = async { assertFailsWith<GrblStorageException> { file.load() } }
+                peer.expectText("\$F<=/part.nc\n")
+                if (response.isNotEmpty()) peer.emit(response)
+                assertEquals(Kind.TRANSFER_FAILED, read.await().kind)
+                assertFalse(peer.isConnected)
+                assertFailsWith<IOException> { session.executeLine("\$I") }
+                peer.assertNoTransferWrites()
+            }
+        }
+    }
+
+    @Test
+    fun cancelledSdDumpDrainsPayloadOrPartialTrailerBeforeNextCommand() = scenario(plugin = "SDCARD v1.13") {
+        val file = file()
+        for (split in listOf(1, 5)) {
+            val response = "ABCok\r\n"
+            val read = async { file.load() }
+            peer.expectText("\$F<=/part.nc\n")
+            peer.emitAndAwaitRead(response.take(split))
+            read.cancel()
+            assertNull(withTimeoutOrNull(40.milliseconds) { read.join() })
+            assertIs<RealtimeOutcome.Unavailable>(session.sendRealtime(RealtimeCommand.STATUS_QUERY))
+            assertFailsWith<IOException> { session.executeLine("\$G") }
+            peer.emit(response.drop(split))
+            read.join()
+            assertTrue(read.isCancelled)
+
+            val next = async { session.executeLine("\$I") }
+            peer.expectText("\$I\n")
+            peer.emit("[VER:test]\r\n")
+            assertNull(withTimeoutOrNull(40.milliseconds) { next.join() })
+            peer.emit("ok\r\n")
+            assertTrue(next.await().accepted)
+        }
+    }
+
+    @Test
+    fun stalledSdCleanupClosesSessionBeforeHandback() = scenario(plugin = "SDCARD v1.13") {
+        val file = file()
+        val read = async { file.load() }
+        peer.expectText("\$F<=/part.nc\n")
+        peer.emitAndAwaitRead("Aok")
+        read.cancelAndJoin()
+        assertTrue(read.isCancelled)
+        assertFalse(peer.isConnected)
+        assertFailsWith<IOException> { session.executeLine("\$I") }
+        peer.assertNoTransferWrites()
+    }
+
+    @Test
     fun sdCard113CreatesAndReplacesFiles() = legacyWriteScenario("SDCARD v1.13")
 
     @Test
@@ -110,9 +232,11 @@ class GrblFileTransferTest {
     private fun legacyWriteScenario(plugin: String) = scenario(plugin = plugin) {
         val root = root()
         val oldFile = assertIs<File>(root.list().single())
-        assertFalse(oldFile.permissions.read)
+        assertEquals(plugin == "SDCARD v1.13", oldFile.permissions.read)
         assertTrue(oldFile.permissions.write)
-        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { oldFile.load() }.kind)
+        if (plugin == "SDCARD v1.14") {
+            assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { oldFile.load() }.kind)
+        }
         assertEquals(Kind.FILE_EXISTS, assertFailsWith<GrblStorageException> { root.createFile("PART.NC") }.kind)
         assertEquals(
             Kind.INVALID_PATH,
@@ -267,23 +391,29 @@ class GrblFileTransferTest {
     }
 
     @Test
-    fun requiresAdvertisedYModemAndKeepsVirtualRootReadOnly() = scenario(ymodem = false) {
+    fun fsStreamWithoutYModemReadsTextAndKeepsVirtualRootReadOnly() = scenario(ymodem = false) {
         assertFailsWith<NotImplementedError> { filesystem.root.createFile("new.nc") }
         val file = file()
-        assertFalse(file.permissions.read)
+        assertTrue(file.permissions.read)
         assertFalse(file.permissions.write)
-        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.load() }.kind)
+        val read = async { file.load() }
+        peer.expectText("\$F<=/part.nc\n")
+        peer.emit("M30\r\nok\r\n")
+        assertEquals("M30\r\n", read.await().decodeToString())
         assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.save(byteArrayOf()) }.kind)
         peer.assertNoTransferWrites()
     }
 
     @Test
-    fun posixFsAdvertisedYModemDoesNotEstablishBytePreservingTransfers() = scenario {
+    fun posixFsUsesTextEvenWithAdvertisedYModem() = scenario {
         peer.mount = "PosixFs"
         val file = file()
-        assertFalse(file.permissions.read)
+        assertTrue(file.permissions.read)
         assertFalse(file.permissions.write)
-        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.load() }.kind)
+        val read = async { file.load() }
+        peer.expectText("\$F<=/part.nc\n")
+        peer.emit("G0\r\nM30\r\nok\r\n")
+        assertEquals("G0\r\nM30\r\n", read.await().decodeToString())
         assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.save(byteArrayOf(1)) }.kind)
         peer.assertNoTransferWrites()
     }
@@ -312,11 +442,71 @@ class GrblFileTransferTest {
     }
 
     @Test
-    fun retainedFileRejectsChangedMountBeforeLeasing() = scenario {
+    fun yModemUsesReportedPathComponentsForNestedVolumes() = scenario {
+        peer.additionalMounts = "[FS:LittleFS@/jobs]\r\n[FS:PosixFs@/jobs/tmp]\r\n"
+        val root = filesystem.discoverRoots().first { it.name == "/" }
+        peer.listing = "[FILE:/jobs/tmp/part.nc|SIZE:1]\r\n[FILE:/jobs-old/part.nc|SIZE:1]\r\n"
+        val folders = root.list().filterIsInstance<Folder>().associateBy { it.name }
+        val jobs = folders.getValue("jobs")
+        assertFalse(jobs.permissions.write)
+        assertTrue(folders.getValue("jobs-old").permissions.write)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { jobs.createFile("new.nc") }.kind)
+
+        peer.listing = "[FILE:/jobs/tmp/part.nc|SIZE:1]\r\n[FILE:/jobs/part.nc|SIZE:1]\r\n"
+        val entries = jobs.list()
+        val program = entries.filterIsInstance<File>().single()
+        assertTrue(program.permissions.read)
+        assertFalse(program.permissions.write)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { program.save(byteArrayOf()) }.kind)
+
+        peer.listing = "[FILE:/jobs/tmp/part.nc|SIZE:1]\r\n"
+        val temp = entries.filterIsInstance<Folder>().single()
+        val text = assertIs<File>(temp.list().single())
+        assertTrue(text.permissions.read)
+        assertFalse(text.permissions.write)
+        val dump = async { text.load() }
+        peer.expectText("\$F<=/jobs/tmp/part.nc\n")
+        peer.emit("M30\r\nok\r\n")
+        assertEquals("M30\r\n", dump.await().decodeToString())
+        peer.assertNoTransferWrites()
+
+        val read = async { program.load() }
+        peer.startRead("/jobs/part.nc", 0)
+        peer.emit(packet(1, byteArrayOf(), 128))
+        peer.expectControl(ACK)
+        peer.emit(EOT)
+        peer.expectControl(ACK)
+        assertContentEquals(byteArrayOf(), read.await())
+    }
+
+    @Test
+    fun rediscoveryUpdatesNewHandlesWithoutGrantingOldOnesMoreAccess() = scenario {
+        peer.additionalMounts = "[FS:LittleFS@/jobs]\r\n"
+        peer.listing = "[FILE:/jobs/part.nc|SIZE:1]\r\n"
+        val jobs = filesystem.discoverRoots().single { it.name == "/jobs" }
+        val program = assertIs<File>(jobs.list().single())
+        assertFalse(program.permissions.write)
+        peer.additionalMounts = "[FS:FatFs@/jobs]\r\n"
+        val refreshed = filesystem.discoverRoots().single { it.name == "/jobs" }
+        assertTrue(refreshed.permissions.write)
+        assertTrue(refreshed.list().single().permissions.write)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { program.save(byteArrayOf()) }.kind)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { jobs.createFile("new.nc") }.kind)
+        assertEquals(2, peer.mountQueries)
+        peer.assertNoTransferWrites()
+    }
+
+    @Test
+    fun yModemUsesDiscoveryPermissionsAndReportsMissingTargets() = scenario {
         val file = file()
-        peer.mount = "PosixFs"
-        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { file.load() }.kind)
-        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { file.save(byteArrayOf(1)) }.kind)
+        val read = async { assertFailsWith<GrblStorageException> { file.load() } }
+        peer.expectText("\$YUP=/part.nc\n")
+        peer.emit("error:61\r\n")
+        assertEquals(Kind.MEDIA_ERROR, read.await().kind)
+
+        peer.listing = ""
+        assertEquals(Kind.FILE_NOT_FOUND, assertFailsWith<GrblStorageException> { file.save(byteArrayOf()) }.kind)
+        assertEquals(1, peer.mountQueries)
         peer.assertNoTransferWrites()
     }
 
@@ -353,13 +543,19 @@ class GrblFileTransferTest {
     private class Peer(private val plugin: String, private val ymodem: Boolean) : MachineTransport {
         private val input = Channel<ByteArray>(Channel.UNLIMITED)
         private val transferWrites = Channel<ByteArray>(Channel.UNLIMITED)
+        private val consumed = Channel<ByteArray>(Channel.CONFLATED)
         private var pending = byteArrayOf()
         private var offset = 0
         private var connected = false
         override val isConnected get() = connected
         var cwd = "/"
             private set
+        var listings = 0
+            private set
+        var mountQueries = 0
+            private set
         var mount = "FatFs"
+        var additionalMounts = ""
         var status = "<Idle|MPos:0,0,0>"
         var listing = "[FILE:/part.nc|SIZE:1]\r\n"
 
@@ -383,6 +579,7 @@ class GrblFileTransferTest {
             val count = minOf(37, pending.size - offset, buffer.size)
             pending.copyInto(buffer, startIndex = offset, endIndex = offset + count)
             offset += count
+            if (offset == pending.size) consumed.trySend(pending)
             return count
         }
 
@@ -390,13 +587,19 @@ class GrblFileTransferTest {
             val text = bytes.decodeToString()
             when {
                 text == "?" -> emit("$status\r\n")
-                text == "\$FI\n" -> emit("[FS:$mount@/]\r\nok\r\n")
+                text == "\$FI\n" -> {
+                    mountQueries++
+                    emit("[FS:$mount@/]\r\n${additionalMounts}ok\r\n")
+                }
                 text == "\$PWD\n" -> emit("[CWD:$cwd]\r\nok\r\n")
                 text.startsWith("\$CWD=") -> {
                     cwd = text.substringAfter('=').trimEnd()
                     emit("ok\r\n")
                 }
-                text == "\$F+\n" -> emit("${listing}ok\r\n")
+                text == "\$F+\n" -> {
+                    listings++
+                    emit("${listing}ok\r\n")
+                }
                 text == "\$G\n" -> emit("ok\r\n")
                 else -> transferWrites.send(bytes.copyOf())
             }
@@ -410,6 +613,12 @@ class GrblFileTransferTest {
         suspend fun emit(text: String) = emit(text.encodeToByteArray())
         suspend fun emit(vararg controls: Int) = emit(ByteArray(controls.size) { controls[it].toByte() })
         suspend fun emit(bytes: ByteArray) = input.send(bytes)
+
+        suspend fun emitAndAwaitRead(text: String) {
+            val bytes = text.encodeToByteArray()
+            emit(bytes)
+            while (consumed.receive() !== bytes) continue
+        }
 
         suspend fun expectText(text: String) = assertEquals(text, transferWrites.receive().decodeToString())
         suspend fun expectControl(byte: Int) = assertContentEquals(byteArrayOf(byte.toByte()), transferWrites.receive())

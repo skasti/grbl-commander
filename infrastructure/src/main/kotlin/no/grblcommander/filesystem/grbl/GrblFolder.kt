@@ -10,13 +10,14 @@ internal class GrblFolder(
     val path: String,
     override val name: String,
     override val folder: Folder?,
-    val mount: GrblStorageReports.Mount,
-    val hasMountedRoot: Boolean,
 ) : Folder {
     override val modifiedAt = null
-    override val permissions = fileSystem.folderPermissions(path, mount)
+    override val permissions = fileSystem.folderPermissions(path)
 
-    override suspend fun list(): List<FileSystemEntry> = fileSystem.list(this)
+    override suspend fun list(): List<FileSystemEntry> {
+        if (!permissions.read) throw GrblStorageException(Kind.INVALID_PATH, "Cannot list controller folder: $path")
+        return fileSystem.list(this)
+    }
 
     fun childPath(name: String) = path.trimEnd('/') + "/" + name
 
@@ -32,7 +33,7 @@ internal class GrblFolder(
             val name = parts.first()
             if (name !in children) {
                 children[name] = if (parts.size > 1 || size == null) {
-                    GrblFolder(fileSystem, prefix + name, name, this, mount, hasMountedRoot)
+                    GrblFolder(fileSystem, prefix + name, name, this)
                 } else {
                     GrblFile(name, size, this)
                 }
@@ -41,8 +42,10 @@ internal class GrblFolder(
         return children.values.toList()
     }
 
-    override suspend fun createFile(name: String, content: ByteArray): File =
-        fileSystem.writeFile(this, name, content, replace = false)
+    override suspend fun createFile(name: String, content: ByteArray): File {
+        if (!permissions.write) throw GrblStorageException(Kind.UNSUPPORTED, "Cannot create files in $path")
+        return fileSystem.writeFile(this, name, content, replace = false)
+    }
 
     override suspend fun createFolder(name: String): Folder =
         throw NotImplementedError("Creating controller folders is not implemented")
