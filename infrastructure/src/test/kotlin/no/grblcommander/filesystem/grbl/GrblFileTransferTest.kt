@@ -91,7 +91,22 @@ class GrblFileTransferTest {
     }
 
     @Test
-    fun legacyCreatesAndReplacesFilesUsingBinaryHandshake() = scenario(legacy = true) {
+    fun sdCard113CreatesAndReplacesFiles() = legacyWriteScenario("SDCARD v1.13")
+
+    @Test
+    fun sdCard114CreatesAndReplacesFiles() = legacyWriteScenario("SDCARD v1.14")
+
+    @Test
+    fun unknownFsStreamVersionAllowsBrowsingOnly() = scenario(plugin = "FS stream v1.99") {
+        val file = file()
+        assertFalse(file.permissions.read)
+        assertFalse(file.permissions.write)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.load() }.kind)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.save(byteArrayOf()) }.kind)
+        peer.assertNoTransferWrites()
+    }
+
+    private fun legacyWriteScenario(plugin: String) = scenario(plugin = plugin) {
         val root = root()
         val oldFile = assertIs<File>(root.list().single())
         assertFalse(oldFile.permissions.read)
@@ -305,13 +320,13 @@ class GrblFileTransferTest {
     }
 
     private fun scenario(
-        legacy: Boolean = false,
+        plugin: String = "FS stream v1.17",
         ymodem: Boolean = true,
         timeout: Duration = 5.seconds,
         test: suspend Fixture.() -> Unit,
     ) = runBlocking {
         withTimeout(timeout) {
-            val peer = Peer(legacy, ymodem)
+            val peer = Peer(plugin, ymodem)
             val session = GrblMachineSession(peer, this)
             try {
                 session.connect()
@@ -334,7 +349,7 @@ class GrblFileTransferTest {
         suspend fun file() = assertIs<File>(root().list().single())
     }
 
-    private class Peer(private val legacy: Boolean, private val ymodem: Boolean) : MachineTransport {
+    private class Peer(private val plugin: String, private val ymodem: Boolean) : MachineTransport {
         private val input = Channel<ByteArray>(Channel.UNLIMITED)
         private val transferWrites = Channel<ByteArray>(Channel.UNLIMITED)
         private var pending = byteArrayOf()
@@ -349,8 +364,7 @@ class GrblFileTransferTest {
 
         override suspend fun connect() {
             connected = true
-            val plugin = if (legacy) "SDCARD v1.14" else "FS stream v1.17"
-            val option = if (legacy) "SD" else "FS"
+            val option = if (plugin.startsWith("SDCARD")) "SD" else "FS"
             val options = if (ymodem) "$option,YM" else option
             emit("[NEWOPT:$options]\r\n[PLUGIN:$plugin]\r\n")
         }

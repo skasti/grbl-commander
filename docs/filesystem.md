@@ -83,15 +83,23 @@ A file with an `UNUSABLE` marker still appears by its reported name.
 
 | Observed plugin | Root discovery | Directory listings | Transfer candidates with `YM` |
 | --- | --- | --- | --- |
-| `FS stream v1.17` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | Read FatFs and LittleFS via `$YUP`. Create and replace on FatFs mounts. |
-| `SDCARD v1.14` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children | Create and replace on the SD volume. |
+| `FS stream` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | v1.17 only. Read FatFs and LittleFS via `$YUP`. Create and replace on FatFs mounts. |
+| `SDCARD` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children | v1.13 and v1.14 only. Create and replace on the SD volume. |
 
-Selection uses [passive firmware observations](grbl-session.md#firmware-information).
-The `SD`, `FS` and `YM` options are hints and may vary by build. The adapter
-requires a recognized plugin and version and observes actual command replies
-independently. Use the post-connect extended firmware query if the session
-lacks a plugin observation. Discovery sends no build-information query and
-does not mount media.
+For each discovery, `GrblFileSystem` selects its listing provider by plugin
+name from [session observations](grbl-session.md#firmware-information).
+It prefers `FS stream` if both names appear. An unfamiliar version can
+browse if the commands and replies match the listing protocol. The `SD`,
+`FS` and `YM` options alone cannot identify that protocol. If the session
+lacks plugin information, request extended firmware information and reopen
+the Controller folder. Discovery sends no build-information query and does
+not mount media.
+
+Each volume has independent optional file reader and writer providers.
+Transfers require the versions and mounts listed above and the `YM` option.
+A missing transfer provider leaves browsing available. In particular,
+SDCARD with `YM` can receive a file from the host without supporting
+`File.load()`.
 
 With `FS stream`, the firmware's `$650` bit 2 selects hierarchical listing.
 The adapter accepts absolute paths and directory records with size `-1`, and
@@ -182,7 +190,8 @@ storage compatibility require separate hardware verification.
 
 Protocol references are the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c),
 [grblHAL VFS at `977ba560`](https://github.com/grblHAL/core/blob/977ba560ee0742a86615e58f0330b19a3f828f00/vfs.c),
-[legacy SD plugin at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c)
+[SDCARD v1.13 at `0000e2e3`](https://github.com/grblHAL/Plugin_SD_card/blob/0000e2e3105ed2502b392d34084695847467c925/sdcard.c),
+[SDCARD v1.14 at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/sdcard.c)
 and the [FlexiHAL VFS compatibility reference at `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/vfs.c).
 Transfer framing and timeout behavior come from [YModem at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/ymodem.c)
 and [YModem at `80087b68`](https://github.com/grblHAL/Plugin_SD_card/blob/80087b688fd06c7dfdd8f79b07cbc35ae9bb68fa/ymodem.c).
