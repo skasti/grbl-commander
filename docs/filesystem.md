@@ -9,9 +9,10 @@ backend interprets names and locations.
 `Folder.list()` returns immediate files and folders. `Folder.createFile()`
 creates a file with the supplied bytes, which default to empty.
 `Folder.createFolder()` creates an empty subfolder. Both create a direct child
-and fail if an entry already exists with that name. `File.load()` reads all
-bytes, `save()` replaces an existing file's contents, and `delete()` removes
-the file. Operations suspend and report failures as exceptions. A successful
+and fail if an entry already exists with that name. `File.load()` reads the
+contents exposed by the backend, including any [controller text
+conversion](#controller-text-programs). `save()` replaces an existing file's
+contents, and `delete()` removes the file. Operations suspend and report failures as exceptions. A successful
 empty listing describes an accessible folder with no visible entries.
 Implementations can reject operations they do not support.
 
@@ -84,7 +85,7 @@ A file with an `UNUSABLE` marker still appears by its reported name.
 
 | Observed plugin | Root discovery | Directory listings | Transfer candidates |
 | --- | --- | --- | --- |
-| `FS stream` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | v1.17 with `YM` only. Read FatFs and LittleFS via `$YUP`. Create and replace on FatFs mounts. |
+| `FS stream` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | v1.17 reads text via `$F<=`. With `YM`, prefer `$YUP` on FatFs and LittleFS and allow writes on FatFs. |
 | `SDCARD` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children | Read text programs via `$F<=` on v1.13. Create and replace with `YM` on v1.13 and v1.14. |
 
 At the [end of connection setup](controller.md#session-and-execution-ownership),
@@ -98,7 +99,9 @@ information is missing, enable extended firmware information in post-connect
 settings and reconnect. Discovery sends no build-information query and
 does not mount media.
 
-The same snapshot selects at most one reader and one writer for the session.
+The same snapshot selects the available readers and at most one writer.
+Each file keeps the first compatible reader selected during listing or
+creation. A failed YModem transfer never triggers a second transfer.
 Later firmware reports do not change these providers. Listing providers
 return root paths. Folders and files use ordinary paths throughout the
 hierarchy. A missing transfer provider leaves browsing available.
@@ -134,23 +137,25 @@ controller I/O. Creation also validates the new name and destination path.
 Directory creation and deletion are unavailable. Program uses **Controller** as a
 [File Explorer source](programs-macros-tools.md#program-file-explorer).
 
-### SDCARD v1.13 text programs
+### Controller text programs
 
-`SdFileReader` works independently of `YM`. Before each load it looks up
-the exact path in a fresh `$F+` listing and requires one matching size.
-It sends `$F<=<path>` under an [exclusive lease](grbl-session.md#exclusive-transport-leases)
-and reads that many bytes followed immediately by `ok\r\n`. The reader
-preserves line endings and treats response-like lines as file content.
-Each incoming chunk restarts the 400 ms inactivity timeout.
+`TextFileReader` sends `$F<=<path>` under an [exclusive lease](grbl-session.md#exclusive-transport-leases).
+It returns the received bytes up to the `ok\r\n` suffix, even when the
+acknowledgment follows the last instruction directly. It does not request
+another listing or compare the dump with the listed size.
 
-This requires a stable file and no interleaved controller output. The
-listing and dump are separate commands, so the count cannot prove that
-the file is unchanged. The [plugin dump loop](https://github.com/grblHAL/Plugin_SD_card/blob/0000e2e3105ed2502b392d34084695847467c925/sdcard.c#L711-L738)
-omits NUL and treats 0xFF as EOF. Use this reader for text programs only.
-A short read, timeout or invalid trailer fails the load. On cancellation,
-lease cleanup drains the remaining payload and trailer using the same
-deadline. If framing remains uncertain, the reader closes the session
-before ordinary commands can resume. Reconnect to continue.
+[SDCARD v1.13](https://github.com/grblHAL/Plugin_SD_card/blob/0000e2e3105ed2502b392d34084695847467c925/sdcard.c#L711-L738)
+can emit a final line without a terminator. [FS stream v1.17 in the simulator](https://github.com/grblHAL/Plugin_SD_card/blob/4bed4683e70333d63c47d03a4068b9d202e93c66/fs_stream.c#L660-L689)
+normalizes line endings to CRLF and adds a final terminator. The editor
+receives these converted endings. Use dumps only for text programs on a
+quiet stream. Firmware can drop NUL or stop at 0xFF. If a read ends with
+literal `ok\r\n` inside the program, the reader can mistake it for completion,
+return a truncated program and leave trailing bytes on the stream.
+
+Each incoming chunk restarts the 400 ms inactivity timeout. Silence without
+the suffix fails the load. On cancellation, cleanup continues looking for
+the suffix under the same lease and deadline. If framing remains uncertain,
+the reader closes the session before ordinary commands can resume.
 
 ### YModem file transfers
 
@@ -159,7 +164,7 @@ send bytes to FatFs using the receiver implemented by the plugins above.
 Reads depend on the controller accepting `$YUP` and opening the file. The
 inspected PosixFs adapter returns item counts to YModem where it expects byte
 counts, which can corrupt file content. Other mount types require
-verification before enabling transfers.
+verification before enabling YModem transfers.
 
 For `FS stream`, the YModem providers use the longest complete path prefix
 from the latest successful `$FI` root discovery. For example, `/jobs` covers

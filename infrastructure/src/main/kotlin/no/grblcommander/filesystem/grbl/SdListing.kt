@@ -22,7 +22,7 @@ internal class SdListing(private val session: MachineSession) : ListProvider {
     }
 }
 
-internal suspend fun MachineSession.legacyEntries(epoch: Long): List<GrblStorageReports.Entry> =
+private suspend fun MachineSession.legacyEntries(epoch: Long): List<GrblStorageReports.Entry> =
     GrblStorageReports.entries(request("\$F+", epoch)).onEach { (path, size) ->
         if (!path.startsWith('/') || size == null) {
             throw GrblStorageException(Kind.MALFORMED_RESPONSE, "Expected an absolute SD file path: $path")

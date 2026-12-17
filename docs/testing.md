@@ -82,7 +82,8 @@ process cleanup, manual tool change continuation and Abort with a buffered line,
 acknowledgment after a six-second dwell, Stop during a dwell followed by ordinary dispatch,
 [alarm recovery](grbl-alarms.md#verification-coverage) and
 [controller storage](filesystem.md#grblhal-controller-storage) on a PosixFs
-mount over TCP.
+mount over TCP, including text loading, CRLF normalization and the next
+command after lease release.
 
 The desktop task runs headless Compose tests tagged `simulator` with isolated
 JSON configuration files. Program mode opens a temporary file through File Explorer,

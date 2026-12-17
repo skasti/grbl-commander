@@ -17,7 +17,7 @@ import kotlin.time.TimeSource
 private val inactivityTimeout = 400.milliseconds
 private val trailer = "ok\r\n".encodeToByteArray()
 
-internal class SdFileReader(private val session: MachineSession) : FileReader {
+internal class TextFileReader(private val session: MachineSession) : FileReader {
     override fun supports(file: GrblFile) =
         '\\' !in file.path && GrblProtocol.commandValidationError(command(file.path)) == null
 
@@ -25,27 +25,22 @@ internal class SdFileReader(private val session: MachineSession) : FileReader {
 
     override suspend fun read(file: GrblFile, epoch: Long): ByteArray {
         val path = file.path
-        val size = session.legacyEntries(epoch).singleOrNull { it.path == path }?.size
-            ?: throw GrblStorageException(Kind.FILE_NOT_FOUND, "Expected one SD file entry for $path")
-        if (size > Int.MAX_VALUE) throw GrblStorageException(Kind.UNSUPPORTED, "SD file too large: $path")
-
         session.queryStatus()
-        val dump = SdDump(size.toInt())
+        val dump = TextDump()
         val lease = session.acquireTransportLease(cleanup = { stream ->
             // A failed cleanup alone would still return the stream to ordinary parsing.
             try {
-                dump.receive(stream, null)
+                dump.receive(stream, discard = true)
             } finally {
                 if (!dump.complete) session.close()
             }
         })
-        val content = ByteArrayOutputStream()
         try {
             if (session.normalCommandEpoch != epoch + 1) {
-                throw CommandCorrelationException("The SD listing belongs to an expired command epoch")
+                throw CommandCorrelationException("The file read belongs to an expired command epoch")
             }
             dump.start(lease, GrblProtocol.encodeCommand(command(path)))
-            dump.receive(lease, content)
+            dump.receive(lease)
         } catch (error: IOException) {
             if (!dump.complete) session.close()
             if (error is GrblStorageException || error is CommandCorrelationException) throw error
@@ -55,42 +50,42 @@ internal class SdFileReader(private val session: MachineSession) : FileReader {
             withContext(NonCancellable) { lease.awaitReleased() }
         }
         currentCoroutineContext().ensureActive()
-        return content.toByteArray()
+        return dump.content()
     }
 }
 
 /** Keep the exact position across cancellation, including a partially received acknowledgment. */
-private class SdDump(private var remaining: Int) {
+private class TextDump : ByteArrayOutputStream() {
     private val buffer = ByteArray(4096)
-    private var trailerOffset = trailer.size
     private var deadline = TimeSource.Monotonic.markNow()
-    val complete get() = trailerOffset == trailer.size
+    var complete = true
+        private set
+
+    fun content(): ByteArray = buf.copyOf(count - trailer.size)
 
     suspend fun start(lease: TransportLease, bytes: ByteArray) {
         currentCoroutineContext().ensureActive()
-        trailerOffset = 0
+        complete = false
         withContext(NonCancellable) { lease.write(bytes) }
         deadline = TimeSource.Monotonic.markNow() + inactivityTimeout
     }
 
-    suspend fun receive(lease: TransportLease, output: ByteArrayOutputStream?) {
+    suspend fun receive(lease: TransportLease, discard: Boolean = false) {
         while (!complete) {
             currentCoroutineContext().ensureActive()
-            if (deadline.hasPassedNow()) throw IOException("Timed out waiting for SD file data")
+            if (deadline.hasPassedNow()) throw IOException("Timed out waiting for file data")
             // Finish each bounded transport poll and account for all consumed bytes before cancellation.
-            val count = withContext(NonCancellable) { lease.read(buffer) }
-            if (count < 0) throw IOException("Controller disconnected during SD file read")
-            if (count == 0) continue
+            val received = withContext(NonCancellable) { lease.read(buffer) }
+            if (received < 0) throw IOException("Controller disconnected during file read")
+            if (received == 0) continue
             deadline = TimeSource.Monotonic.markNow() + inactivityTimeout
-            val payload = minOf(count, remaining)
-            output?.write(buffer, 0, payload)
-            remaining -= payload
-            if (count - payload > trailer.size - trailerOffset) throw IOException("Unexpected data after SD file")
-            for (index in payload until count) {
-                if (buffer[index] != trailer[trailerOffset]) {
-                    throw IOException("Unexpected SD file length or acknowledgment")
-                }
-                trailerOffset++
+            write(buffer, 0, received)
+            // The acknowledgment may span reads or follow the final program byte directly.
+            val start = count - trailer.size
+            complete = start >= 0 && trailer.indices.all { buf[start + it] == trailer[it] }
+            if (discard && start > 0) {
+                buf.copyInto(buf, 0, start, count)
+                count = trailer.size
             }
         }
     }

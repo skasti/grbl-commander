@@ -14,6 +14,7 @@ internal class GrblFile(
     override val modifiedAt = null
     override val extension = if (name.lastIndexOf('.') > 0) FileExtension(name.substringAfterLast('.'))
     else FileExtension.NONE
+    val reader = fileSystem.readerFor(this)
     override val permissions = fileSystem.filePermissions(this)
 
     override suspend fun load(): ByteArray {

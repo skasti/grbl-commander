@@ -250,10 +250,10 @@ class GrblHalSimulatorTest {
         }
     }
 
-    @Test fun `official simulator browses PosixFs with the filesystem contract`() = runBlocking<Unit> {
+    @Test fun `official simulator browses and reads PosixFs text programs`() = runBlocking<Unit> {
         val storage = Files.createDirectory(directory.resolve("storage"))
         Files.createDirectory(storage.resolve("jobs"))
-        Files.writeString(storage.resolve("notes.dat"), "abc")
+        Files.writeString(storage.resolve("part.nc"), "G0 X1\nM30")
 
         Simulator(directory, storage).use { simulator ->
             withTimeout(20.seconds) {
@@ -263,9 +263,12 @@ class GrblHalSimulatorTest {
                     assertTrue(session.executeLine("\$CWD=/jobs").accepted)
                     val roots = GrblFileSystem(session).discoverRoots()
                     val root = roots.single { it.name == "/" }
-                    val notes = assertIs<File>(root.list().single())
-                    assertEquals("notes.dat", notes.name)
-                    assertEquals(3L, notes.size)
+                    val program = assertIs<File>(root.list().single())
+                    assertEquals("part.nc", program.name)
+                    assertEquals(9L, program.size)
+                    assertTrue(program.permissions.read)
+                    assertFalse(program.permissions.write)
+                    assertEquals("G0 X1\r\nM30\r\n", program.load().decodeToString())
                     assertTrue("[CWD:/jobs]" in session.executeLine("\$PWD").responseLines)
                 } finally {
                     session.close()

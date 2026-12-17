@@ -44,17 +44,22 @@ class GrblFileSystem(private val session: MachineSession) {
         plugins.find { it.name == "FS stream" } ?: plugins.find { it.name == "SDCARD" }
     } ?: unsupportedStorage(info)
     private val lister = getLister(plugin)
-    private val fileReader = getReader(plugin)
+    private val readers = getReaders(plugin)
     private val fileWriter = getWriter(plugin)
 
     private fun getLister(plugin: FirmwarePlugin): ListProvider =
         if (plugin.name == "FS stream") VfsListing(session) else SdListing(session)
 
-    private fun getReader(plugin: FirmwarePlugin): FileReader? {
-        if (plugin == FirmwarePlugin("SDCARD", "1.13")) return SdFileReader(session)
-        if (lister !is VfsListing || plugin.version != "1.17" || !info.enabled(OptionKey.YModem)) return null
-        return YModemReader(ymodem, lister)
+    private fun getReaders(plugin: FirmwarePlugin): List<FileReader> = buildList {
+        if (lister is VfsListing && plugin.version == "1.17") {
+            if (info.enabled(OptionKey.YModem)) add(YModemReader(ymodem, lister))
+            add(TextFileReader(session))
+        } else if (plugin == FirmwarePlugin("SDCARD", "1.13")) {
+            add(TextFileReader(session))
+        }
     }
+
+    internal fun readerFor(file: GrblFile) = readers.firstOrNull { it.supports(file) }
 
     private fun getWriter(plugin: FirmwarePlugin): FileWriter? {
         if (!info.enabled(OptionKey.YModem)) return null
@@ -93,7 +98,7 @@ class GrblFileSystem(private val session: MachineSession) {
     }
 
     internal fun filePermissions(file: GrblFile) = Permissions(
-        read = fileReader?.supports(file) == true,
+        read = file.reader != null,
         write = file.folder.permissions.write && fileWriter?.supports(file.name, file.path) == true,
         delete = false,
     )
@@ -103,7 +108,7 @@ class GrblFileSystem(private val session: MachineSession) {
     }
 
     internal suspend fun readFile(file: GrblFile): ByteArray = directoryAccess.withLock {
-        val reader = fileReader ?: unsupportedTransfer("Reading")
+        val reader = file.reader ?: unsupportedTransfer("Reading")
         reader.read(file, session.normalCommandEpoch)
     }
 
