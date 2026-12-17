@@ -25,7 +25,6 @@ internal class SdFileReader(private val session: MachineSession) : FileReader {
 
     override suspend fun read(file: GrblFile, epoch: Long): ByteArray {
         val path = file.path
-        if (!supports(file)) throw GrblStorageException(Kind.INVALID_PATH, "Cannot read controller path: $path")
         val size = session.legacyEntries(epoch).singleOrNull { it.path == path }?.size
             ?: throw GrblStorageException(Kind.FILE_NOT_FOUND, "Expected one SD file entry for $path")
         if (size > Int.MAX_VALUE) throw GrblStorageException(Kind.UNSUPPORTED, "SD file too large: $path")

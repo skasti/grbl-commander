@@ -14,27 +14,16 @@ internal class VfsListing(private val session: MachineSession) : ListProvider {
     private var mounts = emptyList<GrblStorageReports.Mount>()
 
     override suspend fun roots(epoch: Long): List<String> {
-        mounts = readMounts(epoch)
+        mounts = GrblStorageReports.mounts(session.request("\$FI", epoch))
         return mounts.map { it.path }
     }
 
-    private suspend fun readMounts(epoch: Long) = GrblStorageReports.mounts(session.request("\$FI", epoch))
+    fun mountFor(path: String) = mounts
+        .filter { path == it.path || path.startsWith(it.path.trimEnd('/') + "/") }
+        .maxByOrNull { it.path.length }
 
-    fun mountFor(path: String) = mounts.resolve(path)
-
-    private fun List<GrblStorageReports.Mount>.resolve(path: String) =
-        filter { path == it.path || path.startsWith(it.path.trimEnd('/') + "/") }
-            .maxByOrNull { it.path.length }
-
-    suspend fun verifyMount(path: String, epoch: Long) {
-        val expected = mountFor(path)
-        val actual = readMounts(epoch).resolve(path)
-        if (expected == null || actual?.path != expected.path || !actual.name.equals(expected.name, ignoreCase = true)) {
-            throw GrblStorageException(Kind.NOT_MOUNTED, "The mount for $path changed")
-        }
-    }
-
-    override fun supports(path: String) = directoryPathSupported(path)
+    override fun supports(path: String) =
+        '\\' !in path && GrblProtocol.commandValidationError(directoryCommand(path)) == null
 
     private suspend fun readEntries(epoch: Long) = GrblStorageReports.entries(session.request("\$F+", epoch))
 
@@ -43,6 +32,9 @@ internal class VfsListing(private val session: MachineSession) : ListProvider {
         val original = workingDirectory(epoch)
         if (target == original) return folder.children(original, readEntries(epoch))
 
+        if (!supports(original)) {
+            throw GrblStorageException(Kind.INVALID_PATH, "Cannot restore controller directory: $original")
+        }
         val change = directoryCommand(target)
         val restore = directoryCommand(original)
         // On current VFS builds "/" can be a hidden placeholder which rejects $CWD.
@@ -95,10 +87,5 @@ internal class VfsListing(private val session: MachineSession) : ListProvider {
 
     private suspend fun workingDirectory(epoch: Long) = GrblStorageReports.workingDirectory(session.request("\$PWD", epoch))
 
-    private fun directoryCommand(path: String): String =
-        "\$CWD=$path".takeIf { directoryPathSupported(path) }
-            ?: throw GrblStorageException(Kind.INVALID_PATH, "Cannot send controller directory path: $path")
-
-    private fun directoryPathSupported(path: String): Boolean =
-        '\\' !in path && GrblProtocol.commandValidationError("\$CWD=$path") == null
+    private fun directoryCommand(path: String) = "\$CWD=$path"
 }

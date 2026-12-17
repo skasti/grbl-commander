@@ -106,16 +106,30 @@ class GrblFileTransferTest {
         }
 
     @Test
-    fun readersRejectUnencodableFilePathsBeforeTransfer() {
+    fun unencodableFilePathsRejectBothOperationsBeforeTransfer() {
         for (plugin in listOf("SDCARD v1.13", "FS stream v1.17")) {
             scenario(plugin = plugin) {
                 peer.listing = "[FILE:/part?.nc|SIZE:3|UNUSABLE]\r\n"
                 val file = file()
                 assertFalse(file.permissions.read)
-                assertEquals(Kind.INVALID_PATH, assertFailsWith<GrblStorageException> { file.load() }.kind)
+                assertFalse(file.permissions.write)
+                assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.load() }.kind)
+                assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { file.save(byteArrayOf()) }.kind)
                 peer.assertNoTransferWrites()
             }
         }
+    }
+
+    @Test
+    fun unencodableFolderRejectsListingAndCreationBeforeChangingDirectory() = scenario {
+        peer.listing = "[FILE:/bad?/part.nc|SIZE:1]\r\n"
+        val folder = assertIs<Folder>(root().list().single())
+        assertFalse(folder.permissions.read)
+        assertFalse(folder.permissions.write)
+        assertEquals(Kind.INVALID_PATH, assertFailsWith<GrblStorageException> { folder.list() }.kind)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { folder.createFile("new.nc") }.kind)
+        assertEquals("/", peer.cwd)
+        peer.assertNoTransferWrites()
     }
 
     @Test
@@ -455,24 +469,33 @@ class GrblFileTransferTest {
     }
 
     @Test
-    fun newNestedMountInvalidatesTransferUntilRediscovery() = scenario {
-        peer.listing = "[FILE:/jobs/part.nc|SIZE:1]\r\n"
-        val jobs = assertIs<Folder>(root().list().single())
-        val program = assertIs<File>(jobs.list().single())
+    fun rediscoveryUpdatesNewHandlesWithoutGrantingOldOnesMoreAccess() = scenario {
         peer.additionalMounts = "[FS:LittleFS@/jobs]\r\n"
-        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { program.load() }.kind)
-        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { program.save(byteArrayOf()) }.kind)
+        peer.listing = "[FILE:/jobs/part.nc|SIZE:1]\r\n"
+        val jobs = filesystem.discoverRoots().single { it.name == "/jobs" }
+        val program = assertIs<File>(jobs.list().single())
+        assertFalse(program.permissions.write)
+        peer.additionalMounts = "[FS:FatFs@/jobs]\r\n"
         val refreshed = filesystem.discoverRoots().single { it.name == "/jobs" }
-        assertFalse(refreshed.permissions.write)
+        assertTrue(refreshed.permissions.write)
+        assertTrue(refreshed.list().single().permissions.write)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { program.save(byteArrayOf()) }.kind)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { jobs.createFile("new.nc") }.kind)
+        assertEquals(2, peer.mountQueries)
         peer.assertNoTransferWrites()
     }
 
     @Test
-    fun retainedFileRejectsChangedMountBeforeLeasing() = scenario {
+    fun yModemUsesDiscoveryPermissionsAndReportsMissingTargets() = scenario {
         val file = file()
-        peer.mount = "PosixFs"
-        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { file.load() }.kind)
-        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { file.save(byteArrayOf(1)) }.kind)
+        val read = async { assertFailsWith<GrblStorageException> { file.load() } }
+        peer.expectText("\$YUP=/part.nc\n")
+        peer.emit("error:61\r\n")
+        assertEquals(Kind.MEDIA_ERROR, read.await().kind)
+
+        peer.listing = ""
+        assertEquals(Kind.FILE_NOT_FOUND, assertFailsWith<GrblStorageException> { file.save(byteArrayOf()) }.kind)
+        assertEquals(1, peer.mountQueries)
         peer.assertNoTransferWrites()
     }
 
@@ -516,6 +539,8 @@ class GrblFileTransferTest {
         override val isConnected get() = connected
         var cwd = "/"
             private set
+        var mountQueries = 0
+            private set
         var mount = "FatFs"
         var additionalMounts = ""
         var status = "<Idle|MPos:0,0,0>"
@@ -549,7 +574,10 @@ class GrblFileTransferTest {
             val text = bytes.decodeToString()
             when {
                 text == "?" -> emit("$status\r\n")
-                text == "\$FI\n" -> emit("[FS:$mount@/]\r\n${additionalMounts}ok\r\n")
+                text == "\$FI\n" -> {
+                    mountQueries++
+                    emit("[FS:$mount@/]\r\n${additionalMounts}ok\r\n")
+                }
                 text == "\$PWD\n" -> emit("[CWD:$cwd]\r\nok\r\n")
                 text.startsWith("\$CWD=") -> {
                     cwd = text.substringAfter('=').trimEnd()

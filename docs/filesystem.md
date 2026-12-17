@@ -127,8 +127,11 @@ Folder read permission describes the ability to list. The backend sends
 argument-free listing commands because arguments can start execution. The
 session-bound **Controller** folder lists mounted roots and disallows
 creation. Mounted folders and files advertise the supported transfer
-directions for their plugin, mount and encodable paths. Directory creation and
-deletion are unavailable. Program uses **Controller** as a
+directions for their plugin, mount and encodable paths. Listing a folder,
+opening or saving a file and creating a child use the permissions recorded
+on the handle. A denied file operation fails with `UNSUPPORTED` before
+controller I/O. Creation also validates the new name and destination path.
+Directory creation and deletion are unavailable. Program uses **Controller** as a
 [File Explorer source](programs-macros-tools.md#program-file-explorer).
 
 ### SDCARD v1.13 text programs
@@ -160,11 +163,11 @@ verification before enabling transfers.
 
 For `FS stream`, the YModem providers use the longest complete path prefix
 from the latest successful `$FI` root discovery. For example, `/jobs` covers
-`/jobs/part.nc` but excludes `/jobs-old/part.nc`. Before transfer the VFS
-lister checks the resolved mount name and path against a fresh `$FI` report.
-A mismatch fails the transfer. Rediscovering roots updates the mapping for
-subsequent operations, including those on retained handles. Legacy SDCARD
-uses a single root and requires no `$FI` lookup.
+`/jobs/part.nc` but excludes `/jobs-old/part.nc`. Only root discovery
+requests `$FI`. Rediscovery updates the mapping for new handles. Existing
+handles keep their permissions. If media or mounts change, the same path
+can resolve to another volume. Rediscover roots and reopen the file before
+writing in that case. Legacy SDCARD uses a single root.
 
 For writes the provider checks the current listing, compares FatFs names case-insensitively and rejects a listed
 create destination or a save destination without a listed file. Callers

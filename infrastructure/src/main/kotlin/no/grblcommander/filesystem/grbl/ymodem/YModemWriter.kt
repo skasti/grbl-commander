@@ -29,21 +29,19 @@ internal class YModemWriter(
 
     override suspend fun write(folder: GrblFolder, name: String, content: ByteArray, replace: Boolean): File {
         val path = folder.childPath(name)
-        if (!supportsPath(path)) {
-            throw GrblStorageException(Kind.UNSUPPORTED, "Writing files is unavailable on this controller storage")
-        }
-        if (!validNameAndPath(name, path)) {
-            throw GrblStorageException(Kind.INVALID_PATH, "Cannot write controller path: $path")
-        }
-        if (!replace && lister is VfsListing && !GrblStorageReports.canReportFile(path, name)) {
-            throw GrblStorageException(
-                Kind.INVALID_PATH,
-                "Cannot create $path because the controller may omit an existing file from its listing",
-            )
+        if (!replace) {
+            if (!supports(name, path)) {
+                throw GrblStorageException(Kind.INVALID_PATH, "Cannot create controller path: $path")
+            }
+            if (lister is VfsListing && !GrblStorageReports.canReportFile(path, name)) {
+                throw GrblStorageException(
+                    Kind.INVALID_PATH,
+                    "Cannot create $path because the controller may omit an existing file from its listing",
+                )
+            }
         }
 
         val epoch = session.normalCommandEpoch
-        if (lister is VfsListing) lister.verifyMount(path, epoch)
         val listing = lister.list(folder, epoch)
         val existing = listing.firstOrNull { it.name.equals(name, ignoreCase = true) }
         if (!replace && existing != null) {
