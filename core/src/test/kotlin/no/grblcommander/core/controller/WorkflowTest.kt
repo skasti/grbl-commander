@@ -3,6 +3,7 @@ package no.grblcommander.core.controller
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -31,6 +32,7 @@ import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
+import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 
@@ -127,6 +129,8 @@ class WorkflowTest {
                 assertEquals("\$G\n", transport.nextNonStatusWrite())
                 transport.emit("ok\n")
                 controller.activeOperation.first { it == null }
+                assertEquals(MachineSnapshot.Connection.CONNECTED, controller.state.value.connection)
+                assertNull(controller.storageRoot(assertNotNull(controller.sessionIdentity.value)))
                 controller.awaitTraffic { it.direction == CommunicationEvent.Direction.RX && it.text == "error:20" }
 
                 val manual = async { controller.executeLine("G4 P0") }
@@ -148,9 +152,17 @@ class WorkflowTest {
         assertEquals("\$#\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertEquals("\$G\n", transport.nextNonStatusWrite())
+        val identity = assertNotNull(controller.sessionIdentity.value)
+        assertEquals(MachineSnapshot.Connection.CONNECTING, controller.state.value.connection)
+        assertFalse(controller.cycleStart.enabled)
+        assertTrue(controller.feedHold.enabled)
+        assertTrue(controller.reset.enabled)
+        assertNull(controller.storageRoot(identity))
         val modal = "[GC:G0 G58 G17 G21 G90 G94 M5 M9 T0 F0 S0]"
         transport.emit("$modal\nok\n")
         controller.activeOperation.first { it == null }
+        assertEquals(MachineSnapshot.Connection.CONNECTED, controller.state.value.connection)
+        assertNotNull(controller.storageRoot(identity))
         controller.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G58 }
         controller.awaitTraffic { it.direction == CommunicationEvent.Direction.RX && it.text == modal }
 
@@ -167,6 +179,8 @@ class WorkflowTest {
         val replacementTransport = ConnectionTestTransport()
         val replacement = GrblMachineSession(replacementTransport, this)
         controller.connect(replacement)
+        assertNull(controller.storageRoot(identity))
+        assertNull(controller.storageRoot(assertNotNull(controller.sessionIdentity.value)))
         assertEquals(FirmwareInfo.NotQueried, replacement.firmwareInfo)
         assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
         assertTrue(replacementTransport.drainWrites().all { it == "?" })

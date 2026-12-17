@@ -35,14 +35,16 @@ class GrblFileSystemTest {
         }
 
     @Test
-    fun missingPluginInformation() = scenario("[NEWOPT:SD,YM]\n") {
-        val error = assertFailsWith<GrblStorageException> { it.discoverRoots() }
+    fun missingPluginInformation() {
+        val error = assertFailsWith<GrblStorageException> { scenario("[NEWOPT:SD,YM]\n") {} }
         assertTrue(error.message.orEmpty().contains("No plugin information"))
     }
 
     @Test
-    fun unrelatedPluginDoesNotSelectStorage() = scenario("[NEWOPT:SD,YM]\n[PLUGIN:FS macro plugin v0.08]\n") {
-        val error = assertFailsWith<GrblStorageException> { it.discoverRoots() }
+    fun unrelatedPluginDoesNotSelectStorage() {
+        val error = assertFailsWith<GrblStorageException> {
+            scenario("[NEWOPT:SD,YM]\n[PLUGIN:FS macro plugin v0.08]\n") {}
+        }
         assertTrue(error.message.orEmpty().contains("FS macro plugin"))
     }
 

@@ -86,17 +86,22 @@ A file with an `UNUSABLE` marker still appears by its reported name.
 | `FS stream` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | v1.17 only. Read FatFs and LittleFS via `$YUP`. Create and replace on FatFs mounts. |
 | `SDCARD` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children | v1.13 and v1.14 only. Create and replace on the SD volume. |
 
-For each discovery, `GrblFileSystem` selects its listing provider by plugin
-name from [session observations](grbl-session.md#firmware-information).
+At the [end of connection setup](controller.md#session-and-execution-ownership),
+`GrblFileSystem` selects one listing provider by plugin name from a snapshot
+of [session observations](grbl-session.md#firmware-information).
 It prefers `FS stream` if both names appear. An unfamiliar version can
 browse if the commands and replies match the listing protocol. The `SD`,
-`FS` and `YM` options alone cannot identify that protocol. If the session
-lacks plugin information, request extended firmware information and reopen
-the Controller folder. Discovery sends no build-information query and does
-not mount media.
+`FS` and `YM` options alone cannot identify that protocol. Without a
+recognized listing provider the Controller folder is unavailable. If plugin
+information is missing, enable extended firmware information in post-connect
+settings and reconnect. Discovery sends no build-information query and
+does not mount media.
 
-Each volume has independent optional file reader and writer providers.
-Transfers require the versions and mounts listed above and the `YM` option.
+The same snapshot selects at most one reader and one writer for the session.
+Later firmware reports do not change these providers. Refresh rediscovers
+mounts using the same lister. Transfers require the versions and mounts
+listed above and the `YM` option. Providers check mount and path support
+for each target.
 A missing transfer provider leaves browsing available. In particular,
 SDCARD with `YM` can receive a file from the host without supporting
 `File.load()`.

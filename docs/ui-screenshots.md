@@ -70,6 +70,7 @@ when changing visible UI.
 | `connection-active`, `connection-connecting`, `connection-disconnecting`, `connection-interruption-confirmation` | Live/pending lifecycle and interruption confirmation |
 | `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning |
 | `connection-saving`, `connection-saved` | Save admission/progress and successful persistence feedback |
+| `connection-post-connect-pending` | Connection form while post-connect queries are pending |
 | `connection-post-connect-unsynchronized` | Connection form after a post-connect alarm |
 
 ## Screenshot coverage for UI changes

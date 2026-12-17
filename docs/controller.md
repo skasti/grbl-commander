@@ -44,14 +44,23 @@ completion policies. `run(operation)` verifies a fresh report and exclusive
 ownership before it starts the supplied operation under the session lifetime.
 `executeLine(command)` uses a single-command workflow. See
 [operation behavior](machine-operations.md#source-owned-controller-operations).
-The Controller creates one [grblHAL filesystem](filesystem.md#grblhal-controller-storage)
-for each session and delegates storage discovery to that instance.
 
 `connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
 post-connect choices and per-attempt reset consent. Startup reserves setup
 without reset. Connect returns after the handshake and after reserving the
 post-connect workflow. `activeOperation` exposes the workflow until it
-retires. Explicit connection and endpoint actions supersede a delayed
+retires. The Controller keeps its public connection state at `CONNECTING`
+during this work. Polling and realtime admission still use the live session.
+
+When setup retires, or immediately after handshake if there is no setup,
+the Controller uses the available firmware report to initialize the session's
+[filesystem](filesystem.md#grblhal-controller-storage) before publishing
+`CONNECTED`. Missing storage support leaves the connection usable. The
+Controller exposes no storage root in that case and retains the reason for
+explicit discovery requests. Failed or closed sessions cannot publish a
+new root.
+
+Explicit connection and endpoint actions supersede a delayed
 startup attempt. `suppressStartupConnection()` prevents a pending startup from
 winning admission and leaves an admitted handshake running.
 
@@ -69,10 +78,11 @@ admission again against the current session before sending.
   including exclusive ownership and the report boundary after retirement.
   Home excludes Check. Both actions wait for the correlated firmware reply.
   Acknowledgment alone does not establish physical completion.
-- `feedHold` requires a connection. `reset` also excludes an ongoing reset.
-  `cycleStart` allows a realtime request while connected outside Run. Screens
-  can further restrict when they offer it. A request can still be declined by
-  the active operation or the session writer.
+- `feedHold` and `reset` are available after handshake, including during
+  post-connect actions. An ongoing reset prevents another reset.
+  `cycleStart` requires completed setup and a connected controller outside Run.
+  Screens can further restrict when they offer it. The active operation or
+  session writer can still decline a request.
 
 All five actions return `Unit` on success. On failure they throw
 `ControllerActionException` with a reason, message and underlying cause when

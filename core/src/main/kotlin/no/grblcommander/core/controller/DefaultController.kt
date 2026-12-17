@@ -17,6 +17,7 @@ import no.grblcommander.core.controller.Controller.SessionIdentity
 import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.grbl.GrblFileSystem
+import no.grblcommander.filesystem.grbl.GrblStorageException
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.firmware.OptionKey
 import no.grblcommander.machine.protocol.ControllerStateType
@@ -51,10 +52,10 @@ class DefaultController(
     private val active = MutableStateFlow<Operation?>(null)
     override val activeOperation = active.asStateFlow()
 
-    private enum class ConnectionPhase { HANDSHAKE, READY, CLOSING }
+    private enum class ConnectionPhase { HANDSHAKE, POST_CONNECT, READY, CLOSING }
 
     private class Connection(val session: MachineSession, val traffic: ControllerTrafficHistory.Source) {
-        val fileSystem = GrblFileSystem(session)
+        var fileSystem: Result<GrblFileSystem>? = null
         var phase = ConnectionPhase.HANDSHAKE
         var readyAfter = -1L
         lateinit var handshake: Deferred<Unit>
@@ -145,9 +146,10 @@ class DefaultController(
                     synchronized(gate) {
                         check(owner.isActive && connection === entry && entry.phase == ConnectionPhase.HANDSHAKE)
                         check(next.state.value.connection == MachineSnapshot.Connection.CONNECTED)
-                        createSetup()?.let { admit(it, entry, next.normalCommandEpoch) }
-                        entry.phase = ConnectionPhase.READY
-                        machine.value = next.state.value
+                        entry.phase = ConnectionPhase.POST_CONNECT
+                        val setup = createSetup()
+                        if (setup == null) publishConnection(entry)
+                        else admit(setup, entry, next.normalCommandEpoch)
                         entry.statusPoller = scope.launch { pollStatus(next) }
                     }
                 }
@@ -173,13 +175,30 @@ class DefaultController(
         }
     }
 
+    // Called under gate after handshake and retirement of any post-connect work.
+    private fun publishConnection(entry: Connection) {
+        if (connection !== entry || entry.phase != ConnectionPhase.POST_CONNECT) return
+        val snapshot = entry.session.state.value
+        if (snapshot.connection != MachineSnapshot.Connection.CONNECTED) return
+        entry.fileSystem = try {
+            Result.success(GrblFileSystem(entry.session))
+        } catch (unsupported: GrblStorageException) {
+            Result.failure(unsupported)
+        }
+        entry.phase = ConnectionPhase.READY
+        machine.value = snapshot
+    }
+
     private suspend fun observeState(entry: Connection) {
         var wasTool = false
         entry.session.state.collect { snapshot ->
             val enteredTool = synchronized(gate) {
                 if (connection !== entry || entry.phase == ConnectionPhase.CLOSING) return@collect
-                if (entry.phase != ConnectionPhase.READY) return@synchronized false
-                machine.value = snapshot
+                if (entry.phase == ConnectionPhase.HANDSHAKE) return@synchronized false
+                // Continue processing session events during setup without publishing CONNECTED early.
+                if (entry.phase == ConnectionPhase.READY || snapshot.connection != MachineSnapshot.Connection.CONNECTED) {
+                    machine.value = snapshot
+                }
                 val tool = snapshot.inState(ControllerStateType.TOOL)
                 val entered = tool && !wasTool
                 wasTool = tool
@@ -205,7 +224,7 @@ class DefaultController(
     }
 
     override fun run(operation: Operation) = synchronized(gate) {
-        val entry = readyConnection()
+        val entry = connectedEntry()
         check(active.value == null) { "Controller is busy" }
         val epoch = entry.session.normalCommandEpoch
         check(entry.readyFor(operation::canStart)) {
@@ -221,6 +240,7 @@ class DefaultController(
             synchronized(gate) {
                 if (active.value === operation) {
                     if (operation.needsFreshReportAfterRetirement) entry.readyAfter = entry.session.state.value.reportSequence
+                    if (entry.phase == ConnectionPhase.POST_CONNECT) publishConnection(entry)
                     active.value = null
                 }
             }
@@ -285,12 +305,14 @@ class DefaultController(
         val entry = connection
         entry?.takeIf {
             identity.value == expectedSession && it.isReady()
-        }?.fileSystem?.root
+        }?.fileSystem?.getOrNull()?.root
     }
 
-    /** Discover listing-only filesystem roots on the current controller session. */
+    /** Discover mounted roots or report why storage is unavailable on this session. */
     override suspend fun discoverStorage(): List<Folder> =
-        synchronized(gate) { readyConnection().fileSystem }.discoverRoots()
+        synchronized(gate) {
+            checkNotNull(connectedEntry().fileSystem) { "Post-connect actions are still running" }.getOrThrow()
+        }.discoverRoots()
 
     private suspend fun pollStatus(observedSession: MachineSession) {
         while (currentCoroutineContext().isActive) {
@@ -321,7 +343,8 @@ class DefaultController(
     ): ControllerAction {
         fun reason() = synchronized(gate) {
             val entry = connection
-            if (entry == null || !entry.isReady()) "Controller session is unavailable"
+            if (entry == null || !entry.isConnected()) "Controller session is unavailable"
+            else if (command == RealtimeCommand.CYCLE_START && !entry.isReady()) "Post-connect actions are still running"
             else blocked(entry.session.state.value)
         }
         return DefaultControllerAction({ reason() == null }) {
@@ -331,11 +354,11 @@ class DefaultController(
     }
 
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
-        RealtimeCommand.SOFT_RESET -> realtimeRequest { synchronized(gate) { readyConnection().session }.reset() }
+        RealtimeCommand.SOFT_RESET -> realtimeRequest { synchronized(gate) { connectedEntry().session }.reset() }
         RealtimeCommand.CYCLE_START -> requestCycleStart()
         else -> realtimeRequest {
             val session = synchronized(gate) {
-                readyConnection().session.also {
+                connectedEntry().session.also {
                     if (command == RealtimeCommand.FEED_HOLD) active.value?.requestHold(it.state.value.reportSequence)
                 }
             }
@@ -343,11 +366,11 @@ class DefaultController(
         }
     }
 
-    override suspend fun queryStatus() = synchronized(gate) { readyConnection().session }.queryStatus()
+    override suspend fun queryStatus() = synchronized(gate) { connectedEntry().session }.queryStatus()
 
     private suspend fun requestCycleStart(): RealtimeOutcome = realtimeRequest {
         val (session, onWritten) = synchronized(gate) {
-            val session = readyConnection().session
+            val session = connectedEntry().session
             val onWritten = try {
                 active.value?.prepareCycleStart(session.state.value)
             } catch (cancelled: CancellationException) {
@@ -364,12 +387,15 @@ class DefaultController(
         outcome
     }
 
-    private fun Connection.isReady() = owner.isActive && phase == ConnectionPhase.READY &&
+    private fun Connection.isReady() = phase == ConnectionPhase.READY && isConnected()
+
+    private fun Connection.isConnected() = owner.isActive &&
+        (phase == ConnectionPhase.POST_CONNECT || phase == ConnectionPhase.READY) &&
         session.state.value.connection == MachineSnapshot.Connection.CONNECTED
 
-    private fun readyConnection(): Connection {
+    private fun connectedEntry(): Connection {
         val entry = connection ?: throw RealtimeAdmissionRejected("No controller connected")
-        if (!entry.isReady()) {
+        if (!entry.isConnected()) {
             throw RealtimeAdmissionRejected("Controller session is unavailable")
         }
         return entry
@@ -377,10 +403,10 @@ class DefaultController(
 
     /** Stop the specified reservation, or the current manual tool change without a reservation. */
     override suspend fun stop(operation: Operation?): RealtimeOutcome = realtimeRequest {
-        val selected = synchronized(gate) { readyConnection() }
+        val selected = synchronized(gate) { connectedEntry() }
         selected.session.stop { installBarrier ->
             synchronized(gate) {
-                if (readyConnection() !== selected) throw RealtimeAdmissionRejected("Controller session changed")
+                if (connectedEntry() !== selected) throw RealtimeAdmissionRejected("Controller session changed")
                 if (operation == null) {
                     if (!selected.session.state.value.inState(ControllerStateType.TOOL)) {
                         throw RealtimeAdmissionRejected("No tool change is pending")

@@ -96,7 +96,10 @@ defaults to $I, and $# and $G queries default on. Desktop requires consent for
 each manually requested reset. The Controller reserves its
 [post-connect workflow](machine-operations.md#manual-commands-and-post-connect-work)
 at handshake. A manual Connect persists the complete draft independently of that
-workflow. Terminal traffic shows the firmware responses. Firmware queries also
+workflow. The connection screen distinguishes waiting for the initial
+status from running post-connect actions. Saving settings can finish while
+the Controller still reports `CONNECTING`. See [Controller readiness](controller.md#session-and-execution-ownership).
+Terminal traffic shows the firmware responses. Firmware queries also
 populate the [session's structured firmware information](grbl-session.md#firmware-information).
 The default `$I` can provide an extended report depending on the controller build.
 
