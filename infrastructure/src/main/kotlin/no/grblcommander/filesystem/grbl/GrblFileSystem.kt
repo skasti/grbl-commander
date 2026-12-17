@@ -51,6 +51,7 @@ class GrblFileSystem(private val session: MachineSession) {
         if (plugin.name == "FS stream") VfsListing(session) else SdListing(session)
 
     private fun getReader(plugin: FirmwarePlugin): FileReader? {
+        if (plugin == FirmwarePlugin("SDCARD", "1.13")) return SdFileReader(session)
         if (!info.enabled(OptionKey.YModem) || plugin != FirmwarePlugin("FS stream", "1.17")) return null
         return YModemReader(session, ymodem)
     }

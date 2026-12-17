@@ -82,10 +82,10 @@ the selected folder. Returned handles keep their immediate parent and retain
 the observed name and byte size. grblHAL's listing has no modification time.
 A file with an `UNUSABLE` marker still appears by its reported name.
 
-| Observed plugin | Root discovery | Directory listings | Transfer candidates with `YM` |
+| Observed plugin | Root discovery | Directory listings | Transfer candidates |
 | --- | --- | --- | --- |
-| `FS stream` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | v1.17 only. Read FatFs and LittleFS via `$YUP`. Create and replace on FatFs mounts. |
-| `SDCARD` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children | v1.13 and v1.14 only. Create and replace on the SD volume. |
+| `FS stream` | `$FI` reports existing VFS mounts, for example FatFs, LittleFS or PosixFs | `$PWD` reports the working directory, `$CWD=<path>` selects a folder, and argument-free `$F+` lists all visible file types | v1.17 with `YM` only. Read FatFs and LittleFS via `$YUP`. Create and replace on FatFs mounts. |
+| `SDCARD` | An accepted argument-free `$F+` establishes a candidate SD root at `/` | Recursive file paths are filtered to the selected subtree and grouped into immediate children | Read text programs via `$F<=` on v1.13. Create and replace with `YM` on v1.13 and v1.14. |
 
 At the [end of connection setup](controller.md#session-and-execution-ownership),
 `GrblFileSystem` selects one listing provider by plugin name from a snapshot
@@ -100,12 +100,9 @@ does not mount media.
 
 The same snapshot selects at most one reader and one writer for the session.
 Later firmware reports do not change these providers. Refresh rediscovers
-mounts using the same lister. Transfers require the versions and mounts
-listed above and the `YM` option. Providers check mount and path support
-for each target.
-A missing transfer provider leaves browsing available. In particular,
-SDCARD with `YM` can receive a file from the host without supporting
-`File.load()`.
+mounts using the same lister. Providers check mount and path
+support for each target. A missing transfer provider leaves browsing
+available.
 
 With `FS stream`, the firmware's `$650` bit 2 selects hierarchical listing.
 The adapter accepts absolute paths and directory records with size `-1`, and
@@ -131,9 +128,27 @@ Folder read permission describes the ability to list. The backend sends
 argument-free listing commands because arguments can start execution. The
 session-bound **Controller** folder lists mounted roots and disallows
 creation. Mounted folders and files advertise the supported transfer
-directions for their plugin, mount and encodable paths. Directory creation,
-deletion and text-dump reads are unavailable. Program uses **Controller** as a
+directions for their plugin, mount and encodable paths. Directory creation and
+deletion are unavailable. Program uses **Controller** as a
 [File Explorer source](programs-macros-tools.md#program-file-explorer).
+
+### SDCARD v1.13 text programs
+
+`SdFileReader` works independently of `YM`. Before each load it looks up
+the exact path in a fresh `$F+` listing and requires one matching size.
+It sends `$F<=<path>` under an [exclusive lease](grbl-session.md#exclusive-transport-leases)
+and reads that many bytes followed immediately by `ok\r\n`. The reader
+preserves line endings and treats response-like lines as file content.
+Each incoming chunk restarts the 400 ms inactivity timeout.
+
+This requires a stable file and no interleaved controller output. The
+listing and dump are separate commands, so the count cannot prove that
+the file is unchanged. The [plugin dump loop](https://github.com/grblHAL/Plugin_SD_card/blob/0000e2e3105ed2502b392d34084695847467c925/sdcard.c#L711-L738)
+omits NUL and treats 0xFF as EOF. Use this reader for text programs only.
+A short read, timeout or invalid trailer fails the load. On cancellation,
+lease cleanup drains the remaining payload and trailer using the same
+deadline. If framing remains uncertain, the reader closes the session
+before ordinary commands can resume. Reconnect to continue.
 
 ### YModem file transfers
 
