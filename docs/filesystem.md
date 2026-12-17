@@ -99,10 +99,9 @@ settings and reconnect. Discovery sends no build-information query and
 does not mount media.
 
 The same snapshot selects at most one reader and one writer for the session.
-Later firmware reports do not change these providers. Refresh rediscovers
-mounts using the same lister. Readers use the `GrblFile` handle to check
-its path and parent mount for both permissions and loading. A missing
-transfer provider leaves browsing available.
+Later firmware reports do not change these providers. Listing providers
+return root paths. Folders and files use ordinary paths throughout the
+hierarchy. A missing transfer provider leaves browsing available.
 
 With `FS stream`, the firmware's `$650` bit 2 selects hierarchical listing.
 The adapter accepts absolute paths and directory records with size `-1`, and
@@ -157,9 +156,17 @@ send bytes to FatFs using the receiver implemented by the plugins above.
 Reads depend on the controller accepting `$YUP` and opening the file. The
 inspected PosixFs adapter returns item counts to YModem where it expects byte
 counts, which can corrupt file content. Other mount types require
-verification before enabling transfers. The filesystem checks that a
-retained handle still points to its observed mount. For writes it checks the
-current listing, compares FatFs names case-insensitively and rejects a listed
+verification before enabling transfers.
+
+For `FS stream`, the YModem providers use the longest complete path prefix
+from the latest successful `$FI` root discovery. For example, `/jobs` covers
+`/jobs/part.nc` but excludes `/jobs-old/part.nc`. Before transfer the VFS
+lister checks the resolved mount name and path against a fresh `$FI` report.
+A mismatch fails the transfer. Rediscovering roots updates the mapping for
+subsequent operations, including those on retained handles. Legacy SDCARD
+uses a single root and requires no `$FI` lookup.
+
+For writes the provider checks the current listing, compares FatFs names case-insensitively and rejects a listed
 create destination or a save destination without a listed file. Callers
 obtain operator approval before invoking a controller overwrite. Transfer
 paths use ASCII. The legacy receiver accepts at most 31 bytes for the complete

@@ -5,9 +5,9 @@ import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
 import no.grblcommander.machine.session.MachineSession
 
 internal class SdListing(private val session: MachineSession) : ListProvider {
-    override suspend fun mounts(epoch: Long): List<GrblStorageReports.Mount> {
+    override suspend fun roots(epoch: Long): List<String> {
         session.legacyEntries(epoch)
-        return listOf(GrblStorageReports.Mount("FatFs", "/"))
+        return listOf("/")
     }
 
     override fun supports(path: String) = true

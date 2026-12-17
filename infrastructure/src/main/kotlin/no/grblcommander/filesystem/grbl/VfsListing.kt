@@ -11,7 +11,29 @@ import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.MachineSession
 
 internal class VfsListing(private val session: MachineSession) : ListProvider {
-    override suspend fun mounts(epoch: Long) = GrblStorageReports.mounts(session.request("\$FI", epoch))
+    private var mounts = emptyList<GrblStorageReports.Mount>()
+
+    override suspend fun roots(epoch: Long): List<String> {
+        mounts = readMounts(epoch)
+        return mounts.map { it.path }
+    }
+
+    private suspend fun readMounts(epoch: Long) = GrblStorageReports.mounts(session.request("\$FI", epoch))
+
+    fun mountFor(path: String) = mounts.resolve(path)
+
+    private fun List<GrblStorageReports.Mount>.resolve(path: String) =
+        filter { path == it.path || path.startsWith(it.path.trimEnd('/') + "/") }
+            .maxByOrNull { it.path.length }
+
+    suspend fun verifyMount(path: String, epoch: Long) {
+        val expected = mountFor(path)
+        val actual = readMounts(epoch).resolve(path)
+        if (expected == null || actual?.path != expected.path || !actual.name.equals(expected.name, ignoreCase = true)) {
+            throw GrblStorageException(Kind.NOT_MOUNTED, "The mount for $path changed")
+        }
+    }
+
     override fun supports(path: String) = directoryPathSupported(path)
 
     private suspend fun readEntries(epoch: Long) = GrblStorageReports.entries(session.request("\$F+", epoch))
@@ -25,7 +47,7 @@ internal class VfsListing(private val session: MachineSession) : ListProvider {
         val restore = directoryCommand(original)
         // On current VFS builds "/" can be a hidden placeholder which rejects $CWD.
         // Confirm that it can be restored before leaving it when no mount at "/" was reported.
-        if (original == "/" && !folder.hasMountedRoot) session.request(restore, epoch)
+        if (original == "/" && mountFor("/") == null) session.request(restore, epoch)
         currentCoroutineContext().ensureActive()
 
         var restoreRequired = false

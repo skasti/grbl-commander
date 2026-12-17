@@ -19,7 +19,7 @@ private val trailer = "ok\r\n".encodeToByteArray()
 
 internal class SdFileReader(private val session: MachineSession) : FileReader {
     override fun supports(file: GrblFile) =
-        file.folder.mount.isFatFs && '\\' !in file.path && GrblProtocol.commandValidationError(command(file.path)) == null
+        '\\' !in file.path && GrblProtocol.commandValidationError(command(file.path)) == null
 
     private fun command(path: String) = "\$F<=$path"
 

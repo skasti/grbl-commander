@@ -52,8 +52,8 @@ class GrblFileSystem(private val session: MachineSession) {
 
     private fun getReader(plugin: FirmwarePlugin): FileReader? {
         if (plugin == FirmwarePlugin("SDCARD", "1.13")) return SdFileReader(session)
-        if (!info.enabled(OptionKey.YModem) || plugin != FirmwarePlugin("FS stream", "1.17")) return null
-        return YModemReader(session, ymodem)
+        if (lister !is VfsListing || plugin.version != "1.17" || !info.enabled(OptionKey.YModem)) return null
+        return YModemReader(ymodem, lister)
     }
 
     private fun getWriter(plugin: FirmwarePlugin): FileWriter? {
@@ -84,15 +84,12 @@ class GrblFileSystem(private val session: MachineSession) {
     suspend fun discoverRoots(): List<Folder> = discoverRoots(parent = null)
 
     private suspend fun discoverRoots(parent: Folder?): List<Folder> = directoryAccess.withLock {
-        val epoch = session.normalCommandEpoch
-        val paths = lister.mounts(epoch)
-        val hasMountedRoot = paths.any { it.path == "/" }
-        paths.map { mount -> GrblFolder(this, mount.path, mount.path, parent, mount, hasMountedRoot) }
+        lister.roots(session.normalCommandEpoch).map { path -> GrblFolder(this, path, path, parent) }
     }
 
-    internal fun folderPermissions(path: String, mount: GrblStorageReports.Mount): Permissions {
+    internal fun folderPermissions(path: String): Permissions {
         val canList = lister.supports(path)
-        return Permissions(read = canList, write = canList && fileWriter?.supports(mount) == true, delete = false)
+        return Permissions(read = canList, write = canList && fileWriter?.supportsPath(path) == true, delete = false)
     }
 
     internal fun filePermissions(file: GrblFile) = Permissions(
@@ -112,7 +109,7 @@ class GrblFileSystem(private val session: MachineSession) {
 
     internal suspend fun writeFile(folder: GrblFolder, name: String, content: ByteArray, replace: Boolean): File =
         directoryAccess.withLock {
-            val writer = fileWriter?.takeIf { it.supports(folder.mount) } ?: unsupportedTransfer("Writing")
+            val writer = fileWriter ?: unsupportedTransfer("Writing")
             writer.write(folder, name, content, replace)
         }
 

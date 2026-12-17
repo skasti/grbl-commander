@@ -10,11 +10,9 @@ internal class GrblFolder(
     val path: String,
     override val name: String,
     override val folder: Folder?,
-    val mount: GrblStorageReports.Mount,
-    val hasMountedRoot: Boolean,
 ) : Folder {
     override val modifiedAt = null
-    override val permissions = fileSystem.folderPermissions(path, mount)
+    override val permissions = fileSystem.folderPermissions(path)
 
     override suspend fun list(): List<FileSystemEntry> = fileSystem.list(this)
 
@@ -32,7 +30,7 @@ internal class GrblFolder(
             val name = parts.first()
             if (name !in children) {
                 children[name] = if (parts.size > 1 || size == null) {
-                    GrblFolder(fileSystem, prefix + name, name, this, mount, hasMountedRoot)
+                    GrblFolder(fileSystem, prefix + name, name, this)
                 } else {
                     GrblFile(name, size, this)
                 }

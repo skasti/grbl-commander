@@ -421,6 +421,53 @@ class GrblFileTransferTest {
     }
 
     @Test
+    fun yModemUsesReportedPathComponentsForNestedVolumes() = scenario {
+        peer.additionalMounts = "[FS:LittleFS@/jobs]\r\n[FS:PosixFs@/jobs/tmp]\r\n"
+        val root = filesystem.discoverRoots().first { it.name == "/" }
+        peer.listing = "[FILE:/jobs/tmp/part.nc|SIZE:1]\r\n[FILE:/jobs-old/part.nc|SIZE:1]\r\n"
+        val folders = root.list().filterIsInstance<Folder>().associateBy { it.name }
+        val jobs = folders.getValue("jobs")
+        assertFalse(jobs.permissions.write)
+        assertTrue(folders.getValue("jobs-old").permissions.write)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { jobs.createFile("new.nc") }.kind)
+
+        peer.listing = "[FILE:/jobs/tmp/part.nc|SIZE:1]\r\n[FILE:/jobs/part.nc|SIZE:1]\r\n"
+        val entries = jobs.list()
+        val program = entries.filterIsInstance<File>().single()
+        assertTrue(program.permissions.read)
+        assertFalse(program.permissions.write)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { program.save(byteArrayOf()) }.kind)
+
+        peer.listing = "[FILE:/jobs/tmp/part.nc|SIZE:1]\r\n"
+        val temp = entries.filterIsInstance<Folder>().single()
+        val blocked = assertIs<File>(temp.list().single())
+        assertFalse(blocked.permissions.read)
+        assertEquals(Kind.UNSUPPORTED, assertFailsWith<GrblStorageException> { blocked.load() }.kind)
+        peer.assertNoTransferWrites()
+
+        val read = async { program.load() }
+        peer.startRead("/jobs/part.nc", 0)
+        peer.emit(packet(1, byteArrayOf(), 128))
+        peer.expectControl(ACK)
+        peer.emit(EOT)
+        peer.expectControl(ACK)
+        assertContentEquals(byteArrayOf(), read.await())
+    }
+
+    @Test
+    fun newNestedMountInvalidatesTransferUntilRediscovery() = scenario {
+        peer.listing = "[FILE:/jobs/part.nc|SIZE:1]\r\n"
+        val jobs = assertIs<Folder>(root().list().single())
+        val program = assertIs<File>(jobs.list().single())
+        peer.additionalMounts = "[FS:LittleFS@/jobs]\r\n"
+        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { program.load() }.kind)
+        assertEquals(Kind.NOT_MOUNTED, assertFailsWith<GrblStorageException> { program.save(byteArrayOf()) }.kind)
+        val refreshed = filesystem.discoverRoots().single { it.name == "/jobs" }
+        assertFalse(refreshed.permissions.write)
+        peer.assertNoTransferWrites()
+    }
+
+    @Test
     fun retainedFileRejectsChangedMountBeforeLeasing() = scenario {
         val file = file()
         peer.mount = "PosixFs"
@@ -470,6 +517,7 @@ class GrblFileTransferTest {
         var cwd = "/"
             private set
         var mount = "FatFs"
+        var additionalMounts = ""
         var status = "<Idle|MPos:0,0,0>"
         var listing = "[FILE:/part.nc|SIZE:1]\r\n"
 
@@ -501,7 +549,7 @@ class GrblFileTransferTest {
             val text = bytes.decodeToString()
             when {
                 text == "?" -> emit("$status\r\n")
-                text == "\$FI\n" -> emit("[FS:$mount@/]\r\nok\r\n")
+                text == "\$FI\n" -> emit("[FS:$mount@/]\r\n${additionalMounts}ok\r\n")
                 text == "\$PWD\n" -> emit("[CWD:$cwd]\r\nok\r\n")
                 text.startsWith("\$CWD=") -> {
                     cwd = text.substringAfter('=').trimEnd()
