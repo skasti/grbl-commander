@@ -5,10 +5,10 @@ import no.grblcommander.machine.protocol.ControllerStatus
 
 sealed interface RealtimeOutcome {
     /** The command is known to be unsent. */
-    data class Unavailable(val reason: String, internal val cause: Exception? = null) : RealtimeOutcome
+    data class Unavailable(val reason: String, val cause: Exception? = null) : RealtimeOutcome
 
     /** The write outcome or expected firmware response could not be established. */
-    data class Unconfirmed(val reason: String, internal val cause: Exception? = null) : RealtimeOutcome
+    data class Unconfirmed(val reason: String, val cause: Exception? = null) : RealtimeOutcome
 
     /** Session observation at the command's completion point. */
     data class Success(val status: ControllerStatus?, val reportSequence: Long, val epoch: Long) : RealtimeOutcome

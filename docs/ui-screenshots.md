@@ -55,7 +55,6 @@ when changing visible UI.
 | `mdi-running-display-on`, `mdi-running-display-off` | Running MDI program with all four display toggles on and off |
 | `mdi-cycle-start-unavailable`, `mdi-cycle-start-paused-running`, `mdi-cycle-start-paused-idle` | Cycle Start rejection during Hold:1 and paused dispatch during Run and Idle |
 | `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
-| `mdi-reset-confirmation` | Soft Reset confirmation during an MDI run |
 | `mdi-rejected` | Controller rejection identifying the failed MDI line |
 | `mdi-start-blocked` | Idle controller with Cycle Start blocked by a required reset |
 | `dro-live`, `dro-stale`, `dro-disconnected`, `dro-unavailable` | Standalone DRO above the MDI keypads, including square WCS tiles, six axes, retained stale readings, missing values and unavailable states |

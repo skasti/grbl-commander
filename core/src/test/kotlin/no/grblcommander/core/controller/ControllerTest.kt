@@ -2,26 +2,28 @@ package no.grblcommander.core.controller
 
 import java.io.IOException
 import java.time.Instant
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
-import no.grblcommander.core.CORE_TEST_TIMEOUT
-import no.grblcommander.core.commands.CommandSource
-import no.grblcommander.core.connection.ConnectionTestTransport
-import no.grblcommander.machine.firmware.FirmwareInfo
-import no.grblcommander.machine.session.GrblMachineSession
-import no.grblcommander.machine.session.RealtimeCommand
-import no.grblcommander.machine.session.RealtimeOutcome
 import kotlin.test.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
+import no.grblcommander.core.CORE_TEST_TIMEOUT
+import no.grblcommander.core.commands.CommandOutcomeUnknownException
+import no.grblcommander.core.commands.CommandSource
+import no.grblcommander.core.connection.ConnectionTestTransport
+import no.grblcommander.core.controller.ControllerActionException.Reason
+import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
 
 class ControllerTest {
-    private fun scenario(block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit) = runBlocking {
+    private fun scenario(block: suspend CoroutineScope.(DefaultController, ConnectionTestTransport) -> Unit) = runBlocking {
         withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
-            val controller = Controller(this)
+            val controller = DefaultController(this)
             val transport = ConnectionTestTransport()
             try {
                 controller.connect(GrblMachineSession(transport, this))
@@ -30,6 +32,70 @@ class ControllerTest {
                 controller.close()
             }
         }
+    }
+
+    @Test fun manualActionsDistinguishAdmissionFromFirmwareRejection() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val home = controller.home
+        assertTrue(home.enabled)
+        report(controller, transport, "Check")
+        assertFalse(home.enabled)
+        val disabled = assertFailsWith<ControllerActionException> { home() }
+        assertEquals(Reason.NOT_SENT, disabled.reason)
+        assertIs<IllegalStateException>(disabled.cause)
+        assertTrue(controller.unlock.enabled)
+        val unlock = async { assertFailsWith<ControllerActionException> { controller.unlock() } }
+        assertEquals("\$X\n", transport.nextNonStatusWrite())
+        assertFalse(controller.unlock.enabled)
+        transport.emit("error:9\n")
+        val rejection = unlock.await()
+        assertEquals(Reason.REJECTED, rejection.reason)
+        assertEquals("error:9", rejection.message)
+        assertFalse(controller.unlock.enabled)
+        report(controller, transport, "Idle")
+        assertTrue(home.enabled)
+        val reply = async { home() }
+        assertEquals("\$H\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        reply.await()
+    }
+
+    @Test fun manualActionRetainsUncertainWriteAndItsCause() = scenario { controller, transport ->
+        val cause = IOException("Handoff failed")
+        transport.onWrite = { if (it == "\$H\n") throw cause }
+        val failure = assertFailsWith<ControllerActionException> { controller.home() }
+        assertEquals(Reason.UNCONFIRMED, failure.reason)
+        assertSame(cause, assertIs<CommandOutcomeUnknownException>(failure.cause).cause)
+    }
+
+    @Test fun cancellingManualActionPreservesCoroutineCancellation() = scenario { controller, transport ->
+        val request = async { controller.home() }
+        assertEquals("\$H\n", transport.nextNonStatusWrite())
+        request.cancel()
+        assertFailsWith<CancellationException> { request.await() }
+        assertNull(controller.activeOperation.value)
+    }
+
+    @Test fun realtimeActionsRecheckStateAndPreserveOutcomes() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val start = controller.cycleStart
+        assertTrue(start.enabled)
+        report(controller, transport, "Run")
+        assertFalse(start.enabled)
+        assertEquals(Reason.NOT_SENT, assertFailsWith<ControllerActionException> { start() }.reason)
+        assertTrue(controller.feedHold.enabled)
+        controller.feedHold()
+        assertEquals("!", transport.nextNonStatusWrite())
+        report(controller, transport, "Hold:0")
+        assertTrue(start.enabled)
+        start()
+        assertEquals("~", transport.nextNonStatusWrite())
+        assertTrue(controller.reset.enabled)
+        controller.disconnect()
+        assertFalse(controller.reset.enabled)
+        assertEquals(Reason.NOT_SENT, assertFailsWith<ControllerActionException> { controller.reset() }.reason)
+        assertEquals(Reason.NOT_SENT, assertFailsWith<ControllerActionException> { controller.feedHold() }.reason)
+        assertTrue(transport.drainWrites().all { it == "?" })
     }
 
     @Test fun firmwareTracksOnlyTheCurrentSession() = scenario { controller, transport ->
@@ -191,12 +257,14 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
-    @Test fun feedHoldReturnsTheSessionUnconfirmedOutcome() = scenario { controller, transport ->
-        transport.onWrite = { if (it == "!") throw IOException("Feed Hold handoff failed") }
+    @Test fun feedHoldPreservesTheCauseOfAnUnconfirmedWrite() = scenario { controller, transport ->
+        val cause = IOException("Feed Hold handoff failed")
+        transport.onWrite = { if (it == "!") throw cause }
 
-        val outcome = assertIs<RealtimeOutcome.Unconfirmed>(controller.sendRealtime(RealtimeCommand.FEED_HOLD))
+        val failure = assertFailsWith<ControllerActionException> { controller.feedHold() }
 
-        assertEquals("Feed Hold handoff failed", outcome.reason)
+        assertEquals(Reason.UNCONFIRMED, failure.reason)
+        assertSame(cause, failure.cause)
         assertEquals("!", transport.nextNonStatusWrite())
     }
 
@@ -318,13 +386,15 @@ class ControllerTest {
     @Test fun rejectsStaleBusyAndUnsynchronizedSessionWithoutConsumingOperation() = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
             var clockOffset = 10.seconds
-            val controller = Controller(this, now = { Instant.now().plus(clockOffset.toJavaDuration()) })
+            val controller = DefaultController(this, now = { Instant.now().plus(clockOffset.toJavaDuration()) })
             val transport = ConnectionTestTransport()
             val operation = GCodeOperation(listOf("G4 P0"), CommandSource.MDI)
             try {
                 assertFails { controller.run(operation) }
                 controller.connect(GrblMachineSession(transport, this))
                 assertFails { controller.run(operation) }
+                assertFalse(controller.home.enabled)
+                assertEquals(Reason.NOT_SENT, assertFailsWith<ControllerActionException> { controller.home() }.reason)
                 clockOffset = Duration.ZERO
                 report(controller, transport, "Run")
                 assertFails { controller.run(operation) }

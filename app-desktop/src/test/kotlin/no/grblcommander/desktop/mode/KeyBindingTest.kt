@@ -24,9 +24,10 @@ class KeyBindingTest {
     @Test fun `only the active screen handles keys and mode switches preserve each editor`() = runComposeUiTest {
         Fixture().use { f ->
             f.connect()
-            val mdi = ScreenStack(MdiMode(f.owner))
+            val mdi = ScreenStack(MdiMode(f.controller))
             var active by mutableStateOf(f.util)
             setContent {
+                f.controller.observeState()
                 MaterialTheme {
                     AppShell(ShellState.startup(), { active }) { ScreenStackHost(listOf(f.util, mdi), active) }
                 }
@@ -49,7 +50,6 @@ class KeyBindingTest {
                 assertFalse(activateSoftKey({ f.util }, BottomSoftKeySlot.F8))
             }
             onNodeWithTag("softkey-F3").performClick() // OK filter, never Reset.
-            onNodeWithText("Reset controller?").assertDoesNotExist()
             assertTrue(f.transport.drainWrites().all { it == "?" }) // No realtime action leaked.
             onNodeWithTag("keypad-CODE-next").performClick()
             onNodeWithTag("keypad-NUM+-next").performClick()

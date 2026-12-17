@@ -18,9 +18,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import no.grblcommander.core.commands.CommandSource
-import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.mode.shared.ProgramEditor
+import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
 import no.grblcommander.desktop.ui.components.dialogs.ModalDialog
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
@@ -28,14 +28,12 @@ import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.Folder
-import no.grblcommander.machine.session.RealtimeOutcome
 
-class Editor(
+internal class Editor(
     private val loadNativeRoots: suspend () -> List<NativeRootConfiguration>,
     private val controllerRoot: StateFlow<Folder?>,
-    controller: Controller,
-    reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { _, _ -> },
-) : ProgramEditor(controller, reportRealtimeOutcome, "program") {
+    controller: ComposableController,
+) : ProgramEditor(controller, "program") {
     private var editing by mutableStateOf(false)
     private val available get() = pending == null && !running
     private val title get() = file?.name ?: "Untitled"

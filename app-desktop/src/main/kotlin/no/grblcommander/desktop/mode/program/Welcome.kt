@@ -17,25 +17,23 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
-import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_splash
+import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.definitions
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.Folder
-import no.grblcommander.machine.session.RealtimeOutcome
 import org.jetbrains.compose.resources.painterResource
 
-class Welcome(
+internal class Welcome(
     private val loadNativeRoots: suspend () -> List<NativeRootConfiguration>,
     private val controllerRoot: StateFlow<Folder?>,
-    private val controller: Controller,
-    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit,
+    private val controller: ComposableController,
 ) : Screen<Unit>(Unit) {
-    private fun newEditor() = Editor(loadNativeRoots, controllerRoot, controller, reportRealtimeOutcome)
+    private fun newEditor() = Editor(loadNativeRoots, controllerRoot, controller)
 
     private var editor = newEditor()
     private var pending by mutableStateOf<File?>(null)

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -28,22 +29,21 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import no.grblcommander.core.connection.description
 import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.manual.ManualMode
 import no.grblcommander.desktop.mode.mdi.MdiMode
 import no.grblcommander.desktop.mode.program.Welcome
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
-import no.grblcommander.desktop.ui.components.dialogs.RealtimeFailure
-import no.grblcommander.desktop.ui.components.dialogs.RealtimeFailureDialog
-import no.grblcommander.desktop.ui.components.dialogs.realtimeFailure
+import no.grblcommander.desktop.ui.components.dialogs.ControllerActionFailure
+import no.grblcommander.desktop.ui.components.dialogs.ControllerActionFailureDialog
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.session.RealtimeOutcome
 
 /** Stable UI context identities, separate from GRBL controller execution states. */
 private enum class OperatorMode(val label: String) {
@@ -58,8 +58,15 @@ internal fun CommanderApp(
     loadRoots: suspend () -> List<NativeRootConfiguration>,
 ) {
     LaunchedEffect(settings) { settings.presentationReady() }
-    val connectionState by connection.state.collectAsState(context = Dispatchers.Main)
-    rememberCurrentTime()
+    val failures = remember(connection) { mutableStateListOf<ControllerActionFailure>() }
+    val reportFailure: (String, ControllerActionException) -> Unit = { action, failure ->
+        failures.add(ControllerActionFailure(action, failure))
+    }
+    val windowScope = rememberCoroutineScope()
+    val controller = remember(connection, windowScope) {
+        ComposableController(connection, windowScope, reportFailure)
+    }
+    val connectionState = controller.observeState()
     val endpoint by connection.selectedEndpoint.collectAsState()
     val controllerRoot = remember(connection) { MutableStateFlow<Folder?>(null) }
     LaunchedEffect(connection) {
@@ -71,31 +78,29 @@ internal fun CommanderApp(
         }
     }
     // Each application window owns one persistent ScreenStack for each UI mode.
-    val realtimeFailures = remember(connection) { mutableStateListOf<RealtimeFailure>() }
-    val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit = { action, outcome ->
-        realtimeFailure(action, outcome)?.let { realtimeFailures.add(it) }
-    }
     val stacks = remember(connection) {
         mapOf(
-            OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, connection, reportRealtimeOutcome)),
+            OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, controller)),
             OperatorMode.Manual to ScreenStack(ManualMode()),
-            OperatorMode.Mdi to ScreenStack(MdiMode(connection, reportRealtimeOutcome)),
-            OperatorMode.Util to ScreenStack(Terminal(settings, reportRealtimeOutcome)),
+            OperatorMode.Mdi to ScreenStack(MdiMode(controller)),
+            OperatorMode.Util to ScreenStack(Terminal(controller, settings)),
         )
     }
     var activeMode by remember { mutableStateOf(OperatorMode.Program) }
 
-    val toolDialog = toolChanges.rememberDialog(connection, reportRealtimeOutcome)
-    val failure = realtimeFailures.firstOrNull()
+    val toolDialog = toolChanges.rememberDialog(controller) { name, outcome ->
+        ControllerActionException.from(outcome)?.let { reportFailure(name, it) }
+    }
+    val failure = failures.firstOrNull()
     val overlay = remember(failure) {
         failure?.let {
-            ScreenStack(RealtimeFailureDialog(failure) {
-                if (realtimeFailures.firstOrNull() === failure) realtimeFailures.removeAt(0)
+            ScreenStack(ControllerActionFailureDialog(failure) {
+                if (failures.firstOrNull() === failure) failures.removeAt(0)
             })
         }
     } ?: toolDialog
 
-    CompositionLocalProvider(LocalController provides connection) {
+    CompositionLocalProvider(LocalController provides controller) {
         MaterialTheme(colorScheme = darkColorScheme()) {
             AppShell(
                 state = ShellState.startup().copy(

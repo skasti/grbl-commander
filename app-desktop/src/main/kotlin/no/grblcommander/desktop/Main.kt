@@ -16,7 +16,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerSettings
-import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.core.filesystem.NativeRootSettings
 import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_icon
@@ -28,7 +28,7 @@ fun main() {
     val applicationJob = SupervisorJob()
     val scope = CoroutineScope(applicationJob + Dispatchers.Default)
     val toolChanges = ManualToolChangeHost()
-    val connection = Controller(scope, onToolChange = toolChanges::show)
+    val connection = DefaultController(scope, onToolChange = toolChanges::show)
     val roots = NativeRootSettings()
     val settings = DesktopConnectionSettings(connection, ControllerSettings(), scope)
     scope.launch {

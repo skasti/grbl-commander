@@ -8,13 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
+import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
@@ -22,19 +20,15 @@ import no.grblcommander.desktop.ui.components.controls.Keymaps
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
-import no.grblcommander.desktop.ui.components.dialogs.controllerResetDialog
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
-import no.grblcommander.machine.session.RealtimeCommand
-import no.grblcommander.machine.session.RealtimeOutcome
 
-abstract class ProgramEditor(
-    private val controller: Controller,
-    private val reportRealtimeOutcome: (String, RealtimeOutcome) -> Unit,
+internal abstract class ProgramEditor(
+    private val controller: ComposableController,
     private val tag: String,
 ) : Screen<Unit>(Unit) {
     protected val editor = GCodeEditor()
@@ -45,7 +39,7 @@ abstract class ProgramEditor(
     protected fun replaceSource(lines: List<String>) {
         editor.replaceSource(lines)
         operation = null
-        controlError = null
+        startError = null
     }
 
     private var operation by mutableStateOf<GCodeOperation?>(null)
@@ -53,11 +47,7 @@ abstract class ProgramEditor(
     private var fresh by mutableStateOf(false)
     private var busy by mutableStateOf(false)
     private var dispatchPaused by mutableStateOf(false)
-    private var scope: CoroutineScope? = null
-    private var controlPending by mutableStateOf(false)
-    private var cycleStartPending by mutableStateOf(false)
-    private val controlsBusy get() = controlPending || cycleStartPending
-    private var controlError by mutableStateOf<String?>(null)
+    private var startError by mutableStateOf<String?>(null)
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
     protected open val programKeys: Map<RightSoftKeySlot, SoftKeyDefinition> = emptyMap()
@@ -74,46 +64,10 @@ abstract class ProgramEditor(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),
-        BottomSoftKeySlot.F2 to SoftKeyDefinition(
-            "⏸️\nFeed Hold (!)", action = { control("Feed Hold") { controller.sendRealtime(RealtimeCommand.FEED_HOLD) } },
-            enabled = { connected && !controlsBusy }, repeatable = false,
-        ),
-        BottomSoftKeySlot.F5 to manualCommand("Home", "\$H"),
-        BottomSoftKeySlot.F6 to manualCommand("Unlock", "\$X", allowCheck = true),
-        BottomSoftKeySlot.F7 to SoftKeyDefinition(
-            "🔄\nSoft Reset", action = ::confirmReset,
-            enabled = { connected && !controlsBusy &&
-                !connectionState.resetInProgress }, repeatable = false,
-        ),
-    )
-
-    private var manualPending by mutableStateOf(false)
-
-    private fun manualCommand(name: String, command: String, allowCheck: Boolean = false) = SoftKeyDefinition(
-        name,
-        enabled = {
-            connected && fresh && !busy && !controlsBusy && !manualPending &&
-                connectionState.normalCommandsSynchronized && !connectionState.resetRequired &&
-                !connectionState.resetInProgress &&
-                (connectionState.inState(ControllerStateType.IDLE, ControllerStateType.ALARM) ||
-                    (allowCheck && connectionState.inState(ControllerStateType.CHECK)))
-        },
-        repeatable = false,
-        action = {
-            scope?.launch(Dispatchers.Main.immediate) {
-                manualPending = true
-                controlError = null
-                try {
-                    val reply = controller.executeLine(command)
-                    if (!reply.accepted) controlError = "$name rejected (error:${reply.errorCode})"
-                } catch (failure: Exception) {
-                    ensureActive()
-                    controlError = "$name failed or outcome unknown. ${failure.message.orEmpty()}"
-                } finally {
-                    manualPending = false
-                }
-            }
-        },
+        BottomSoftKeySlot.F2 to controller.feedHold.softKey("⏸️\nFeed Hold (!)"),
+        BottomSoftKeySlot.F5 to controller.home.softKey(),
+        BottomSoftKeySlot.F6 to controller.unlock.softKey(),
+        BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
 
     private val requestsRealtimeCycleStart get() =
@@ -121,9 +75,9 @@ abstract class ProgramEditor(
 
     private fun canCycleStart(): Boolean =
         if (requestsRealtimeCycleStart) {
-            connected && !cycleStartPending && !connectionState.inState(ControllerStateType.RUN)
+            controller.cycleStart.enabled
         } else {
-            !controlsBusy && startBlockReason(connectionState) == null
+            startBlockReason(connectionState) == null
         }
 
     private fun startBlockReason(state: MachineSnapshot): String? = when {
@@ -141,11 +95,11 @@ abstract class ProgramEditor(
 
     private fun cycleStart() {
         if (screenStack.top !== this || !canCycleStart()) return
+        startError = null
         if (requestsRealtimeCycleStart) {
-            control("Cycle Start", cycleStarting = true) { controller.sendRealtime(RealtimeCommand.CYCLE_START) }
+            controller.cycleStart.request()
             return
         }
-        controlError = null
         try {
             val run = GCodeOperation(editor.source, commandSource ?: return)
             controller.run(run)
@@ -153,30 +107,7 @@ abstract class ProgramEditor(
             running = controller.activeOperation.value === run
             if (running) editor.readOnly = true
         } catch (failure: Exception) {
-            controlError = failure.message ?: "Unable to start program"
-        }
-    }
-
-    private fun confirmReset() {
-        if (!connected || screenStack.top !== this) return
-        controllerResetDialog().open(this) { confirmed ->
-            if (confirmed) control("Soft Reset") { controller.reset() }
-        }
-    }
-
-    private fun control(name: String, cycleStarting: Boolean = false, action: suspend () -> RealtimeOutcome) {
-        val activeScope = scope ?: return
-        val pending = if (cycleStarting) cycleStartPending else controlsBusy
-        if (pending || screenStack.top !== this) return
-        if (cycleStarting) cycleStartPending = true else controlPending = true
-        controlError = null
-        // The Skiko composition dispatcher can resume inline on a controller thread.
-        activeScope.launch(Dispatchers.Main) {
-            try {
-                reportRealtimeOutcome(name, action())
-            } finally {
-                if (cycleStarting) cycleStartPending = false else controlPending = false
-            }
+            startError = failure.message ?: "Unable to start program"
         }
     }
 
@@ -196,11 +127,6 @@ abstract class ProgramEditor(
             dispatchPaused = editingLocked && progress?.dispatchPaused == true
             running = editingLocked
             editor.readOnly = readOnly || editingLocked
-        }
-        val compositionScope = rememberCoroutineScope()
-        DisposableEffect(compositionScope) {
-            scope = compositionScope
-            onDispose { scope = null }
         }
         val executingLine = progress?.executing?.takeIf { editingLocked && statusFresh && controller.activeOperation.value === run }
         val sentLine = progress?.sent?.takeIf { line ->
@@ -222,7 +148,7 @@ abstract class ProgramEditor(
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            controlError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            startError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 

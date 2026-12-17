@@ -11,9 +11,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerSettings
-import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
+import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.desktop.mode.manual.ManualMode
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.navigation.*
@@ -22,9 +23,9 @@ import no.grblcommander.desktop.ui.navigation.*
 class UtilModeTest {
     @Test fun `connection stays on persistent Util stack and bank selection restores on return`() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val owner = Controller(scope)
+        val owner = DefaultController(scope)
         try {
-            val root = Terminal(DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+            val root = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
             val util = ScreenStack(root)
             val program = ScreenStack(ManualMode())
             var active by mutableStateOf(util)

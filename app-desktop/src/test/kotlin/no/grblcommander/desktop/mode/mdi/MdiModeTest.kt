@@ -8,6 +8,7 @@ import androidx.compose.ui.text.TextRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.controller.GCodeOperation
@@ -78,6 +79,10 @@ class MdiModeTest {
             openMdi(fixture)
             fixture.transport.autoStatus = false
             fixture.report("<Idle|MPos:25,5,1|WCO:1,0,0|WCS:G54>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isEnabled(), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isNotEnabled(), timeoutMillis = 6_000)
+            onNodeWithTag("softkey-F6").assertIsNotEnabled()
+            onNodeWithTag("softkey-F2").assertIsEnabled()
             waitUntilExactlyOneExists(readoutText("STALE"), timeoutMillis = 6_000)
             onNode(readoutText("24.000")).assertIsDisplayed()
             screenshot("mdi-stale")
@@ -387,7 +392,7 @@ class MdiModeTest {
         }
     }
 
-    @Test fun `MDI shows rejection and requires confirmation before an interrupting reset`() = runAtScreenshotSizes { screenshot ->
+    @Test fun `MDI shows rejection and a single Reset press interrupts an active operation`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             openMdi(fixture)
             saveLine("N70 G0 X1")
@@ -404,17 +409,12 @@ class MdiModeTest {
             fixture.report("<Idle>")
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             start.performClick()
+            assertEquals("\n", fixture.nextCommand())
+            fixture.receive("ok")
             assertEquals("N70 G0 X1\n", fixture.nextCommand())
             val reset = onNodeWithTag("softkey-F7")
             onNodeWithTag("gcode-input").assertDoesNotExist()
-            reset.performClick()
-            onNodeWithText("Reset controller?").assertExists()
-            screenshot("mdi-reset-confirmation")
-            onNodeWithTag("softkey-F8").performClick()
-            assertTrue(fixture.transport.drainWrites().all { it == "?" })
-
-            reset.performClick()
-            onNodeWithTag("softkey-F1").performClick()
+            reset.assertIsEnabled().performClick()
             assertEquals("\u0018", fixture.nextCommand())
             waitUntilExactlyOneExists(hasText("Interrupted · completion unknown", substring = true), timeoutMillis = 5_000)
             waitUntil(timeoutMillis = 5_000) {
@@ -438,11 +438,28 @@ class MdiModeTest {
             screenshot("mdi-start-blocked")
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
 
-            onNodeWithTag("softkey-F7").performClick()
-            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("softkey-F7").performKeyInput { pressKey(Key.F7) }
             assertEquals("\u0018", fixture.nextCommand())
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             onNodeWithText("Controller reset is required before sending commands.").assertDoesNotExist()
+        }
+    }
+
+    @Test fun feedHoldCanBeRequestedWhileCycleStartIsStillWriting() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.report("<Hold:0>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            val releaseStart = CompletableDeferred<Unit>()
+            fixture.transport.onWrite = { if (it == "~") releaseStart.await() }
+            try {
+                onNodeWithTag("softkey-F1").performClick()
+                assertEquals("~", fixture.nextCommand())
+                onNodeWithTag("softkey-F2").assertIsEnabled().performClick()
+            } finally {
+                releaseStart.complete(Unit)
+            }
+            assertEquals("!", fixture.nextCommand())
         }
     }
 
@@ -479,6 +496,9 @@ class MdiModeTest {
             assertEquals("\$X\n", fixture.nextCommand())
             fixture.receive("error:9")
             waitUntilExactlyOneExists(hasText("Unlock rejected (error:9)"), timeoutMillis = 5_000)
+            onNodeWithText("OK").performClick()
+            onNodeWithText("Unlock rejected (error:9)").assertDoesNotExist()
+            onNodeWithTag("mdi-workspace").assertIsDisplayed()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
         }
     }

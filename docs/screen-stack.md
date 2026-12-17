@@ -124,6 +124,16 @@ and is disabled. There is no visibility flag. Disabled labelled definitions
 retain their content. `SoftKeyModifier` transforms a definition, typically with
 `copy`, preserving callbacks and predicates unless explicitly replaced.
 Screens should create definitions once and let predicates read instance state.
+
+`CommanderApp` remembers one `ComposableController` per controller in the window.
+It passes that instance to Program, MDI, Terminal and `LocalController`.
+The wrapper delegates to the core [Controller](controller.md#operator-actions).
+Its `observeState()` collects machine state and active operation and uses
+`rememberCurrentTime()` to detect report expiry. A `SideEffect` refreshes the
+five observable availability values. Use `controller.home.softKey()` to bind
+a non-repeating key with the action's name and availability. A custom label
+only changes the key text. Invocation always delegates to core for a fresh admission check.
+
 Ordinary predicate changes recompose the tiles without replacing their bindings
 or reconstructing their maps. When a definition/override genuinely changes,
 use a `mutableStateMapOf` for individual slot updates or return a map from a
@@ -198,7 +208,7 @@ consumes their key-up events, even for blank/disabled slots, before workspace
 children can process them. Definitions default to repeatable key-down activation. `repeatable = false`
 consumes repeated key-downs until physical release. Terminal realtime actions use
 this option. The shell remembers physical keys across navigation, preventing held
-keys from activating a replacement binding. Owners also guard in-flight requests.
+keys from activating a replacement binding. Pending realtime requests do not lock softkey slots.
 Hardware-panel integration is planned and should use the same slot activation function.
 
 Inherited definitions follow the same reactive rules. An inactive stack

@@ -25,6 +25,7 @@ import no.grblcommander.machine.session.CommunicationEvent
 class TerminalTest {
     private fun ComposeUiTest.host(f: Fixture) {
         setContent {
+            f.controller.observeState()
             MaterialTheme { AppShell(ShellState.startup(), { f.util }) { ScreenStackHost(f.util) } }
         }
     }
@@ -266,14 +267,14 @@ class TerminalTest {
         }
     }
 
-    @Test fun `realtime controls use correct shared path without a status key and Reset requires confirmation`() = runComposeUiTest {
+    @Test fun `realtime controls use the shared path and one press on page two sends Soft Reset`() = runComposeUiTest {
         Fixture().use { f ->
             host(f)
             onNodeWithTag("softkey-F1").assertIsNotEnabled()
             onNodeWithTag("softkey-F2").assertIsNotEnabled()
             onNodeWithText("❔\nStatus (?)").assertDoesNotExist()
             f.connect()
-            waitUntil(timeoutMillis = 5_000) { f.util.softKeyDefinition(BottomSoftKeySlot.F2)!!.enabled() }
+            waitUntilExactlyOneExists(hasTestTag("softkey-F2") and isEnabled(), timeoutMillis = 5_000)
             f.transport.drainWrites()
             onNodeWithTag("softkey-F2").performClick()
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
@@ -281,13 +282,9 @@ class TerminalTest {
             assertEquals("~", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             onNodeWithTag("softkey-F8").performClick()
             onNodeWithTag("softkey-F1").performClick()
-            onNodeWithText("Reset controller?").assertExists()
-            onNodeWithTag("softkey-F8").performClick()
-            assertTrue(f.transport.drainWrites().all { it == "?" })
-            onNodeWithTag("softkey-F1").performClick()
-            onNodeWithTag("softkey-F1").performClick()
             assertEquals("\u0018", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.resetInProgress }
+            assertTrue(f.transport.drainWrites().all { it == "?" })
             runOnIdle { assertSame(f.terminal, f.util.top) }
         }
     }
@@ -347,9 +344,13 @@ class TerminalTest {
             }
             onNodeWithTag("softkey-F2").performClick()
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
-            onNode(hasText("MDI") and hasClickAction()).performClick()
-            onNodeWithTag("mdi-workspace").assertIsDisplayed()
-            releaseWrite.complete(Unit)
+            try {
+                onNodeWithTag("softkey-F2").assertIsEnabled()
+                onNode(hasText("MDI") and hasClickAction()).performClick()
+                onNodeWithTag("mdi-workspace").assertIsDisplayed()
+            } finally {
+                releaseWrite.complete(Unit)
+            }
 
             waitUntilExactlyOneExists(hasText("Feed Hold"), timeoutMillis = 5_000)
             onNodeWithText("OK").performClick()
@@ -358,9 +359,24 @@ class TerminalTest {
         }
     }
 
-    @Test fun `Cycle Start is restored after acknowledged motion reaches completed feed hold`() = runComposeUiTest {
+    @Test fun `stale status warns without disabling Cycle Start`() = runComposeUiTest {
         Fixture().use { f ->
-            f.connect(); host(f)
+            f.connect()
+            f.transport.autoStatus = false
+            host(f)
+            val stale = hasText("Machine state is stale or unavailable.")
+            waitUntilExactlyOneExists(stale, timeoutMillis = 6_000)
+            onNodeWithTag("softkey-F1").assertIsEnabled()
+            onNodeWithTag("softkey-F2").assertIsEnabled()
+            runBlocking { f.transport.emit("<Idle>\n") }
+            waitUntilDoesNotExist(stale, timeoutMillis = 5_000)
+        }
+    }
+
+    @Test fun `Cycle Start follows the controller action while the session checks hold completion`() = runComposeUiTest {
+        Fixture().use { f ->
+            f.connect()
+            hostApplication(f)
             onNodeWithText("▶️\nCycle Start (~)").assertExists()
             onNodeWithText("⏸️\nFeed Hold (!)").assertExists()
             onNodeWithText("⬆️\nPrev Cmd").assertExists()
@@ -383,16 +399,15 @@ class TerminalTest {
             assertEquals("!", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             f.transport.statusReport = "<Hold:1|MPos:2,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Hold:1" }
-            waitUntil(timeoutMillis = 5_000) {
-                runCatching { onNodeWithTag("softkey-F1").assertIsNotEnabled() }.isSuccess
-            }
-            onNodeWithTag("softkey-F1").assertIsNotEnabled()
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-F1").performClick()
+            waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
+            onNodeWithText("The command was not sent. Cycle Start requires eligible fresh Idle, Hold:0 or Tool").assertIsDisplayed()
+            assertTrue(f.transport.drainWrites().all { it == "?" })
+            onNodeWithText("OK").performClick()
             f.transport.statusReport = "<Hold:0|MPos:3,0,0>"
             runBlocking { f.transport.emit(f.transport.statusReport + "\n") }
-            waitUntil(timeoutMillis = 5_000) {
-                runCatching { onNodeWithTag("softkey-F1").assertIsEnabled() }.isSuccess
-            }
+            waitUntil(timeoutMillis = 5_000) { f.owner.state.value.status?.executionState == "Hold:0" }
             onNodeWithTag("softkey-F1").assertIsEnabled().performClick()
             assertEquals("~", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             assertTrue(f.transport.drainWrites().all { it == "?" })

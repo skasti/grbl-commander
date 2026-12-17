@@ -3,24 +3,21 @@ package no.grblcommander.desktop.ui.components.dialogs
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
-import no.grblcommander.machine.session.RealtimeOutcome
 
-internal class RealtimeFailure(val action: String, val message: String)
-
-internal fun realtimeFailure(action: String, outcome: RealtimeOutcome): RealtimeFailure? {
-    val message = when (outcome) {
-        is RealtimeOutcome.Success -> return null
-        is RealtimeOutcome.Unavailable -> "The command was not sent. ${outcome.reason}"
-        is RealtimeOutcome.Unconfirmed -> "The command outcome could not be confirmed. ${outcome.reason}"
+internal class ControllerActionFailure(val action: String, failure: ControllerActionException) {
+    val message = when (failure.reason) {
+        ControllerActionException.Reason.NOT_SENT -> "The command was not sent. ${failure.message}"
+        ControllerActionException.Reason.REJECTED -> "$action rejected (${failure.message})"
+        ControllerActionException.Reason.UNCONFIRMED -> "The command outcome could not be confirmed. ${failure.message}"
     }
-    return RealtimeFailure(action, message)
 }
 
-internal class RealtimeFailureDialog(
-    private val failure: RealtimeFailure,
+internal class ControllerActionFailureDialog(
+    private val failure: ControllerActionFailure,
     private val onDismiss: () -> Unit,
 ) : Screen<Unit>(Unit) {
     override val bottomKeys = mapOf(

@@ -1,9 +1,14 @@
 package no.grblcommander.core.controller
 
 import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -14,20 +19,14 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import no.grblcommander.core.connection.ControllerEndpoint
+import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObservationsTest {
@@ -36,7 +35,7 @@ class ObservationsTest {
 
     @Test fun startupWithAnAlreadyReadEndpointIsSkippedWhenSuppressedBeforeAdmission() = runTest {
         val session = Session()
-        val controller = Controller(this)
+        val controller = DefaultController(this)
         val proceedToAdmission = CompletableDeferred<Unit>()
         try {
             val startup = launch {
@@ -59,7 +58,7 @@ class ObservationsTest {
 
     @Test fun pollingIsPacedAfterHandshakeAndPausedDuringReset() = runTest {
         val session = Session()
-        val controller = Controller(this)
+        val controller = DefaultController(this)
         val allowConnect = CompletableDeferred<Unit>()
         val allowReset = CompletableDeferred<Unit>()
         session.onConnect = { allowConnect.await() }
@@ -108,7 +107,7 @@ class ObservationsTest {
         val allowClosed = CompletableDeferred<Unit>()
         first.onConnect = { waitingToConnect.await() }
         first.onAwaitClosed = { allowClosed.await() }
-        val controller = Controller(this)
+        val controller = DefaultController(this)
         try {
             val connecting = async { runCatching { controller.connect(first, endpoint = endpoint) } }
             runCurrent()
@@ -136,7 +135,7 @@ class ObservationsTest {
         val received = mutableListOf<Long>()
         val first = Session()
         val second = Session()
-        val controller = Controller(this)
+        val controller = DefaultController(this)
         val subscriber = backgroundScope.launch {
             controller.traffic.collect { event ->
                 received += event.cursor

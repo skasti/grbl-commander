@@ -233,6 +233,58 @@ class GrblMachineSessionTest {
         }
     }
 
+    @Test fun `only the next G-code request clears a rejection and waits for a separate ok`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                val bad = async { session.executeLine("G11F500") }
+                assertEquals("G11F500\n", transport.writes.receive())
+                transport.emit("error:20\n")
+                assertEquals(20, bad.await().errorCode)
+                session.queryStatus()
+                assertEquals("?", transport.writes.receive())
+                assertTrue(transport.writes.tryReceive().isFailure)
+
+                var sent = 0
+                val next = async { session.executeLine("G90", session.normalCommandEpoch, onSent = { sent++ }) }
+                assertEquals("\n", transport.writes.receive())
+                assertEquals(0, sent)
+                assertTrue(transport.writes.tryReceive().isFailure)
+                transport.emit("[MSG:Clear]\nok\n")
+                assertEquals("G90\n", transport.writes.receive())
+                assertFalse(next.isCompleted)
+                transport.emit("ok\n")
+                val reply = next.await()
+                assertTrue(reply.accepted)
+                assertTrue(reply.responseLines.isEmpty())
+                assertEquals(1, sent)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
+    @Test fun `failed error clearing leaves the requested line unsent and allows an explicit blank`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                val home = async { session.executeLine("\$H") }
+                assertEquals("\$H\n", transport.writes.receive())
+                transport.emit("error:5\n")
+                assertEquals(5, home.await().errorCode)
+                val next = async { assertFailsWith<IOException> { session.executeLine("G90") } }
+                assertEquals("\n", transport.writes.receive())
+                transport.emit("error:20\n")
+                next.await()
+                val blank = async { session.executeLine("") }
+                assertEquals("\n", transport.writes.receive())
+                transport.emit("ok\n")
+                assertTrue(blank.await().accepted)
+                assertTrue(transport.writes.tryReceive().isFailure)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
     @Test fun `large file listing completes in order and keeps normal commands synchronized`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()

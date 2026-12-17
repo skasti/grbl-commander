@@ -241,7 +241,17 @@ non-critical alarm such as homing-required (11) permits explicitly requested
 `$H` through the normal API. Repeated reports of the same Alarm state do not
 interrupt that request. An `ok` does not establish homing or operation completion.
 For an ordinary line, local rejection or cancellation before writer admission preserves other queued work.
-A regular `error:n` rejects only its own line.
+A correlated `error:n` rejects its line. Program and MDI dispatch stop on rejection.
+The session never retries the line or sends a blank on receipt of an error.
+
+At compatibility level 0, [grblHAL](https://github.com/grblHAL/core/blob/bf39ad25b71159b59b8ad602e3c36f0767b57b48/protocol.c#L251-L271)
+and [flexihal_nov](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/protocol.c#L265-L300)
+can repeat the last error without parsing subsequent G-code. If the last correlated
+reply was an error, the session sends a blank line before the next G-code request
+and waits for its own `ok` under the same normal-command lock. Only the requested
+line invokes its transmission callbacks. An explicit blank or a `$` command
+already replaces the firmware status and goes through directly. A startup
+banner clears the remembered rejection.
 
 
 ## Reset and recovery
@@ -323,7 +333,8 @@ respective firmware boundaries. The status can be absent, such as when Stop
 is confirmed without a subsequent report. For Feed Hold and Cycle Start, the
 status can predate the write. `Unavailable` means the command is known to
 be unsent. `Unconfirmed` means the write outcome or expected firmware
-response could not be established. Caller cancellation propagates.
+response could not be established. Both failure outcomes expose the original
+exception through `cause` when available. Caller cancellation propagates.
 
 The controller determines which controls it processes in each state. Critical
 loops continue status/reset handling but must not be assumed to execute Feed

@@ -90,22 +90,21 @@ line near the center of the editor. R6 and R7 toggle the executing and sent mark
 F2 sends Feed Hold. F1 requests realtime Cycle Start when the machine reports
 Hold or the editor’s active operation has paused dispatch. This includes an eligible
 Idle after an external Cycle Start lets the firmware drain its queued moves.
-F1 is disabled during Run and while a Cycle Start request is pending.
+F1 is disabled during Run. Feed Hold remains available while a realtime
+Cycle Start request is pending. The session serializes the writes.
 Controller, the operation and the session validate realtime requests.
 
 F3 and F4 are empty. F5 Home requests `$H` and F6 Unlock requests `$X` through
-the Controller's manual command path in fresh Idle or eligible Alarm states.
-Unlock is also available in a fresh Check state. Home stays disabled there.
+the Controller's [operator actions](controller.md#operator-actions).
 [Session alarm rules](grbl-session.md#alarms-and-command-correlation) still apply.
 Firmware checks the configuration and interlocks. Acknowledgment alone does
 not establish homing or alarm clearance. Neither action triggers another request.
-The editor displays the firmware error code on rejection and reports interrupted requests separately.
 
-F7 opens Soft Reset confirmation. A confirmed reset interrupts the operation.
+F7 sends Soft Reset immediately and interrupts the active operation.
 Starting another run requires an explicit Cycle Start.
 
-A rejected or unconfirmed operator realtime command opens an acknowledgment
-dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
+A failed controller action opens an acknowledgment
+dialog with the action and reason. See [controller action failure dialogs](dialogs.md#controller-action-failure-dialogs).
 
 Each editor displays the executing line only for its exact active operation with fresh machine observations. The elapsed estimate uses wall-clock time since the session first observed the accepted Ln. Rejected starts preserve the displayed run.
 The last-sent marker stays available after completion while the row matches the

@@ -3,9 +3,10 @@ package no.grblcommander.desktop.mode.utils.terminal
 import kotlin.test.*
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.*
-import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
+import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 
@@ -15,8 +16,8 @@ class TerminalHandoffTest {
             for (response in listOf("ok\n", "error:2\n", null)) {
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 val transport = ConnectionTestTransport()
-                val owner = Controller(scope, { _, child -> GrblMachineSession(transport, child) })
-                val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+                val owner = DefaultController(scope, { _, child -> GrblMachineSession(transport, child) })
+                val terminal = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
                 val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
                 try {
                     owner.connect(ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions()))
@@ -41,8 +42,8 @@ class TerminalHandoffTest {
         withTimeout(5_000) {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val transport = ConnectionTestTransport()
-            val owner = Controller(scope, { _, child -> GrblMachineSession(transport, child) })
-            val terminal = Terminal(DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
+            val owner = DefaultController(scope, { _, child -> GrblMachineSession(transport, child) })
+            val terminal = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
             val observer = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { terminal.observeTraffic() }
             try {
                 owner.connect(ControllerEndpoint.Tcp("localhost", 1234, no.grblcommander.core.connection.noPostConnectActions()))

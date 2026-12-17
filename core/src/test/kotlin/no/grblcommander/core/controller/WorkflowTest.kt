@@ -1,5 +1,14 @@
 package no.grblcommander.core.controller
 
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -24,22 +33,13 @@ import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
-import kotlin.test.Test
-import kotlin.test.assertIs
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 
 class WorkflowTest {
     private fun scenario(
-        block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit,
+        block: suspend CoroutineScope.(DefaultController, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
-            val controller = Controller(this)
+            val controller = DefaultController(this)
             try {
                 val transport = ConnectionTestTransport()
                 controller.connect(GrblMachineSession(transport, this))
@@ -69,6 +69,8 @@ class WorkflowTest {
         transport.emit("<Check>\n")
         controller.state.first { it.reportSequence > sequence }
         val checkCommand = async { controller.executeLine("G4 P0") }
+        assertEquals("\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertTrue(checkCommand.await().accepted)
@@ -109,7 +111,7 @@ class WorkflowTest {
 
     @Test fun startupSuppressesResetAndContinuesAfterAQueryRejection() = runBlocking {
         withTimeout(CORE_TEST_TIMEOUT) {
-            val controller = Controller(this)
+            val controller = DefaultController(this)
             try {
                 val transport = ConnectionTestTransport()
                 val session = GrblMachineSession(transport, this)

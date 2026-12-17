@@ -22,7 +22,7 @@ flowchart TD
 
 | Module | Owns |
 | --- | --- |
-| `:app-desktop` | `Main` wires startup and shutdown. `CommanderApp` assembles concrete mode roots and shared UI. Screens own interaction, view state and drafts. |
+| `:app-desktop` | `Main` wires startup and shutdown. `CommanderApp` shares one [Compose-aware controller](screen-stack.md#screen-owned-softkey-contract) across mode roots and shared UI. Screens own interaction, view state and drafts. |
 | `:core` | `core.connection` owns endpoint and draft models, persisted settings, validation and session construction. `core.commands` owns source-tagged commands, results and the bounded operation buffer. `core.controller` owns the application Controller, session lifetime, polling, traffic history and exclusive operation reservation. Each operation owns its execution policy. |
 | `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.firmware` owns the build information model and tag parsing. `machine.transport` owns shared byte transport and exclusive transport views. Its `tcp` and `serial` subpackages own their I/O, and `serial` also owns discovery and configuration. `configuration` selects per-user paths and stores opaque text records. |
 

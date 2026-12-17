@@ -1,6 +1,13 @@
 package no.grblcommander.core.controller
 
 import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -18,21 +25,14 @@ import no.grblcommander.filesystem.Permissions
 import no.grblcommander.filesystem.grbl.GrblStorageException
 import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
 import no.grblcommander.machine.session.GrblMachineSession
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 class ControllerStorageTest {
     private fun scenario(
         firmwareReports: String,
-        block: suspend CoroutineScope.(Controller, ConnectionTestTransport) -> Unit,
+        block: suspend CoroutineScope.(DefaultController, ConnectionTestTransport) -> Unit,
     ) = runBlocking {
         withTimeout(CONTROLLER_SCENARIO_TIMEOUT) {
-            val controller = Controller(this)
+            val controller = DefaultController(this)
             val transport = ConnectionTestTransport()
             val session = GrblMachineSession(transport, this)
             try {

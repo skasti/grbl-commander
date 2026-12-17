@@ -34,8 +34,12 @@ and restore the unsent draft. See [command recall ingestion](#terminal-subscript
 
 ## Realtime controls and softkey pages
 
+Terminal binds F1 directly to [Cycle Start](controller.md#operator-actions).
+A stale status warning leaves the key's availability up to the action.
+The session checks freshness and machine state before sending `~`.
+
 A rejected or unconfirmed operator realtime command opens an acknowledgment
-dialog with the action and reason. See [realtime failure dialogs](dialogs.md#realtime-failure-dialogs).
+dialog with the action and reason. See [controller action failure dialogs](dialogs.md#controller-action-failure-dialogs).
 
 If a command triggers a [manual tool change](dialogs.md#manual-tool-change-dialog),
 the global prompt provides F1 Cycle Start and F7 Abort even after the command
@@ -48,7 +52,7 @@ navigation, and log actions.
 
 | Bottom softkey | Page 1 | Page 2 |
 | --- | --- | --- |
-| F1 | ▶️ Cycle Start. Sends `~` when [core admission](machine-operations.md#manual-commands-and-post-connect-work) permits it. | 🔄 Soft Reset. Asks for confirmation before resetting the controller. |
+| F1 | ▶️ Cycle Start. Sends `~` when [core admission](controller.md#operator-actions) permits it. | 🔄 Soft Reset. Resets the controller immediately. |
 | F2 | ⏸️ Feed Hold. Sends `!` to pause motion. | Copy selected text from the log. |
 | F3 | ⬆️ Prev Cmd. Recall the previous command. | 🧹 Clear view. Clear the displayed log. |
 | F4 | ⬇️ Next Cmd. Move forward through command history. | |
@@ -57,8 +61,7 @@ navigation, and log actions.
 
 History and copy actions are enabled when there is a command to recall or text
 to copy, respectively. Realtime actions suppress keyboard repeat.
-Realtime requests reserve separate in-flight slots. Soft Reset confirmation
-warns that reset interrupts work and invalidates pending commands.
+Soft Reset interrupts active work and invalidates pending commands.
 
 ### Right softkeys
 
