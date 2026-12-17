@@ -18,6 +18,8 @@ class ConnectionPostConnectTest {
             runOnIdle { screen.draft = fixture.draft.copy(postConnect = PostConnectActions()) }
             onNodeWithTag("softkey-F6").performClick()
             waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value != null && fixture.stack.softKeyDefinition(BottomSoftKeySlot.F7)!!.enabled() }
+            onNodeWithText("Running post-connect actions…").assertExists()
+            screenshot("connection-post-connect-pending")
             val transport = fixture.transports.single()
             runBlocking { assertEquals("\$I\n", transport.nextNonStatusWrite()) }
             transport.onWrite = { if (it.endsWith('\n')) transport.emit("ok\r\n") }

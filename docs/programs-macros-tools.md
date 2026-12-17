@@ -14,7 +14,8 @@ shows the filename and opens the program read-only. Cancelling or failing to
 read a file preserves the current program and editor state.
 
 Program assigns configured native folders to **R1–R3** by slot and the
-connected CNC's **Controller** folder to **R4**. Native folders resolve in
+connected CNC's **Controller** folder to **R4** when
+[storage is available](filesystem.md#grblhal-controller-storage). Native folders resolve in
 parallel. The first available readable native folder opens automatically.
 A later result leaves the current selection in place. Controller opens
 automatically only when no native folders are configured. Its listing shows

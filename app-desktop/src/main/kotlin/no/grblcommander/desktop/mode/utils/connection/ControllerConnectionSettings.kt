@@ -2,40 +2,35 @@ package no.grblcommander.desktop.mode.utils.connection
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment
-import no.grblcommander.desktop.ui.components.controls.KeypadPanel
-import no.grblcommander.desktop.ui.components.controls.keypadPanelMargin
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
-import java.net.ConnectException
-import java.net.UnknownHostException
-import java.nio.channels.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -45,18 +40,23 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import no.grblcommander.core.connection.ControllerEndpointDraft
-import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.core.connection.description
+import no.grblcommander.desktop.DesktopConnectionSettings
+import no.grblcommander.desktop.ui.components.controls.KeypadPanel
+import no.grblcommander.desktop.ui.components.controls.keypadPanelMargin
 import no.grblcommander.desktop.ui.components.dialogs.ModalDialog
 import no.grblcommander.desktop.ui.components.dialogs.OptionSelectDialog
 import no.grblcommander.desktop.ui.components.dialogs.OptionSelectDialog.Option
 import no.grblcommander.desktop.ui.components.dialogs.OptionSelectDialog.Options
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
-import no.grblcommander.desktop.ui.rememberCurrentTime
-import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
+import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
+import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 
 /** Form and screen-local confirmations; all lifecycle actions use the shared application owner. */
 class ControllerConnectionSettings(private val settings: DesktopConnectionSettings) : Screen<Unit>(Unit) {
@@ -263,7 +263,7 @@ class ControllerConnectionSettings(private val settings: DesktopConnectionSettin
             }
         } else perform(Action.CONNECT) {
             settings.connect(entered, confirmed, resetConfirmed, onHandshakeComplete = { handshakeComplete = true })
-            message = "Controller connected and settings saved."
+            message = "Connection settings saved."
         }
     }
 
@@ -307,7 +307,13 @@ class ControllerConnectionSettings(private val settings: DesktopConnectionSettin
                             Connection.DISCONNECTED, Connection.CLOSED -> Text(
                                 "Disconnected. Machine state is not being updated.", color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Connection.CONNECTING -> Text("Waiting for controller status…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Connection.CONNECTING -> {
+                                val setup by settings.connection.activeOperation.collectAsState()
+                                Text(
+                                    if (setup == null) "Waiting for controller status…" else "Running post-connect actions…",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             else -> if (!settings.connection.statusIsFresh()) Text(
                                 "Machine state is stale or unavailable. Do not treat retained values as live.", color = MaterialTheme.colorScheme.tertiary,
                             )

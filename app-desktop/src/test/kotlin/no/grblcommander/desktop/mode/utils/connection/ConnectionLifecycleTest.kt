@@ -1,11 +1,6 @@
 package no.grblcommander.desktop.mode.utils.connection
 
 import androidx.compose.ui.test.*
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
@@ -13,6 +8,11 @@ import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.activateSoftKey
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ConnectionLifecycleTest {
@@ -209,7 +209,7 @@ class ConnectionLifecycleTest {
                 onNodeWithText("Controller: FAILED").assertExists()
                 onNodeWithText("Last connection error: $failure").assertExists()
                 onNodeWithText("Disconnected.").assertDoesNotExist()
-                onNodeWithText("Controller connected and settings saved.").assertDoesNotExist()
+                onNodeWithText("Connection settings saved.").assertDoesNotExist()
             } else {
                 onNodeWithText("Controller: DISCONNECTED").assertExists()
                 onNodeWithText("Disconnected.").assertExists()
