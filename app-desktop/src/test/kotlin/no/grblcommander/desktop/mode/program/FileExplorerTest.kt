@@ -91,7 +91,7 @@ class FileExplorerTest {
             awaitTag("entry-part.nc")
             onNodeWithTag("entry-jobs").assertExists()
             onNodeWithTag("entry-part.nc").performClick().assertIsSelected()
-            onNodeWithTag("softkey-F1").assertIsNotEnabled()
+            onNodeWithTag("softkey-F1").assertIsEnabled()
             screenshot("program-explorer-controller-storage")
 
             runBlocking { fixture.owner.disconnect() }
