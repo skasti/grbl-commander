@@ -9,8 +9,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import java.io.IOException
-import kotlin.test.*
 import kotlinx.coroutines.*
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
@@ -20,6 +18,8 @@ import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import no.grblcommander.machine.session.CommunicationEvent
+import java.io.IOException
+import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
 class TerminalTest {
@@ -297,9 +297,15 @@ class TerminalTest {
             assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             hostApplication(f)
             val acknowledge = onNodeWithTag("softkey-F1")
+            acknowledge.assertIsNotEnabled()
+            runBlocking { f.transport.emit("ok\n") }
+            waitUntil(timeoutMillis = 5_000) { f.owner.activeOperation.value == null }
+            onNodeWithTag("terminal-prompt").performClick().performTextInput("\$I")
+            enter()
+            assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             acknowledge.assertIsEnabled().performClick()
             waitUntilExactlyOneExists(hasText("Cycle Start"), timeoutMillis = 5_000)
-            onNodeWithText("The command was not sent. Cycle Start is unavailable during this operation").assertIsDisplayed()
+            onNodeWithText("The command was not sent. Active operation does not permit Cycle Start from Idle").assertIsDisplayed()
             assertTrue(f.transport.drainWrites().all { it == "?" })
             screenshot("terminal-realtime-unavailable")
             onNodeWithText("OK").performClick()
