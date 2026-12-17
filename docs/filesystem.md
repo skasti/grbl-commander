@@ -166,7 +166,9 @@ the file immediately. A failed or interrupted write can leave an empty or
 partial file. Protocol completion confirms the exchange. Durability and
 atomic replacement are outside the firmware contract.
 
-Each `GrblFileSystem` owns one `GrblYModem` bound to the same session.
+The `filesystem.grbl.ymodem` package contains `YModemReader`, `YModemWriter`
+and their shared protocol implementation, `GrblYModem`. Each `GrblFileSystem`
+owns one `GrblYModem` bound to the same session.
 After filesystem preparation, `GrblYModem` borrows and returns the
 [exclusive transport lease](grbl-session.md#exclusive-transport-leases).
 It checks that the preparation's command epoch was current at handover. A
