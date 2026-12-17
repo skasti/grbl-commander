@@ -10,9 +10,8 @@ internal interface ListProvider {
 }
 
 internal interface FileReader {
-    fun supports(mount: GrblStorageReports.Mount): Boolean
-    fun supports(path: String): Boolean
-    suspend fun read(mount: GrblStorageReports.Mount, path: String, epoch: Long): ByteArray
+    fun supports(file: GrblFile): Boolean
+    suspend fun read(file: GrblFile, epoch: Long): ByteArray
 }
 
 internal interface FileWriter {

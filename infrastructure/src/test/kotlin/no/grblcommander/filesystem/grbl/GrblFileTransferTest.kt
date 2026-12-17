@@ -106,6 +106,19 @@ class GrblFileTransferTest {
         }
 
     @Test
+    fun readersRejectUnencodableFilePathsBeforeTransfer() {
+        for (plugin in listOf("SDCARD v1.13", "FS stream v1.17")) {
+            scenario(plugin = plugin) {
+                peer.listing = "[FILE:/part?.nc|SIZE:3|UNUSABLE]\r\n"
+                val file = file()
+                assertFalse(file.permissions.read)
+                assertEquals(Kind.INVALID_PATH, assertFailsWith<GrblStorageException> { file.load() }.kind)
+                peer.assertNoTransferWrites()
+            }
+        }
+    }
+
+    @Test
     fun sdDumpRequiresOneExactListingBeforeSending() = scenario(plugin = "SDCARD v1.13") {
         val file = file()
         for (listing in listOf("", "[FILE:/other.nc|SIZE:1]\r\n", peer.listing.repeat(2))) {

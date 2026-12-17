@@ -18,13 +18,14 @@ private val inactivityTimeout = 400.milliseconds
 private val trailer = "ok\r\n".encodeToByteArray()
 
 internal class SdFileReader(private val session: MachineSession) : FileReader {
-    override fun supports(mount: GrblStorageReports.Mount) = mount.isFatFs
-    override fun supports(path: String) = '\\' !in path && GrblProtocol.commandValidationError(command(path)) == null
+    override fun supports(file: GrblFile) =
+        file.folder.mount.isFatFs && '\\' !in file.path && GrblProtocol.commandValidationError(command(file.path)) == null
 
     private fun command(path: String) = "\$F<=$path"
 
-    override suspend fun read(mount: GrblStorageReports.Mount, path: String, epoch: Long): ByteArray {
-        if (!supports(path)) throw GrblStorageException(Kind.INVALID_PATH, "Cannot read controller path: $path")
+    override suspend fun read(file: GrblFile, epoch: Long): ByteArray {
+        val path = file.path
+        if (!supports(file)) throw GrblStorageException(Kind.INVALID_PATH, "Cannot read controller path: $path")
         val size = session.legacyEntries(epoch).singleOrNull { it.path == path }?.size
             ?: throw GrblStorageException(Kind.FILE_NOT_FOUND, "Expected one SD file entry for $path")
         if (size > Int.MAX_VALUE) throw GrblStorageException(Kind.UNSUPPORTED, "SD file too large: $path")

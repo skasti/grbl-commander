@@ -9,13 +9,13 @@ internal class GrblFile(
     override val folder: GrblFolder,
 ) : File {
     private val fileSystem = folder.fileSystem
-    private val path = folder.childPath(name)
+    val path = folder.childPath(name)
     override val modifiedAt = null
     override val extension = if (name.lastIndexOf('.') > 0) FileExtension(name.substringAfterLast('.'))
     else FileExtension.NONE
-    override val permissions = fileSystem.filePermissions(folder, name, path)
+    override val permissions = fileSystem.filePermissions(this)
 
-    override suspend fun load(): ByteArray = fileSystem.readFile(folder, path)
+    override suspend fun load(): ByteArray = fileSystem.readFile(this)
 
     override suspend fun save(content: ByteArray) {
         fileSystem.writeFile(folder, name, content, replace = true)

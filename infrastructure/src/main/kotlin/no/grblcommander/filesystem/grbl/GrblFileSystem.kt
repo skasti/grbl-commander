@@ -95,9 +95,9 @@ class GrblFileSystem(private val session: MachineSession) {
         return Permissions(read = canList, write = canList && fileWriter?.supports(mount) == true, delete = false)
     }
 
-    internal fun filePermissions(folder: GrblFolder, name: String, path: String) = Permissions(
-        read = fileReader?.supports(folder.mount) == true && fileReader.supports(path),
-        write = folder.permissions.write && fileWriter?.supports(name, path) == true,
+    internal fun filePermissions(file: GrblFile) = Permissions(
+        read = fileReader?.supports(file) == true,
+        write = file.folder.permissions.write && fileWriter?.supports(file.name, file.path) == true,
         delete = false,
     )
 
@@ -105,9 +105,9 @@ class GrblFileSystem(private val session: MachineSession) {
         lister.list(folder, session.normalCommandEpoch)
     }
 
-    internal suspend fun readFile(folder: GrblFolder, path: String): ByteArray = directoryAccess.withLock {
-        val reader = fileReader?.takeIf { it.supports(folder.mount) } ?: unsupportedTransfer("Reading")
-        reader.read(folder.mount, path, session.normalCommandEpoch)
+    internal suspend fun readFile(file: GrblFile): ByteArray = directoryAccess.withLock {
+        val reader = fileReader ?: unsupportedTransfer("Reading")
+        reader.read(file, session.normalCommandEpoch)
     }
 
     internal suspend fun writeFile(folder: GrblFolder, name: String, content: ByteArray, replace: Boolean): File =

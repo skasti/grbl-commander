@@ -100,9 +100,9 @@ does not mount media.
 
 The same snapshot selects at most one reader and one writer for the session.
 Later firmware reports do not change these providers. Refresh rediscovers
-mounts using the same lister. Providers check mount and path
-support for each target. A missing transfer provider leaves browsing
-available.
+mounts using the same lister. Readers use the `GrblFile` handle to check
+its path and parent mount for both permissions and loading. A missing
+transfer provider leaves browsing available.
 
 With `FS stream`, the firmware's `$650` bit 2 selects hierarchical listing.
 The adapter accepts absolute paths and directory records with size `-1`, and
