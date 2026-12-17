@@ -8,16 +8,17 @@ internal class GrblFile(
     override val size: Long,
     override val folder: GrblFolder,
 ) : File {
+    private val fileSystem = folder.fileSystem
     private val path = folder.childPath(name)
     override val modifiedAt = null
     override val extension = if (name.lastIndexOf('.') > 0) FileExtension(name.substringAfterLast('.'))
     else FileExtension.NONE
-    override val permissions = folder.fileSystem.filePermissions(folder, name, path)
+    override val permissions = fileSystem.filePermissions(folder, name, path)
 
-    override suspend fun load(): ByteArray = folder.fileSystem.readFile(folder, path)
+    override suspend fun load(): ByteArray = fileSystem.readFile(folder, path)
 
     override suspend fun save(content: ByteArray) {
-        folder.fileSystem.writeFile(folder, name, content, replace = true)
+        fileSystem.writeFile(folder, name, content, replace = true)
     }
 
     override suspend fun delete(): Unit = throw NotImplementedError("Deleting controller files is not implemented")
