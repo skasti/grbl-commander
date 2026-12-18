@@ -255,6 +255,45 @@ In reviews, check the implementation against the issue and documented contracts.
 Evaluate whether the requirements are justified and whether they or the
 implementation add unnecessary complexity.
 
+### Choose the owning layer before splitting work
+
+Apply the [module ownership rules](docs/architecture.md) when deciding where a
+change belongs:
+
+- **Infrastructure** owns device and protocol mechanics, I/O, persistence,
+  and the technical guarantees it must enforce, such as command ordering and
+  reply correlation. Keep workflow decisions out unless they must live there
+  to uphold one of those guarantees.
+- **Core** owns application rules and workflows: what is allowed, when work
+  starts or stops, and how application actions coordinate infrastructure.
+  Keep these rules independent of Compose and shared across inputs.
+- **Desktop app** owns presentation, view state, input handling and wiring.
+  Translate mouse, touch and keyboard input into core requests; do not
+  duplicate workflow or protocol policy in the UI.
+
+For example, MachineSession sends an individual jog request, handles cancel
+and maintains reply correlation. The core JogHandler decides when ongoing
+input should request more movement and whether to admit it. The desktop wheel
+recognizes the gesture, reports input and displays feedback.
+
+### One implementation layer per issue and pull request
+
+Scope each implementation issue and PR to one production layer:
+`:infrastructure`, `:core`, or `:app-desktop`. Name the owning layer in the
+issue and PR. When a feature needs more than one layer, track it in an epic or
+umbrella issue and split the implementation into linked, independently
+reviewable issues and PRs. State the dependency order and land the lower-layer
+contract before its caller. For example: session protocol first, Controller
+workflow second, desktop wiring last.
+
+Keep relevant documentation and tests with the change. Cross-layer integration
+tests are welcome and do not count as cross-layer implementation, but do not
+change another layer's production code just to make a test or PR pass. If a
+change genuinely cannot be split into buildable steps, agree the exception with
+the maintainer before implementation and explain why in the issue and PR.
+
+### Completion and PR description
+
 Before considering a task complete:
 
 1. Verify that the implementation follows relevant documentation.
