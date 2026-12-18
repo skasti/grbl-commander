@@ -54,6 +54,10 @@ interface MachineSession : Closeable {
     suspend fun jog(request: JogRequest, expectedEpoch: Long = normalCommandEpoch): CommandAcknowledgment =
         throw UnsupportedOperationException("Jog is unavailable for this session")
 
+    /** Cancel session-owned jog motion without resetting or waiting for its line acknowledgment. */
+    suspend fun jogCancel(expectedEpoch: Long = normalCommandEpoch): RealtimeOutcome =
+        RealtimeOutcome.Unavailable("Jog Cancel is unavailable for this session")
+
     /** Request Feed Hold and report the transport write outcome. */
     suspend fun feedHold(): RealtimeOutcome = RealtimeOutcome.Unavailable("Feed Hold is unavailable for this session")
 

@@ -360,6 +360,15 @@ a fresh Idle or Jog status without an alarm at the writer. The ordinary line
 acknowledgment describes acceptance, not completion. Decisions about whether and
 when to request another move belong to the caller.
 
+`MachineSession.jogCancel` targets jog requests started by this session. It
+invalidates queued work before waiting for the writer and sends the realtime
+byte `0x85`, without a terminator and without expecting a reply for Cancel itself.
+If a jog line is outstanding, its original response slot stays reserved.
+Normal commands reopen only after that slot drains and a fresh post-write Idle
+report is observed after the response boundary. An inconclusive result keeps the session fenced; a late
+jog reply and fresh Idle may still complete the boundary without a reset.
+The session never issues an automatic reset.
+
 ## Manual tool changes
 
 The session reports `Tool` as a typed state. The realtime command
