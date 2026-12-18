@@ -17,8 +17,9 @@ MDI edits and runs a temporary G-code buffer. It shows controller-reported
 execution separately from the line selected for editing. Program can browse
 configured native roots and mounted controller volumes, open files read-only
 and save edits to writable programs. Open a file first to reach **R3 New** for an untitled program. Cycle Start runs committed editor lines even
-when changes have not been saved to the file. Manual provides
-local notes. Jogging is planned.
+when changes have not been saved to the file. Manual displays
+the live digital readout and offers Home, Unlock and Soft Reset. Jogging is
+planned.
 
 | MDI | Terminal | QWERTY keypad |
 | --- | --- | --- |

@@ -1,46 +1,41 @@
 package no.grblcommander.desktop.mode.manual
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import no.grblcommander.desktop.ui.ComposableController
+import no.grblcommander.desktop.ui.components.controls.DigitalReadout
+import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 
-/** UI fixture only: no jog controls, transport connection or controller commands. */
-class ManualMode : Screen<Unit>(Unit) {
-    @Composable
-    override fun Content() {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Manual mode · navigation demonstration only")
-            Button(onClick = { ManualDetails().open(this@ManualMode) }) {
-                Text("Open manual details")
-            }
-        }
-    }
-}
+internal class ManualMode(private val controller: ComposableController) : Screen<Unit>(Unit) {
+    override val bottomKeys = mapOf(
+        BottomSoftKeySlot.F5 to controller.home.softKey(),
+        BottomSoftKeySlot.F6 to controller.unlock.softKey(),
+        BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
+    )
 
-class ManualDetails : Screen<Unit>(Unit) {
     @Composable
     override fun Content() {
-        var notes by remember { mutableStateOf("") }
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Manual details · no machine operations")
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text("Temporary notes") },
-            )
-            Button(onClick = { finish(Unit) }) { Text("Back to Manual") }
+        Surface(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
+                val droHeight = maxHeight * .40f
+                val droWidth = droHeight * (4f / 3f)
+                DigitalReadout(
+                    controller,
+                    Modifier.align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 12.dp)
+                        .size(droWidth, droHeight)
+                        .testTag("manual-dro"),
+                )
+            }
         }
     }
 }

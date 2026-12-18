@@ -57,8 +57,11 @@ controller execution unchanged.
 
 Util provides the live Terminal and controller connection settings. Program
 provides the welcome screen, [file browser and program editor](programs-macros-tools.md#program-file-explorer).
-Manual provides a details screen with local notes, and MDI provides a temporary
-buffer for [editing and execution](programs-macros-tools.md#editor-execution).
+Manual shows the shared [digital readout](programs-macros-tools.md#shared-editor-workspace)
+in its upper-right workspace. The space directly below is reserved for a
+future jog wheel. The screen exposes the shared Home (F5), Unlock (F6) and
+Soft Reset (F7) actions. It does not jog or change work coordinates.
+MDI provides a temporary buffer for [editing and execution](programs-macros-tools.md#editor-execution).
 See the [machine operations guide](machine-operations.md) for shared execution.
 
 ## System guides
