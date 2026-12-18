@@ -351,6 +351,15 @@ acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
 
+## Bounded jog requests
+
+`MachineSession.jog` sends one relative linear move as `$J=G91 G21 <axis><distance> F<feed>`.
+Distance is signed in millimeters and feed is positive in millimeters per minute.
+The session checks the command epoch, grblHAL identity, confirmed axis metadata and
+a fresh Idle or Jog status without an alarm at the writer. The ordinary line
+acknowledgment describes acceptance, not completion. Decisions about whether and
+when to request another move belong to the caller.
+
 ## Manual tool changes
 
 The session reports `Tool` as a typed state. The realtime command

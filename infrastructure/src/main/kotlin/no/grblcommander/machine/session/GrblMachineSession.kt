@@ -165,11 +165,26 @@ class GrblMachineSession(
         }
     }
 
+    override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment =
+        normalCommands.withLock {
+            exchangeLine(GrblProtocol.encodeCommand(request.command()), expectedEpoch, admit = {
+                val snapshot = state.value
+                check(grblHalIdentified && request.axis.name in currentFirmwareInfo.snapshot().axes) {
+                    "Jog requires identified grblHAL and a confirmed axis"
+                }
+                check(snapshot.isFresh() && snapshot.alarmCode == null &&
+                    snapshot.inState(ControllerStateType.IDLE, ControllerStateType.JOG)) {
+                    "Jog requires fresh Idle or Jog without an alarm"
+                }
+            })
+        }
+
     private suspend fun exchangeLine(
         bytes: ByteArray,
         epoch: Long,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
+        admit: () -> Unit = {},
     ): CommandAcknowledgment {
         val request = Pending()
         var locallyRejected = false
@@ -181,6 +196,7 @@ class GrblMachineSession(
                     if (epoch != commandEpoch) {
                         throw CommandCorrelationException("Line invalidated before transmission")
                     }
+                    admit()
                     pending = request
                     request.transmissionStarted = true
                 }

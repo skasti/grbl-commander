@@ -50,6 +50,10 @@ interface MachineSession : Closeable {
      * soft reset uses reset() to establish a fresh response boundary on the same transport.
      */
     suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome
+    /** Submit one bounded jog. Acceptance does not mean that motion completed. */
+    suspend fun jog(request: JogRequest, expectedEpoch: Long = normalCommandEpoch): CommandAcknowledgment =
+        throw UnsupportedOperationException("Jog is unavailable for this session")
+
     /** Request Feed Hold and report the transport write outcome. */
     suspend fun feedHold(): RealtimeOutcome = RealtimeOutcome.Unavailable("Feed Hold is unavailable for this session")
 
