@@ -11,16 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class VirtualMpgTest {
@@ -89,20 +86,6 @@ class VirtualMpgTest {
             release()
         }
         runOnIdle { assertEquals(beforeDisable, ticks) }
-    }
-
-    @Test fun `isolated fixture shows signed tick count without a machine`() = runAtScreenshotSizes { screenshot ->
-        setContent { MpgFixture() }
-        onNodeWithText("No controller connected").assertIsDisplayed()
-        onNodeWithText("Ticks: 0 · stationary").assertIsDisplayed()
-        onNodeWithTag("fixture-mpg").performMouseInput {
-            moveTo(center + Offset(60f, 0f))
-            press()
-            moveTo(center + Offset(60f, 50f))
-            release()
-        }
-        onNodeWithText("Ticks: +3 · clockwise").assertIsDisplayed()
-        screenshot("virtual-mpg-ticks")
     }
 }
 

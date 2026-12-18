@@ -34,6 +34,7 @@ when changing visible UI.
 | --- | --- |
 | `manual-tool-change`, `manual-tool-change-generic` | Window-level prompt with and without an identified tool |
 | `welcome` | Program welcome screen at startup |
+| `virtual-mpg-trace` | Controller-free MPG fixture with an annotated drag, tick events and export control |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
 | `program-editor-view`, `program-editor-edit` | Writable program with Edit, Follow, Format, Executing and Sent off, then all on with modified source and second keypad pages |

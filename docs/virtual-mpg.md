@@ -25,11 +25,49 @@ on cancellation, or if it is disabled or removed. Visual rotation follows
 emitted ticks rather than the pointer's angle. Shell-wide input isolation and
 controller dispatch are separate responsibilities.
 
-To try the feel of the wheel without machine motion, run the
-`MpgFixture.kt` main function from the desktop test sources in the IDE. The
-fixture displays the accumulated signed tick count and last direction. It does
-not create a controller. Compare drags at different radii, moving mostly
-radially after establishing direction, centre crossings, and deliberate
-reversal while looking away. Use real touch and mouse for this tuning; the
-headless test exercises pointer ownership and captures the same fixture but
-does not establish physical touch behavior.
+## Record a pointer trace
+
+Run `gradle :app-desktop:runMpgFixture` from the repository root with the
+[build prerequisites](testing.md#prerequisites), or run the `MpgFixture.kt` main
+function from the desktop test sources in the IDE. This window never creates a
+controller. Drag on the wheel with touch or the held primary mouse button. The
+fixture plots the accepted pointer path and the locations at which the wheel
+reported ticks. One amber marker can represent several ticks from the same sample.
+The signed count and plotted trace are for the most recent drag.
+
+After releasing, select **Save trace…** and choose a new file. The UTF-8 CSV
+contains just the most recent gesture, in order:
+
+```csv
+elapsed_ms,x_dp,y_dp
+0,80.0,0.0
+120,80.0,24.0
+200,80.0,24.0
+440,152.0,24.0
+```
+
+Time is in milliseconds since the press, and coordinates are logical pixels
+(dp) relative to the wheel centre, with positive Y down. Repeated locations
+with different timestamps can describe a hold. The recorded trace stops at the
+last held position; a release at a later time adds a stationary sample.
+
+## Replay and check
+
+`parseMpgTrace` loads the same CSV format in desktop tests. Pass the trace to
+`replayMpgTrace` on the wheel's semantics node and choose mouse or touch.
+Without a sampling interval, replay preserves the captured positions and
+timestamps. For sparse hand-written waypoints, pass `stepMillis` to insert
+linear samples while preserving every original waypoint. Keep expected ticks
+or timing in the test, separate from the input file.
+
+```sh
+gradle :app-desktop:test -PuiScreenshots --tests '*Mpg*Test'
+```
+
+The normal desktop CI tasks check signed counts and compare tick timestamps
+on simulated event time, with a one-sample tolerance and a small margin for
+direction acquisition. They include a 96 dp path with a stationary hold.
+The Linux screenshot job captures the plotted drag in `virtual-mpg-trace`
+at both standard [sizes](ui-screenshots.md#ci-capture-and-publication).
+These tests do not measure actual OS event delivery, latency, or how the wheel
+feels on a physical touchscreen.
