@@ -30,8 +30,10 @@ class MpgTraceReplayTest {
             ),
         )
         assertEquals(92.0, trace.lengthDp)
-        // 0.2 dp/ms on both legs. Reversal consumes 12 dp before negative travel counts.
-        val expected = listOf(90L to 1, 150L to 1, 320L to -1, 380L to -1, 440L to -1)
+        // Both legs are 0.2 dp/ms. At reversal, the tangent projects about 92%
+        // of the vertical travel, so 12 dp of reverse intent takes ~13 dp (~65 ms).
+        // Each subsequent 12 dp tick takes another 60 ms.
+        val expected = listOf(90L to 1, 150L to 1, 325L to -1, 385L to -1, 445L to -1)
         assertPulses(expected, capture(trace, MpgReplayInput.Mouse, stepMillis = 8), toleranceMillis = 10)
     }
 
