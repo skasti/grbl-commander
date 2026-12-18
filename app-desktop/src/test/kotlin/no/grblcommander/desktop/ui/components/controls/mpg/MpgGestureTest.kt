@@ -16,11 +16,8 @@ class MpgGestureTest {
 
     @Test fun `equal path lengths produce equal ticks at different radii and along irregular paths`() {
         fun sample(x: Int, points: List<WheelPoint>): Int {
-            // Establish direction in a first movement, then clear all fractional travel by crossing
-            // the centre; the measured path starts with direction already established.
-            val g = gesture(-x, 0)
-            g.moveTo(p(-x, -8))
-            g.moveTo(p(x, 0))
+            val g = gesture(x, -16)
+            assertEquals(1, g.moveTo(p(x, 0)))
             return points.sumOf(g::moveTo)
         }
         assertEquals(3, sample(38, listOf(p(68, 0))))
@@ -37,11 +34,26 @@ class MpgGestureTest {
         assertTrue(g.moveTo(p(76, -16)) < 0)
     }
 
-    @Test fun `crossing the centre with a sparse sample emits no burst and keeps sign`() {
+    @Test fun `the same centre crossing counts its full length at different sampling rates`() {
+        fun cross(points: List<WheelPoint>) {
+            val g = gesture(60, -16)
+            assertEquals(1, g.moveTo(p(60, 0)))
+
+            val ticks = points.map(g::moveTo)
+            assertEquals(12, ticks.sum())
+            assertTrue(ticks.all { it >= 0 })
+            assertEquals(1, g.moveTo(p(-70, 0))) // Fractional travel carries across the centre.
+        }
+
+        cross(listOf(p(-64, 0)))
+        cross(listOf(p(24, 0), p(8, 0), p(0, 0), p(-8, 0), p(-24, 0), p(-64, 0)))
+    }
+
+    @Test fun `a radial centre crossing cannot establish a direction`() {
         val g = gesture(60, 0)
-        assertEquals(1, g.moveTo(p(60, 17)))
-        assertEquals(0, g.moveTo(p(-60, -17)))
-        assertEquals(1, g.moveTo(p(-74, -21)))
+        assertEquals(0, g.moveTo(p(-60, 0)))
+        assertEquals(0, g.moveTo(p(-80, 0)))
+        assertEquals(-1, g.moveTo(p(-80, 17)))
     }
 
     @Test fun `a fresh gesture does not inherit initial direction or fractional travel`() {
@@ -53,6 +65,6 @@ class MpgGestureTest {
         assertEquals(-1, next.moveTo(p(66, -1)))
     }
 
-    private fun gesture(x: Int, y: Int) = MpgGesture(p(x, y), distancePerTick = 10.0, centreRadius = 12.0)
+    private fun gesture(x: Int, y: Int) = MpgGesture(p(x, y), distancePerTick = 10.0, directionGuardRadius = 12.0)
     private fun p(x: Int, y: Int) = WheelPoint(x.toDouble(), y.toDouble())
 }

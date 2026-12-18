@@ -14,7 +14,7 @@ internal data class WheelPoint(val x: Double, val y: Double)
 internal class MpgGesture(
     start: WheelPoint,
     private val distancePerTick: Double,
-    private val centreRadius: Double,
+    private val directionGuardRadius: Double,
 ) {
     private var previous = start
     private var direction = 0
@@ -30,17 +30,16 @@ internal class MpgGesture(
         val distance = hypot(dx, dy)
         if (distance == 0.0) return 0
 
-        // Use closest approach of the whole segment: a sparse event can skip over the centre.
+        // Use closest approach so a sparse sample cannot skip the direction guard.
+        // Crossing the guard is ambiguous for direction, but its distance still counts.
         val closest = (-(from.x * dx + from.y * dy) / (distance * distance)).coerceIn(0.0, 1.0)
-        if (hypot(from.x + closest * dx, from.y + closest * dy) <= centreRadius) {
-            clearIntent()
-            remainder = 0.0
-            return 0
+        val tangential = if (hypot(from.x + closest * dx, from.y + closest * dy) <= directionGuardRadius) {
+            0.0
+        } else {
+            val centreX = (from.x + point.x) / 2
+            val centreY = (from.y + point.y) / 2
+            (centreX * dy - centreY * dx) / hypot(centreX, centreY)
         }
-
-        val centreX = (from.x + point.x) / 2
-        val centreY = (from.y + point.y) / 2
-        val tangential = (centreX * dy - centreY * dx) / hypot(centreX, centreY)
         val intent = tangential.sign.toInt()
         val directional = abs(tangential) >= distance * DIRECTIONAL_SHARE
 

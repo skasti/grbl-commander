@@ -60,7 +60,7 @@ internal fun VirtualMpg(
                     val gesture = MpgGesture(
                         start = down.position.relativeTo(center),
                         distancePerTick = 12.dp.toPx().toDouble(),
-                        centreRadius = radius * 0.18,
+                        directionGuardRadius = radius * 0.18,
                     )
                     down.consume()
                     active = true

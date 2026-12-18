@@ -13,10 +13,12 @@ fractional travel between samples in the same gesture.
 
 Radial or ambiguous travel retains the established direction. Clear opposite
 movement must accumulate before the direction reverses. Travel that is only
-used to establish or reverse direction is not replayed. A segment that passes
-through the centre dead zone cannot produce a burst of ticks or switch sign.
-The initial direction and reversal thresholds and centre dead zone are tuning
-parameters, not compatibility requirements.
+used to establish or reverse direction is not replayed. Movement through or
+very near the centre does not establish or reverse direction. If a direction
+is already established, the entire centre-crossing segment counts towards
+ticks in that direction, including fractional distance. The direction
+thresholds and the radius used to exclude ambiguous direction samples are
+tuning parameters, not compatibility requirements.
 
 The first touch or primary mouse button owns the gesture until release or
 cancellation, including after it leaves the visible wheel. Other contacts do
