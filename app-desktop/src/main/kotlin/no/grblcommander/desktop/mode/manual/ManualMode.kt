@@ -1,19 +1,39 @@
 package no.grblcommander.desktop.mode.manual
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
+import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.machine.session.MachineSnapshot.Connection
+
+private val initialLinearAxes = setOf("X", "Y", "Z")
+private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
 
 internal class ManualMode(private val controller: ComposableController) : Screen<Unit>(Unit) {
     override val bottomKeys = mapOf(
@@ -24,17 +44,69 @@ internal class ManualMode(private val controller: ComposableController) : Screen
 
     @Composable
     override fun Content() {
+        val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
+        val session by controller.sessionIdentity.collectAsState(context = Dispatchers.Main)
+        // Firmware metadata can arrive independently of a state update.
+        rememberCurrentTime()
+        val reportedAxes = controller.firmwareInfo.axes
+        val axes = if (session != null && snapshot.connection == Connection.CONNECTED &&
+            controller.sessionIdentity.value == session && controller.state.value === snapshot
+        ) {
+            reportedAxes.filter(initialLinearAxes::contains)
+        } else {
+            emptyList()
+        }
+
+        var requestedAxis by remember(session) { mutableStateOf<String?>(null) }
+        val selectedAxis = requestedAxis?.takeIf(axes::contains) ?: axes.firstOrNull()
+        // Do not carry a previous choice across a confirmed change in supported axes.
+        LaunchedEffect(axes) {
+            if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
+        }
+        var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
+
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
                 val droHeight = maxHeight * .40f
                 val droWidth = droHeight * (4f / 3f)
-                DigitalReadout(
-                    controller,
-                    Modifier.align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 12.dp)
-                        .size(droWidth, droHeight)
-                        .testTag("manual-dro"),
-                )
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Jog setup", style = MaterialTheme.typography.titleLarge)
+                        Text("Axis", style = MaterialTheme.typography.titleMedium)
+                        if (axes.isEmpty()) {
+                            Text("No confirmed linear axes", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                axes.forEach { axis ->
+                                    FilterChip(
+                                        selected = selectedAxis == axis,
+                                        onClick = { requestedAxis = axis },
+                                        label = { Text(axis) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("manual-axis-$axis"),
+                                    )
+                                }
+                            }
+                        }
+                        Text("Increment (mm)", style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            jogIncrementsMm.forEach { step ->
+                                FilterChip(
+                                    selected = incrementMm == step,
+                                    onClick = { incrementMm = step },
+                                    label = { Text(step.toString()) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
+                                )
+                            }
+                        }
+                        Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.End) {
+                        DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("manual-dro"))
+                    }
+                }
             }
         }
     }

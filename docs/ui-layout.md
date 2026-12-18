@@ -60,7 +60,10 @@ provides the welcome screen, [file browser and program editor](programs-macros-t
 Manual shows the shared [digital readout](programs-macros-tools.md#shared-editor-workspace)
 in its upper-right workspace. The space directly below is reserved for a
 future jog wheel. The screen exposes the shared Home (F5), Unlock (F6) and
-Soft Reset (F7) actions. It does not jog or change work coordinates.
+Soft Reset (F7) actions. Jog setup offers only X/Y/Z axes reported by the
+current connected controller. The axis choice belongs to that session; the
+increment is local to the Manual workspace and is shown in millimetres.
+Neither selector sends a command. Manual does not jog or change work coordinates.
 MDI provides a temporary buffer for [editing and execution](programs-macros-tools.md#editor-execution).
 See the [machine operations guide](machine-operations.md) for shared execution.
 
