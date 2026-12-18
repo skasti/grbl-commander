@@ -66,7 +66,8 @@ gradle :app-desktop:test -PuiScreenshots --tests '*Mpg*Test'
 
 The normal desktop CI tasks check signed counts and compare tick timestamps
 on simulated event time, with a one-sample tolerance and a small margin for
-direction acquisition. They include a 96 dp path with a stationary hold.
+direction acquisition. They cover a 96 dp path with a stationary hold,
+sustained reversal, and several ticks arriving in a single input event.
 The Linux screenshot job captures the plotted drag in `virtual-mpg-trace`
 at both standard [sizes](ui-screenshots.md#ci-capture-and-publication).
 These tests do not measure actual OS event delivery, latency, or how the wheel
