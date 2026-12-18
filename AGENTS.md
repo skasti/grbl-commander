@@ -255,6 +255,24 @@ In reviews, check the implementation against the issue and documented contracts.
 Evaluate whether the requirements are justified and whether they or the
 implementation add unnecessary complexity.
 
+### One implementation layer per issue and pull request
+
+Scope each implementation issue and PR to one production layer:
+`:infrastructure`, `:core`, or `:app-desktop`. Name the owning layer in the
+issue and PR. When a feature needs more than one layer, track it in an epic or
+umbrella issue and split the implementation into linked, independently
+reviewable issues and PRs. State the dependency order and land the lower-layer
+contract before its caller. For example: session protocol first, Controller
+workflow second, desktop wiring last.
+
+Keep relevant documentation and tests with the change. Cross-layer integration
+tests are welcome and do not count as cross-layer implementation, but do not
+change another layer's production code just to make a test or PR pass. If a
+change genuinely cannot be split into buildable steps, agree the exception with
+the maintainer before implementation and explain why in the issue and PR.
+
+### Completion and PR description
+
 Before considering a task complete:
 
 1. Verify that the implementation follows relevant documentation.
