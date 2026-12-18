@@ -68,7 +68,10 @@ The normal desktop CI tasks check signed counts and compare tick timestamps
 on simulated event time, with a one-sample tolerance and a small margin for
 direction acquisition. They cover a 96 dp path with a stationary hold,
 sustained reversal, and several ticks arriving in a single input event.
-The Linux screenshot job captures the plotted drag in `virtual-mpg-trace`
-once at [1680×1050](ui-screenshots.md#screenshot-coverage-for-ui-changes).
+Each replay case runs once per desktop job, whether or not capture is enabled.
+The Linux screenshot job saves one [1680×1050](ui-screenshots.md#screenshot-coverage-for-ui-changes)
+collage at `app-desktop/build/ui-screenshots/virtual-mpg-replay-collage/1680x1050.png`.
+It shows all five paths and their measured tick timestamps from the same
+replays used for the assertions; taking the screenshot does not replay them again.
 These tests do not measure actual OS event delivery, latency, or how the wheel
 feels on a physical touchscreen.

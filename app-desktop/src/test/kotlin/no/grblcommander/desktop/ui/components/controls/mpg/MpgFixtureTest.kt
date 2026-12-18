@@ -12,7 +12,6 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import no.grblcommander.desktop.ui.runAtDiagnosticScreenshotSize
 import org.junit.jupiter.api.io.TempDir
 
 @OptIn(ExperimentalTestApi::class)
@@ -28,6 +27,8 @@ class MpgFixtureTest {
                 file.fileName.toString()
             }
         }
+        onNodeWithText("No controller connected").assertIsDisplayed()
+        onNodeWithText("Ticks: 0 · stationary").assertIsDisplayed()
         onNodeWithText("Save trace…").assertIsNotEnabled()
         val expected = referenceTrace(-1)
         val wheel = onNodeWithTag("fixture-mpg")
@@ -43,16 +44,6 @@ class MpgFixtureTest {
         assertEquals(440L, saved.points.last().elapsedMillis)
         wheel.replayMpgTrace(saved, MpgReplayInput.Touch)
         onNodeWithText("Ticks: -7 · counter-clockwise").assertIsDisplayed()
-    }
-
-    @Test fun `capture a drag with the path and tick markers visible`() = runAtDiagnosticScreenshotSize { screenshot ->
-        setContent { MpgFixture() }
-        onNodeWithText("No controller connected").assertIsDisplayed()
-        onNodeWithText("Ticks: 0 · stationary").assertIsDisplayed()
-        onNodeWithTag("fixture-mpg").replayMpgTrace(referenceTrace(), MpgReplayInput.Mouse, stepMillis = 8)
-        onNodeWithText("Ticks: +7 · clockwise").assertIsDisplayed()
-        onNodeWithText("Path: 96.0 dp · 440 ms").assertIsDisplayed()
-        screenshot("virtual-mpg-trace")
     }
 
     @Test fun `waypoint CSV preserves timestamps and rejects invalid traces`() {

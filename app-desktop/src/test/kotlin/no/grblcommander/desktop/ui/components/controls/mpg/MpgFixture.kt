@@ -132,7 +132,7 @@ internal fun MpgFixture(saveTrace: suspend (MpgTrace) -> String? = { null }) {
     }
 }
 
-private fun Modifier.traceOverlay(probe: MpgTraceProbe) = drawWithContent {
+internal fun Modifier.traceOverlay(probe: MpgTraceProbe) = drawWithContent {
     drawContent()
     val points = probe.points
     if (points.isEmpty()) return@drawWithContent
