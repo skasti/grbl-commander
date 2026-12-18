@@ -4,9 +4,11 @@
 
 Future workflows can represent homing, jogging, probing, controller-hosted
 program execution and other controller work through an operation. They can
-use completion criteria appropriate to the work involved. The desktop Manual
-screen uses local demo state. [Program and MDI](programs-macros-tools.md#editor-execution)
-use line-based operations.
+use completion criteria appropriate to the work involved. The [desktop Manual
+workspace](ui-layout.md#operator-interaction-and-modes) displays controller
+observations and local jog setup; it does not dispatch jog operations.
+[Program and MDI](programs-macros-tools.md#editor-execution) use line-based
+operations.
 
 ## Global controls
 
@@ -74,7 +76,8 @@ panels show one axis per row. The axis list scrolls when it exceeds the availabl
 height, with the WCS row and status still visible. The standalone MDI fixture
 uses the width of the CODE and NUM+ keypads and the space above them. The
 [production MDI workspace](programs-macros-tools.md#local-mdi-editor) uses the
-same control during editing and execution. It sends no status requests.
+same control during editing and execution. Manual displays it in its upper-right
+workspace. The control sends no status requests.
 
 The mapping pairs confirmed firmware axis labels in report order with the
 [session's resolved positions](grbl-session.md#protocol-framing) by index.
@@ -86,8 +89,7 @@ No axis labels are inferred from position counts or carried across sessions.
 The row offers G54–G59 and includes an extended system when confirmed active.
 Only the reported active system is selected. Report units are unknown to the
 desktop, so the readout uses its three-place default. Modal G20/G21 cannot
-establish report precision. Placement in other modes and feed, spindle and
-override readouts are planned.
+establish report precision. Feed, spindle and override readouts are planned.
 
 ### Planned coordinate editing
 

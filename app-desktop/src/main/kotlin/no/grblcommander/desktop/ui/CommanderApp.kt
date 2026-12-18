@@ -81,7 +81,7 @@ internal fun CommanderApp(
     val stacks = remember(connection) {
         mapOf(
             OperatorMode.Program to ScreenStack(Welcome(loadRoots, controllerRoot, controller)),
-            OperatorMode.Manual to ScreenStack(ManualMode()),
+            OperatorMode.Manual to ScreenStack(ManualMode(controller)),
             OperatorMode.Mdi to ScreenStack(MdiMode(controller)),
             OperatorMode.Util to ScreenStack(Terminal(controller, settings)),
         )
