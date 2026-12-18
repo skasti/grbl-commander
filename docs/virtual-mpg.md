@@ -78,5 +78,7 @@ The Linux screenshot job saves one [1680×1050](ui-screenshots.md#screenshot-cov
 collage at `app-desktop/build/ui-screenshots/virtual-mpg-replay-collage/1680x1050.png`.
 It shows all eight paths and their measured tick timestamps from the same
 replays used for the assertions; taking the screenshot does not replay them again.
+For longer sweeps, a time strip shows all measured event times across the
+gesture, including pauses; negative ticks are below the line.
 These tests do not measure actual OS event delivery, latency, or how the wheel
 feels on a physical touchscreen.
