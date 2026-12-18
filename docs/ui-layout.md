@@ -66,6 +66,7 @@ See the [machine operations guide](machine-operations.md) for shared execution.
 - [Screen navigation, mode stacks and softkeys](screen-stack.md)
 - [Desktop dialogs](dialogs.md)
 - [Workspace grid sizing](layout-grid-unit.md)
+- [Virtual MPG wheel and input fixture](virtual-mpg.md)
 - [CNC and text touch keypads](keypads.md)
 - [Controller connection and settings](controller-connection.md)
 - [Util Terminal and traffic diagnostics](terminal.md)
