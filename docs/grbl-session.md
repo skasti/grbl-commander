@@ -365,9 +365,12 @@ invalidates queued work before waiting for the writer and sends the realtime
 byte `0x85`, without a terminator and without expecting a reply for Cancel itself.
 If a jog line is outstanding, its original response slot stays reserved.
 Normal commands reopen only after that slot drains and a fresh post-write Idle
-report is observed after the response boundary. An inconclusive result keeps the session fenced; a late
-jog reply and fresh Idle may still complete the boundary without a reset.
-The session never issues an automatic reset.
+report is observed after the response boundary. An inconclusive result keeps
+the session fenced; a late jog reply followed by fresh Idle may still complete
+the boundary without a reset. No read-only exchange has been verified to
+replace a permanently missing reply across supported firmware and transports;
+explicit Reset remains the fallback in that case. The session never resets
+automatically. See the [firmware and simulator evidence](research/manual-jog-cancellation.md).
 
 ## Manual tool changes
 
