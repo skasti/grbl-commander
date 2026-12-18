@@ -355,22 +355,16 @@ pinned source findings and simulator versus in-memory verification coverage.
 
 `MachineSession.jog` sends one relative linear move as `$J=G91 G21 <axis><distance> F<feed>`.
 Distance is signed in millimeters and feed is positive in millimeters per minute.
-The session checks the command epoch, grblHAL identity, confirmed axis metadata and
-a fresh Idle or Jog status without an alarm at the writer. The ordinary line
-acknowledgment describes acceptance, not completion. Decisions about whether and
-when to request another move belong to the caller.
+Jog uses the ordinary epoch check, writer and acknowledgment slot. The reply
+describes line acceptance, not motion completion. The caller owns jog
+eligibility and decides whether and when to request subsequent moves.
 
-`MachineSession.jogCancel` targets jog requests started by this session. It
-invalidates queued work before waiting for the writer and sends the realtime
-byte `0x85`, without a terminator and without expecting a reply for Cancel itself.
-If a jog line is outstanding, its original response slot stays reserved.
-Normal commands reopen only after that slot drains and a fresh post-write Idle
-report is observed after the response boundary. An inconclusive result keeps
-the session fenced; a late jog reply followed by fresh Idle may still complete
-the boundary without a reset. No read-only exchange has been verified to
-replace a permanently missing reply across supported firmware and transports;
-explicit Reset remains the fallback in that case. The session never resets
-automatically. See the [firmware and simulator evidence](research/manual-jog-cancellation.md).
+`MachineSession.jogCancel` writes the realtime byte `0x85` without a terminator.
+Cancel has no acknowledgment of its own. The call reports the write outcome;
+it does not fence new commands, wait for Idle, or retire an outstanding jog
+reply. If firmware drops the jog reply, the ordinary line waiter can remain
+pending. The wrapper does not resolve this case or issue an automatic reset.
+See the [jog cancellation evidence and proposed recovery](research/manual-jog-cancellation.md).
 
 ## Manual tool changes
 

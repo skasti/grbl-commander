@@ -22,9 +22,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
-private val JOG_CANCEL_OBSERVATION_TIMEOUT = 500.milliseconds
-private val JOG_CANCEL_WRITE_TIMEOUT = 1.seconds
-private const val JOG_CANCEL_BYTE = 0x85
 
 /** One transport, one reader, one normal command in flight, no automatic replay. */
 class GrblMachineSession(
@@ -39,17 +36,11 @@ class GrblMachineSession(
         require(statusQueryTimeout.isFinite() && statusQueryTimeout.isPositive())
     }
 
-    private class Pending(val jog: Boolean) {
+    private class Pending {
         val response = CompletableDeferred<CommandAcknowledgment>()
         val lines = mutableListOf<String>()
         var transmissionStarted = false
         var abandoned = false
-    }
-
-    private class JogCancelAttempt(val epoch: Long) {
-        var writeStarted = false
-        var observationAfter: Long? = null
-        var success: RealtimeOutcome.Success? = null
     }
 
     private class ResetAttempt(val alarmCodeBeforeReset: Int? = null) {
@@ -87,10 +78,6 @@ class GrblMachineSession(
     // All lease state is guarded by gate. A normal read owns reads through decoding.
     private var transportLease: ExclusiveTransportLease? = null
     private var pending: Pending? = null
-    private var ownedJog = false
-    private var waitingJogs = 0
-    private var jogGeneration = 0L
-    private var jogCancelAttempt: JogCancelAttempt? = null
     private var lastLineRejected = false
     @Volatile private var commandEpoch = 0L
     private var blockingAlarmLatched = false
@@ -178,64 +165,30 @@ class GrblMachineSession(
         }
     }
 
-    override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment {
-        val generation = synchronized(gate) {
-            checkNormalCommands()
-            waitingJogs++
-            jogGeneration
-        }
-        try {
-            return normalCommands.withLock {
-                exchangeLine(GrblProtocol.encodeCommand(request.command()), expectedEpoch, jog = true, admit = {
-                    if (generation != jogGeneration) {
-                        throw CommandCorrelationException("Jog invalidated before transmission")
-                    }
-                    val snapshot = state.value
-                    check(grblHalIdentified && request.axis.name in currentFirmwareInfo.snapshot().axes) {
-                        "Jog requires identified grblHAL and a confirmed axis"
-                    }
-                    check(snapshot.isFresh() && snapshot.alarmCode == null &&
-                        (snapshot.inState(ControllerStateType.IDLE) ||
-                            (ownedJog && snapshot.inState(ControllerStateType.JOG)))) {
-                        "Jog requires fresh Idle or session-owned Jog without an alarm"
-                    }
-                })
-            }
-        } finally {
-            synchronized(gate) { waitingJogs-- }
-        }
-    }
-
     private suspend fun exchangeLine(
         bytes: ByteArray,
         epoch: Long,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
-        jog: Boolean = false,
-        admit: () -> Unit = {},
     ): CommandAcknowledgment {
-        val request = Pending(jog)
+        val request = Pending()
         var locallyRejected = false
         try {
             writes.withLock {
                 currentCoroutineContext().ensureActive()
-                val previousJogOwnership = synchronized(gate) {
+                synchronized(gate) {
                     checkNormalCommands()
                     if (epoch != commandEpoch) {
                         throw CommandCorrelationException("Line invalidated before transmission")
                     }
-                    admit()
                     pending = request
                     request.transmissionStarted = true
-                    ownedJog.also { ownedJog = jog }
                 }
                 try {
                     writeObserved(bytes, CommunicationEvent.Category.COMMAND)
                 } catch (error: Throwable) {
                     locallyRejected = error is IllegalArgumentException
-                    if (locallyRejected) synchronized(gate) {
-                        if (pending === request) ownedJog = previousJogOwnership
-                    } else onUncertainWrite()
+                    if (!locallyRejected) onUncertainWrite()
                     throw error
                 }
                 onSent()
@@ -248,100 +201,15 @@ class GrblMachineSession(
         }
     }
 
-    override suspend fun jogCancel(expectedEpoch: Long): RealtimeOutcome {
-        currentCoroutineContext().ensureActive()
-        val attempt = synchronized(gate) {
-            unavailableReason()?.let { return RealtimeOutcome.Unavailable(it) }
-            if (expectedEpoch != commandEpoch || resetAttempt != null || stopAttempt != null ||
-                jogCancelAttempt != null || state.value.resetRequired) {
-                return RealtimeOutcome.Unavailable("Jog cancellation requires the current session boundary")
-            }
-            if (!ownedJog || pending?.jog == false) {
-                if (waitingJogs == 0) return RealtimeOutcome.Unavailable("No session-owned jog to cancel")
-                // No jog bytes reached the writer. Invalidate only queued jogs,
-                // without touching an unrelated pending line or sending a control byte.
-                jogGeneration++
-                return state.value.realtimeSuccess()
-            }
-            if (!jogCancelEligible()) return RealtimeOutcome.Unavailable("Controller status does not permit Jog Cancel")
+    override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment =
+        executeLine(request.command(), expectedEpoch)
 
-            // Fence the old epoch before waiting for the writer. Do not wait for
-            // normalCommands: its owner may be waiting for the reply we are cancelling.
-            invalidateNormalCommands("Jog Cancel invalidated the outstanding jog line")
-            JogCancelAttempt(commandEpoch).also {
-                jogCancelAttempt = it
-                refreshSynchronization()
-            }
-        }
-        try {
-            val written = withTimeout(JOG_CANCEL_WRITE_TIMEOUT) {
-                writes.withLock {
-                    currentCoroutineContext().ensureActive()
-                    synchronized(gate) {
-                        checkUsable()
-                        if (jogCancelAttempt !== attempt || attempt.epoch != commandEpoch ||
-                            !ownedJog || !jogCancelEligible()) {
-                            return@withLock false
-                        }
-                        attempt.writeStarted = true
-                    }
-                    writeObserved(byteArrayOf(JOG_CANCEL_BYTE.toByte()), CommunicationEvent.Category.REALTIME)
-                    synchronized(gate) { attempt.observationAfter = state.value.reportSequence }
-                    true
-                }
-            }
-            if (!written) return RealtimeOutcome.Unavailable("Jog session changed before cancellation")
-            return withTimeoutOrNull(JOG_CANCEL_OBSERVATION_TIMEOUT) {
-                var outcome: RealtimeOutcome? = null
-                while (outcome == null) {
-                    sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
-                    withTimeoutOrNull(HANDSHAKE_POLL_INTERVAL) {
-                        state.first {
-                            synchronized(gate) {
-                                attempt.success != null || attempt.epoch != commandEpoch || terminal()
-                            }
-                        }
-                    }
-                    outcome = synchronized(gate) {
-                        attempt.success ?: if (attempt.epoch != commandEpoch || terminal()) {
-                            RealtimeOutcome.Unconfirmed("Session changed during Jog Cancel")
-                        } else null
-                    }
-                }
-                outcome
-            } ?: synchronized(gate) {
-                attempt.success ?: RealtimeOutcome.Unconfirmed("Jog Cancel is waiting for fresh Idle and an aligned reply stream")
-            }
-        } catch (error: Exception) {
-            val knownNotSent = !attempt.writeStarted ||
-                (attempt.observationAfter == null && error is IllegalArgumentException)
-            if (!transport.isConnected) terminate(error)
-            else if (knownNotSent) synchronized(gate) {
-                if (jogCancelAttempt === attempt) {
-                    jogCancelAttempt = null
-                    refreshSynchronization()
-                }
-            }
-            currentCoroutineContext().ensureActive()
-            if (error is CancellationException && error !is TimeoutCancellationException) throw error
-            return error.realtimeFailure(!knownNotSent)
-        } finally {
-            synchronized(gate) {
-                if (!attempt.writeStarted && jogCancelAttempt === attempt && !terminal()) {
-                    jogCancelAttempt = null
-                    refreshSynchronization()
-                }
-            }
-        }
-    }
-
-    private fun jogCancelEligible() = state.value.run {
-        alarmCode == null && inState(ControllerStateType.JOG, ControllerStateType.IDLE)
-    }
+    override suspend fun jogCancel(): RealtimeOutcome = writeRealtime(RealtimeCommand.JOG_CANCEL)
 
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> reset()
         RealtimeCommand.FEED_HOLD -> feedHold()
+        RealtimeCommand.JOG_CANCEL -> jogCancel()
         RealtimeCommand.CYCLE_START -> cycleStart()
         RealtimeCommand.TOOL_ACK, RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
     }
@@ -467,7 +335,7 @@ class GrblMachineSession(
         currentCoroutineContext().ensureActive()
         val attempt = synchronized(gate) {
             unavailableReason()?.let { return RealtimeOutcome.Unavailable(it) }
-            if (stopAttempt != null || jogCancelAttempt != null || resetAttempt?.abandoned == false) {
+            if (stopAttempt != null || resetAttempt?.abandoned == false) {
                 return RealtimeOutcome.Unavailable("Controller is already recovering")
             }
             stopUnavailable()?.let { return RealtimeOutcome.Unavailable(it) }
@@ -789,8 +657,6 @@ class GrblMachineSession(
     private fun handleStartupMessage(message: GrblMessage.Startup, line: String) {
         if (message.text.startsWith("GrblHAL ", ignoreCase = true)) grblHalIdentified = true
         stopAttempt?.interrupted = true
-        ownedJog = false
-        jogCancelAttempt = null
         val attempt = resetAttempt ?: if (state.value.connection == Connection.CONNECTING) null else {
             // An external reset is a new boundary, but never resumes application work.
             ResetAttempt().also { it.abandoned = true; resetAttempt = it }
@@ -907,24 +773,13 @@ class GrblMachineSession(
         val reset = resetAttempt?.takeIf { it.invalidated }
         val resetRequired = (stopAttempt == null && stopRecoveryRequired) || blockingAlarmLatched || unownedAcknowledgment || unknownAlarm ||
             (reset != null && (reset.abandoned || reset.bannerReportSequence == null))
-        val cancelled = jogCancelAttempt?.takeIf { attempt ->
-            attempt.epoch == commandEpoch && attempt.observationAfter?.let { snapshot.reportSequence > it } == true &&
-                snapshot.isFresh() && snapshot.inState(ControllerStateType.IDLE) && pending == null &&
-                !resetRequired && reset == null && !terminal()
-        }
-        if (cancelled != null) {
-            jogCancelAttempt = null
-            ownedJog = false
-        }
-        val published = snapshot.copy(
+        mutableState.value = snapshot.copy(
             resetRequired = resetRequired,
             resetInProgress = reset != null && !reset.abandoned,
             normalCommandsSynchronized = !resetRequired && reset == null && stopAttempt == null &&
-                jogCancelAttempt == null && transportLease == null && pending?.abandoned != true,
+                transportLease == null && pending?.abandoned != true,
             commandEpoch = commandEpoch,
         )
-        cancelled?.success = published.realtimeSuccess()
-        mutableState.value = published
     }
 
     private fun acknowledge(errorCode: Int?) {
@@ -947,9 +802,6 @@ class GrblMachineSession(
             return
         }
         pending = null
-        if (request.jog && request.abandoned) {
-            jogCancelAttempt?.takeIf { it.observationAfter != null }?.observationAfter = state.value.reportSequence
-        }
         lastLineRejected = errorCode != null
         refreshSynchronization()
         request.response.complete(CommandAcknowledgment(errorCode, Collections.unmodifiableList(request.lines.toList()), state.value.reportSequence))

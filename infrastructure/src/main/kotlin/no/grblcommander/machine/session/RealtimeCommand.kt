@@ -5,6 +5,7 @@ enum class RealtimeCommand(internal val byte: Byte) {
     /** grblHAL extension: requests optional alarm codes and all status fields. */
     STATUS_QUERY_ALL(0x87.toByte()),
     FEED_HOLD('!'.code.toByte()),
+    JOG_CANCEL(0x85.toByte()),
     TOOL_ACK(0xA3.toByte()),
     CYCLE_START('~'.code.toByte()),
     /** Explicit reset and bounded re-handshake through MachineSession.reset(). */

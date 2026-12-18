@@ -269,8 +269,10 @@ class GrblHalSimulatorTest {
                     withTimeout(2.seconds) {
                         while (session.queryStatus().executionState != "Jog") delay(SIMULATOR_POLL_INTERVAL)
                     }
-                    val cancelled = assertIs<RealtimeOutcome.Success>(session.jogCancel())
-                    assertEquals("Idle", cancelled.status?.executionState)
+                    assertIs<RealtimeOutcome.Success>(session.jogCancel())
+                    withTimeout(2.seconds) {
+                        while (session.queryStatus().executionState != "Idle") delay(SIMULATOR_POLL_INTERVAL)
+                    }
                     assertTrue(session.state.value.normalCommandsSynchronized)
                     assertTrue(offset in session.executeLine("\$#").responseLines)
                     assertTrue(modal in session.executeLine("\$G").responseLines)
