@@ -351,6 +351,21 @@ acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
 
+## Bounded jog requests
+
+`MachineSession.jog` sends one relative linear move as `$J=G91 G21 <axis><distance> F<feed>`.
+Distance is signed in millimeters and feed is positive in millimeters per minute.
+Jog uses the ordinary epoch check, writer and acknowledgment slot. The reply
+describes line acceptance, not motion completion. The caller owns jog
+eligibility and decides whether and when to request subsequent moves.
+
+`MachineSession.jogCancel` writes the realtime byte `0x85` without a terminator.
+Cancel has no acknowledgment of its own. The call reports the write outcome;
+it does not fence new commands, wait for Idle, or retire an outstanding jog
+reply. If firmware drops the jog reply, the ordinary line waiter can remain
+pending. The wrapper does not resolve this case or issue an automatic reset.
+See the [jog cancellation evidence and proposed recovery](research/manual-jog-cancellation.md).
+
 ## Manual tool changes
 
 The session reports `Tool` as a typed state. The realtime command

@@ -80,6 +80,9 @@ graceful or forced cleanup runs in `finally`, including on assertion failures.
 Tests cover `$I`, parsed `?` status, `$G`, command rejection, peer disconnection,
 process cleanup, manual tool change continuation and Abort with a buffered line,
 acknowledgment after a six-second dwell, Stop during a dwell followed by ordinary dispatch,
+and Jog Cancel after acknowledged bounded moves with work offsets and parser modes
+preserved. The latter waits separately for Idle before checking the next
+ordinary reply; it does not exercise a dropped jog reply. Further coverage includes
 [alarm recovery](grbl-alarms.md#verification-coverage) and
 [controller storage](filesystem.md#grblhal-controller-storage) on a PosixFs
 mount over TCP, including text loading, CRLF normalization and the next

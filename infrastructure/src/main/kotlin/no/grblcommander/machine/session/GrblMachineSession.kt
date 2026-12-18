@@ -201,9 +201,15 @@ class GrblMachineSession(
         }
     }
 
+    override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment =
+        executeLine(request.command(), expectedEpoch)
+
+    override suspend fun jogCancel(): RealtimeOutcome = writeRealtime(RealtimeCommand.JOG_CANCEL)
+
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> reset()
         RealtimeCommand.FEED_HOLD -> feedHold()
+        RealtimeCommand.JOG_CANCEL -> jogCancel()
         RealtimeCommand.CYCLE_START -> cycleStart()
         RealtimeCommand.TOOL_ACK, RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
     }
