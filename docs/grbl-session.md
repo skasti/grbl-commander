@@ -351,27 +351,6 @@ acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
 
-## Bounded jog requests
-
-`MachineSession.jog` sends one relative linear move as `$J=G91 G21 <axis><distance> F<feed>`.
-Distance is signed in millimeters and feed is positive in millimeters per minute.
-The session checks the command epoch, grblHAL identity, confirmed axis metadata and
-a fresh Idle or Jog status without an alarm at the writer. The ordinary line
-acknowledgment describes acceptance, not completion. Decisions about whether and
-when to request another move belong to the caller.
-
-`MachineSession.jogCancel` targets jog requests started by this session. It
-invalidates queued work before waiting for the writer and sends the realtime
-byte `0x85`, without a terminator and without expecting a reply for Cancel itself.
-If a jog line is outstanding, its original response slot stays reserved.
-Normal commands reopen only after that slot drains and a fresh post-write Idle
-report is observed after the response boundary. An inconclusive result keeps
-the session fenced; a late jog reply followed by fresh Idle may still complete
-the boundary without a reset. No read-only exchange has been verified to
-replace a permanently missing reply across supported firmware and transports;
-explicit Reset remains the fallback in that case. The session never resets
-automatically. See the [firmware and simulator evidence](research/manual-jog-cancellation.md).
-
 ## Manual tool changes
 
 The session reports `Tool` as a typed state. The realtime command
