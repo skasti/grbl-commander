@@ -57,7 +57,7 @@ controller execution unchanged.
 
 Util provides the live Terminal and controller connection settings. Program
 provides the welcome screen, [file browser and program editor](programs-macros-tools.md#program-file-explorer).
-Manual shows the shared [digital readout](programs-macros-tools.md#shared-editor-workspace)
+Manual shows the shared [digital readout](machine-operations.md#digital-readout-and-work-coordinates)
 in its upper-right workspace. The space directly below is reserved for a
 future jog wheel. The screen exposes the shared Home (F5), Unlock (F6) and
 Soft Reset (F7) actions. Jog setup offers only X/Y/Z axes reported by the
