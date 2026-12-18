@@ -74,6 +74,46 @@ matching its waiter to a late old result.
 
 ## Proposed MVP contract (requires maintainer agreement)
 
+The sequence below illustrates the in-flight case in the proposed contract:
+Jog Stop races an ordinary reply that may arrive late or not at all. It shows
+one possible ordering; status reports and the old reply can arrive in a
+different order. The known-unsent case is covered in the table above.
+
+```mermaid
+sequenceDiagram
+    actor O as Operator
+    participant C as Controller
+    participant S as MachineSession
+    participant F as grblHAL
+
+    O->>C: Request one jog step
+    C->>C: Reserve the jog operation
+    C->>S: Submit jog line
+    S->>F: Write jog line
+    Note over S,F: The jog reply is still unaccounted for
+    O->>C: Jog Stop
+    C->>C: Stop accepting jog input
+    C->>S: Fence ordinary commands
+    Note over S: Keep the old reply slot reserved
+    S->>F: Send jog cancel through the shared writer
+    F-->>S: Status may report Idle
+    Note over S: Idle alone does not drain the old reply slot
+    alt The old jog result arrives
+        F-->>S: Old ok or error, not a cancel acknowledgment
+        S->>S: Drain the old reply slot without replay
+        F-->>S: Fresh eligible status after cancel and old result
+        S-->>C: Reply and status boundaries are clear
+        C->>C: Release the reservation
+    else No old jog result to drain
+        S-->>C: Recovery unconfirmed, ordinary writes stay blocked
+        O->>C: Explicit Reset
+        C->>S: Start the existing reset recovery
+        S->>F: Send Reset
+        F-->>S: Startup banner and following status
+        S-->>C: Resume normal admission after recovery checks
+    end
+```
+
 1. **Fence input immediately.** Core stops accepting ticks and retains the
    current jog reservation; the session checks the owner/epoch and installs
    a normal-command barrier before waiting for its shared writer. A known-unsent
