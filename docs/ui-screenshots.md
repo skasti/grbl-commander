@@ -34,6 +34,7 @@ when changing visible UI.
 | --- | --- |
 | `manual-tool-change`, `manual-tool-change-generic` | Window-level prompt with and without an identified tool |
 | `welcome` | Program welcome screen at startup |
+| `virtual-mpg-replay-collage` | Single-size MPG diagnostic showing the eight replay paths and measured tick events |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
 | `program-editor-view`, `program-editor-edit` | Writable program with Edit, Follow, Format, Executing and Sent off, then all on with modified source and second keypad pages |
@@ -88,12 +89,15 @@ Compose screenshot checkpoints for the affected UI as part of the same work.
   each toggle. For controls with more than two values, group remaining values
   into as few additional captures as possible. Use valid, reachable combinations;
   add specific combinations only when their interaction changes the visible UI.
-- Minimize checkpoints, not resolution coverage: use the shared
-  `runAtScreenshotSizes` and explicit `screenshot("scenario")` checkpoints so
-  every scenario retains both [configured capture resolutions](#ci-capture-and-publication)
+- For application layout checkpoints, minimize checkpoints, not resolution
+  coverage: use the shared `runAtScreenshotSizes` and explicit
+  `screenshot("scenario")` calls so each checkpoint retains both [configured capture resolutions](#ci-capture-and-publication)
   and source metadata.
   Extend existing functional tests and deterministic fixtures wherever possible;
   do not introduce another harness or per-screen workflow configuration.
+  Standalone diagnostic images, such as the MPG test fixture, can use
+  `runAtDiagnosticScreenshotSize` to capture once at 1680×1050. This does not
+  replace the two-resolution checks for the app layout.
 - Keep functional assertions for individual controls and their interactions.
   Grouping controls into fewer screenshots does not reduce behavioral test
   coverage, and screenshots do not replace assertions.

@@ -53,6 +53,13 @@ tasks.register<Test>("simulatorTest") {
     useJUnitPlatform { includeTags("simulator") }
 }
 
+tasks.register<JavaExec>("runMpgFixture") {
+    description = "Open the controller-free virtual MPG trace recorder."
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("no.grblcommander.desktop.ui.components.controls.mpg.MpgFixtureKt")
+}
+
 apply(from = rootProject.file("gradle/simulator-test.gradle.kts"))
 
 tasks.test {
