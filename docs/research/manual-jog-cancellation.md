@@ -55,8 +55,84 @@ use dedicated jog commands and a dedicated cancel. Waiting for local output does
 not prove that firmware consumed a line or emitted a matching reply. This sender
 policy is not a command-correlation barrier for GRBL Commander.
 
-## Verification status
+## Ordering constraints
 
-The observations above are source-derived. The physical FlexiHAL driver/plugin
-revision, active interface, and timing remain unverified. No command was sent
-to a physical machine.
+| When the operator asks to stop | What the host can establish | Consequence for the next ordinary line |
+| --- | --- | --- |
+| Before the jog gets the writer | If the stop barrier wins admission and no earlier jog motion is owned, that jog cannot have reached firmware. | Retire that input. No cancel byte or response tombstone is needed just for a known-unsent jog. |
+| After admission while the line write is in progress | The session writer must finish or fail the bounded write before the cancel byte can be handed off. Local write completion is not firmware consumption. | Retire further requests immediately; treat a possibly transmitted line as in flight and preserve its response slot. |
+| Jog transmitted, waiting for its reply | Cancellation can remove unread command bytes, suppressing a reply that would otherwise be due. A result already emitted can still arrive. | Keep one abandoned response slot; a late ordinary result can drain it, but neither Idle nor a timeout can. |
+| Reply consumed, motion still pending | The old line's response slot is already closed; its reply does not establish motion completion. | After a successful cancel write, retain motion admission until an eligible fresh, later controller observation. No reset solely for response correlation. |
+| An unrelated operation owns the session, or an old stop arrives after session replacement | Jog cancel can discard ordinary unread input even when no Jog is observed. | Reject stale/unowned cancellation; do not use a globally available raw jog-cancel action. Never cancel the replacement session for the old gesture. |
+
+Observation and response ordering are separate. Two plausible histories can
+both produce an Idle report: a discarded line with no reply, and an accepted
+line with an old reply delayed to the host. An Idle report, a quiet interval,
+repeat status requests, or an immediate blank/ordinary query cannot distinguish
+those histories. Sending a successor before resolving the old slot risks
+matching its waiter to a late old result.
+
+## Proposed MVP contract (requires maintainer agreement)
+
+1. **Fence input immediately.** Core stops accepting ticks and retains the
+   current jog reservation; the session checks the owner/epoch and installs
+   a normal-command barrier before waiting for its shared writer. A known-unsent
+   first jog does not require a controller cancel. Never bypass the shared
+   writer, install a second transport reader, or cancel unrelated work.
+2. **Keep the ordinary response slot.** If a jog may have transmitted and has
+   no correlated result, invalidate queued epoch-bound work and abandon that
+   line via the existing response-tombstone mechanism. Keep the realtime
+   status path usable. A matching old `ok` or `error:n` may drain the slot; it
+   must not finish the stopped operation or authorize replay. The stop barrier
+   remains in place while the cancel write and post-cancel state observation
+   are still unresolved, even if the old result drains quickly.
+3. **Separate write, readiness and recovery.** Send the identified firmware's
+   dedicated jog-cancel byte through the shared writer once. Record whether the
+   write was unavailable, completed, or uncertain; do not label the write as
+   a verified machine stop. Require a fresh eligible non-motion observation
+   (normally Idle), newer than the cancel boundary and any old result used to
+   drain the slot, before releasing the reservation back to normal admission.
+   An alarm, lost transport, epoch replacement, or stale/missing status does
+   not make an eligible boundary. A status sequence is a host observation
+   fence, not a request ID or proof of physical stop.
+4. **Do not auto-reset or invent an acknowledgment.** If the old result never
+   drains, report cancellation/recovery as unconfirmed and keep normal writes
+   blocked. Explicit Reset uses the existing startup-banner-plus-following-
+   status barrier; no silent reset, unlock, home, or replay. A known-unsent
+   cancel must not pretend to have acted on earlier owned motion. A session
+   replacement requires its own handshake and never certifies the old motion.
+
+This can reuse the existing pending slot, abandonment, writer serialization,
+epoch/operation ownership, status observation, and explicit reset mechanisms.
+One scoped jog-stop barrier is the missing integration; a generic realtime
+bypass or new command queue is not required. See the pinned
+[session writer and admission](https://github.com/skasti/grbl-commander/blob/e9cff90bb2acd5d0850c37b887a0c9be681b68c4/infrastructure/src/main/kotlin/no/grblcommander/machine/session/GrblMachineSession.kt#L146-L201)
+and [acknowledgment and abandonment](https://github.com/skasti/grbl-commander/blob/e9cff90bb2acd5d0850c37b887a0c9be681b68c4/infrastructure/src/main/kotlin/no/grblcommander/machine/session/GrblMachineSession.kt#L779-L824)
+paths. Existing firmware Stop has its own `[MSG:Stop]` confirmation and
+effects. Do not infer that marker for jog cancel or substitute general Stop
+for it.
+
+## Verification status and next tests
+
+This investigation inspected source and existing tests. It did not run
+the simulator, controlled transport suite, or a physical machine. The checked-in
+[simulator Stop case](https://github.com/skasti/grbl-commander/blob/e9cff90bb2acd5d0850c37b887a0c9be681b68c4/infrastructure/src/simulatorTest/kotlin/no/grblcommander/machine/GrblHalSimulatorTest.kt#L218)
+exercises general Stop, not jog cancellation. The checked-in
+[session tests](https://github.com/skasti/grbl-commander/blob/e9cff90bb2acd5d0850c37b887a0c9be681b68c4/infrastructure/src/test/kotlin/no/grblcommander/machine/session/GrblMachineSessionTest.kt#L361-L418)
+cover queued cancellation and response draining, not the combined jog-stop barrier.
+
+- Controlled transport in [#159](https://github.com/skasti/grbl-commander/issues/159):
+  hold the writer, cancel before/after admission, and model a permanently lost
+  result and late old results on both sides of the cancel write. Assert that
+  an Idle report without a drained slot never opens ordinary admission, a new
+  ordinary request never consumes an old result, and that reset/session
+  replacement retire the old epoch without replay. Cover write rejection,
+  uncertain write, and a temporarily blocked/slow writer.
+- Simulator: confirm the post-acknowledgment case over loopback and add a
+  deterministic transport fixture for the lost-reply case; do not rely on
+  racing two writes over loopback to produce the early cancellation window.
+- Physical verification in [#164](https://github.com/skasti/grbl-commander/issues/164):
+  confirm the actual FlexiHAL build, active transport and testable stop boundary
+  under the repository's [hardware verification strategy](../testing.md#verification-strategy).
+  The simulator cannot establish transport-specific behavior or physical
+  deceleration. The UI is not an emergency-stop system.
