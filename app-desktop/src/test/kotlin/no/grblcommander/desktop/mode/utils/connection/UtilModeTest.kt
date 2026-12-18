@@ -1,5 +1,7 @@
 package no.grblcommander.desktop.mode.utils.connection
 
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,7 +17,6 @@ import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.TestConfigurationStorage
 import no.grblcommander.desktop.mode.forTestWindow
-import no.grblcommander.desktop.mode.manual.ManualMode
 import no.grblcommander.desktop.mode.utils.terminal.Terminal
 import no.grblcommander.desktop.ui.navigation.*
 
@@ -27,7 +28,9 @@ class UtilModeTest {
         try {
             val root = Terminal(owner.forTestWindow(scope), DesktopConnectionSettings(owner, ControllerSettings(TestConfigurationStorage()), scope))
             val util = ScreenStack(root)
-            val program = ScreenStack(ManualMode())
+            val program = ScreenStack(object : Screen<Unit>(Unit) {
+                @Composable override fun Content() { Text("Other mode") }
+            })
             var active by mutableStateOf(util)
             setContent { ScreenStackHost(listOf(util, program), active) }
             onNodeWithTag("terminal-prompt").assertExists()
@@ -51,7 +54,7 @@ class UtilModeTest {
                     (util.top as ControllerConnectionSettings).draft.copy(host = "unsaved.example")
                 active = program
             }
-            onNodeWithText("Manual mode · navigation demonstration only").assertExists()
+            onNodeWithText("Other mode").assertExists()
             runOnIdle {
                 active = util
                 assertEquals("unsaved.example", (util.top as ControllerConnectionSettings).draft.host)
