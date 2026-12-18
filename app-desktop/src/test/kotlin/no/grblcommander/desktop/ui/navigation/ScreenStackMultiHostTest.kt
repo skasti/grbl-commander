@@ -21,8 +21,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import no.grblcommander.desktop.mode.manual.ManualDetails
-import no.grblcommander.desktop.mode.manual.ManualMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -83,7 +81,16 @@ class ScreenStackMultiHostTest {
         val editor = object : Screen<Unit>(Unit) {
             @Composable override fun Content() { Text("Unfinished work") }
         }
-        val manual = ManualMode()
+        val details = object : Screen<Unit>(Unit) {
+            @Composable override fun Content() {
+                Button(onClick = { finish(Unit) }) { Text("Back to Manual") }
+            }
+        }
+        val manual = object : Screen<Unit>(Unit) {
+            @Composable override fun Content() {
+                Button(onClick = { details.open(this) }) { Text("Open manual details") }
+            }
+        }
         val programStack = ScreenStack(editor)
         val manualStack = ScreenStack(manual)
         var activeStack by mutableStateOf(programStack)
@@ -104,7 +111,7 @@ class ScreenStackMultiHostTest {
             assertEquals(emptyList(), outerResults)
             assertEquals(emptyList(), innerResults)
             assertSame(inner, programStack.top)
-            assertTrue(activeStack.top is ManualDetails)
+            assertSame(details, activeStack.top)
         }
         runOnIdle { activeStack = programStack }
         onNodeWithText("Test overlay").assertExists()
