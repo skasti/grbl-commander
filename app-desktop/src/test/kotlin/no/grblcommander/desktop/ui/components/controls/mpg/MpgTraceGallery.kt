@@ -30,31 +30,14 @@ internal fun MpgTraceGallery(panels: List<MpgTracePanel>) {
             ) {
                 Text("Virtual MPG · Replay checks", style = MaterialTheme.typography.headlineMedium)
                 Text("No controller connected. Tick times are measured on the simulated input clock.")
-                val columns = 3
+                Text("Cyan: path · Green: start · Amber: tick event. +6 @ 440 means six ticks arrived at 440 ms.")
+                val columns = 4
                 for (row in panels.chunked(columns)) {
                     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         for (panel in row) {
                             TraceCard(panel, Modifier.weight(1f))
                         }
-                        if (row.size < columns) {
-                            Surface(
-                                modifier = Modifier.weight((columns - row.size).toFloat()).fillMaxSize(),
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(28.dp),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                                ) {
-                                    Text("Reading the traces", style = MaterialTheme.typography.titleLarge)
-                                    Text("Cyan: cursor path · Green: start · Amber: tick event")
-                                    Text(
-                                        "One event can contain several ticks. For example, +6 @ 440 means " +
-                                            "six ticks arrived at the 440 ms input timestamp.",
-                                    )
-                                }
-                            }
-                        }
+
                     }
                 }
             }
@@ -67,7 +50,11 @@ private fun TraceCard(panel: MpgTracePanel, modifier: Modifier) {
     val probe = panel.probe
     val points = probe.points
     val ticks = probe.ticks
-    val eventLog = ticks.joinToString("  ·  ") { "${it.ticks.signed()}\u00a0@\u00a0${it.elapsedMillis}" }
+    val eventLog = when {
+        ticks.isEmpty() -> "No tick events"
+        ticks.size > 8 -> "First tick: ${ticks.first().elapsedMillis} ms · Last tick: ${ticks.last().elapsedMillis} ms"
+        else -> "Tick events: " + ticks.joinToString("  ·  ") { "${it.ticks.signed()}\u00a0@\u00a0${it.elapsedMillis}" }
+    }
     Surface(
         modifier = modifier.fillMaxSize(),
         shape = MaterialTheme.shapes.large,
@@ -91,7 +78,7 @@ private fun TraceCard(panel: MpgTracePanel, modifier: Modifier) {
                 .joinToString(" / ") { it.signed() }.ifEmpty { "0" }
             Text("$signedTicks ticks · ${points.lastOrNull()?.elapsedMillis ?: 0} ms", style = MaterialTheme.typography.titleMedium)
             Text(
-                text = if (eventLog.isEmpty()) "No tick events" else "Tick events (ms): $eventLog",
+                text = eventLog,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
                 // Do not move the wheel when the tick log wraps during a held drag.

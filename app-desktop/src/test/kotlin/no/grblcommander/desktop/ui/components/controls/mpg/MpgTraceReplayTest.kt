@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,8 +15,8 @@ import org.junit.jupiter.api.function.Executable
 
 @OptIn(ExperimentalTestApi::class)
 class MpgTraceReplayTest {
-    @Test fun `replay five pointer paths and capture the measured ticks`() = runAtDiagnosticScreenshotSize { screenshot ->
-        val cases = listOf(
+    @Test fun `replay measured and hand-shaped paths and capture the ticks`() = runAtDiagnosticScreenshotSize { screenshot ->
+        val cases = realisticCases() + listOf(
             referenceCase(MpgReplayInput.Mouse, 8, 1, "Mouse · clockwise"),
             referenceCase(MpgReplayInput.Mouse, 16, -1, "Mouse · counter-clockwise"),
             referenceCase(MpgReplayInput.Touch, 16, 1, "Simulated touch"),
@@ -41,7 +42,7 @@ class MpgTraceReplayTest {
                     assertAll(
                         case.panel.title,
                         Executable { assertFalse(case.panel.probe.active) },
-                        Executable { assertEquals(case.expectedLengthDp, case.trace.lengthDp) },
+                        Executable { assertEquals(case.expectedLengthDp, case.trace.lengthDp, 0.01) },
                         Executable {
                             assertEquals(
                                 case.expectedLengthDp, MpgTrace(case.panel.probe.points).lengthDp, 0.02,
@@ -53,6 +54,66 @@ class MpgTraceReplayTest {
                 }
             })
         }
+    }
+
+    private fun realisticCases() = listOf(
+        sweepCase(
+            "reference-hand-drawn", "Hand-drawn mouse reference", "Variable radius · hesitation · exits wheel",
+            MpgReplayInput.Mouse, stepMillis = 8, lengthDp = 431.127, acquireTravelDp = 6.0, signedTicks = 35,
+            holdMillis = 501L..579L,
+        ),
+        sweepCase(
+            "quick-mouse-sweep", "Quick mouse sweep", "Counter-clockwise · accelerates, then eases off",
+            MpgReplayInput.Mouse, stepMillis = 10, lengthDp = 325.789, acquireTravelDp = 6.0, signedTicks = -26,
+        ),
+        sweepCase(
+            "loose-touch-sweep", "Loose simulated touch sweep", "Clockwise · radius widens, then tightens",
+            MpgReplayInput.Touch, stepMillis = 12, lengthDp = 385.179, acquireTravelDp = 6.25, signedTicks = 31,
+        ),
+    )
+
+    private fun sweepCase(
+        file: String,
+        title: String,
+        detail: String,
+        input: MpgReplayInput,
+        stepMillis: Long,
+        lengthDp: Double,
+        acquireTravelDp: Double,
+        signedTicks: Int,
+        holdMillis: LongRange? = null,
+    ): ReplayCase {
+        val csv = checkNotNull(javaClass.getResource("/mpg-traces/$file.csv")) { "Missing MPG trace: $file" }
+        val trace = parseMpgTrace(csv.readText())
+        // These paths commit to one direction. The first leg is almost tangential (slightly
+        // oblique for touch). Estimate the 6 dp acquisition from that leg, then locate the
+        // crossings at 12 dp intervals by length along the independent CSV polyline.
+        val sign = signedTicks.compareTo(0)
+        val laterThresholds = (1..abs(signedTicks)).map { acquireTravelDp + 12.0 * it }
+        val expected = crossingTimes(trace, laterThresholds).map { it to sign }
+        return ReplayCase(
+            MpgTracePanel(title, detail),
+            trace, input, stepMillis, expectedLengthDp = lengthDp,
+        ) { actual ->
+            assertPulses(expected, actual, toleranceMillis = stepMillis + 3)
+            if (holdMillis != null) {
+                assertTrue(actual.none { it.elapsedMillis in holdMillis }, "A stationary hold emitted ticks")
+            }
+        }
+    }
+
+    private fun crossingTimes(trace: MpgTrace, thresholds: List<Double>): List<Long> = buildList {
+        var traversed = 0.0
+        for ((from, to) in trace.points.zipWithNext()) {
+            val distance = (to.position - from.position).getDistance().toDouble()
+            if (distance == 0.0) continue
+            while (size < thresholds.size && thresholds[size] <= traversed + distance) {
+                val ratio = (thresholds[size] - traversed) / distance
+                add((from.elapsedMillis + (to.elapsedMillis - from.elapsedMillis) * ratio).roundToLong())
+            }
+            traversed += distance
+        }
+        check(size == thresholds.size) { "The expected ticks extend past the end of the input path" }
     }
 
     private fun reversalCase(): ReplayCase {

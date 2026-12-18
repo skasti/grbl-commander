@@ -68,10 +68,15 @@ The normal desktop CI tasks check signed counts and compare tick timestamps
 on simulated event time, with a one-sample tolerance and a small margin for
 direction acquisition. They cover a 96 dp path with a stationary hold,
 sustained reversal, and several ticks arriving in a single input event.
+Three longer sweeps in `app-desktop/src/test/resources/mpg-traces` exercise
+irregular arcs, changes in speed and radius, a pause, and a drag outside the
+wheel. `reference-hand-drawn.csv` traces the shape of a hand-drawn reference
+image; its timestamps are synthetic. The other two sweeps are synthetic
+mouse and touch examples.
 Each replay case runs once per desktop job, whether or not capture is enabled.
 The Linux screenshot job saves one [1680×1050](ui-screenshots.md#screenshot-coverage-for-ui-changes)
 collage at `app-desktop/build/ui-screenshots/virtual-mpg-replay-collage/1680x1050.png`.
-It shows all five paths and their measured tick timestamps from the same
+It shows all eight paths and their measured tick timestamps from the same
 replays used for the assertions; taking the screenshot does not replay them again.
 These tests do not measure actual OS event delivery, latency, or how the wheel
 feels on a physical touchscreen.
