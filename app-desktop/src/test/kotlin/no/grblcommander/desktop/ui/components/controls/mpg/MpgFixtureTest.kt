@@ -12,7 +12,7 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.desktop.ui.runAtDiagnosticScreenshotSize
 import org.junit.jupiter.api.io.TempDir
 
 @OptIn(ExperimentalTestApi::class)
@@ -45,7 +45,7 @@ class MpgFixtureTest {
         onNodeWithText("Ticks: -7 · counter-clockwise").assertIsDisplayed()
     }
 
-    @Test fun `capture a drag with the path and tick markers visible`() = runAtScreenshotSizes { screenshot ->
+    @Test fun `capture a drag with the path and tick markers visible`() = runAtDiagnosticScreenshotSize { screenshot ->
         setContent { MpgFixture() }
         onNodeWithText("No controller connected").assertIsDisplayed()
         onNodeWithText("Ticks: 0 · stationary").assertIsDisplayed()

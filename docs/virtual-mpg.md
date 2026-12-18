@@ -69,6 +69,6 @@ on simulated event time, with a one-sample tolerance and a small margin for
 direction acquisition. They cover a 96 dp path with a stationary hold,
 sustained reversal, and several ticks arriving in a single input event.
 The Linux screenshot job captures the plotted drag in `virtual-mpg-trace`
-at both standard [sizes](ui-screenshots.md#ci-capture-and-publication).
+once at [1680×1050](ui-screenshots.md#screenshot-coverage-for-ui-changes).
 These tests do not measure actual OS event delivery, latency, or how the wheel
 feels on a physical touchscreen.

@@ -10,6 +10,7 @@ import javax.imageio.ImageIO
 import kotlin.test.assertEquals
 
 private val screenshotDirectory = System.getProperty("grblcommander.uiScreenshotDirectory")?.let(::File)
+private val diagnosticScreenshotSize = Size(1680f, 1050f)
 private val screenshotSizes = listOf(
     Size(1024f, 720f),
     Size(1680f, 1050f),
@@ -19,15 +20,28 @@ private val screenshotSizes = listOf(
 internal fun runAtScreenshotSizes(
     capture: Boolean = true,
     test: suspend SkikoComposeUiTest.(screenshot: (String) -> Unit) -> Unit,
+) = runScreenshotChecks(screenshotDirectory.takeIf { capture }, screenshotSizes, Size(1024f, 768f), test)
+
+/** Standalone diagnostic images are not responsive layout checkpoints. */
+@OptIn(ExperimentalTestApi::class)
+internal fun runAtDiagnosticScreenshotSize(
+    test: suspend SkikoComposeUiTest.(screenshot: (String) -> Unit) -> Unit,
+) = runScreenshotChecks(screenshotDirectory, listOf(diagnosticScreenshotSize), diagnosticScreenshotSize, test)
+
+@OptIn(ExperimentalTestApi::class)
+private fun runScreenshotChecks(
+    directory: File?,
+    captureSizes: List<Size>,
+    defaultSize: Size,
+    test: suspend SkikoComposeUiTest.(screenshot: (String) -> Unit) -> Unit,
 ) {
-    val directory = screenshotDirectory.takeIf { capture }
     // Resolve the synchronous caller before entering the suspending Compose runner.
     val source = if (directory == null) null else Throwable().stackTrace.first {
         it.fileName?.endsWith(".kt") == true && it.fileName != "UiScreenshots.kt"
     }.let { frame ->
         "app-desktop/src/test/kotlin/${frame.className.substringBeforeLast('.').replace('.', '/')}/${frame.fileName}"
     }
-    val sizes = if (directory == null) listOf(Size(1024f, 768f)) else screenshotSizes
+    val sizes = if (directory == null) listOf(defaultSize) else captureSizes
     for (size in sizes) {
         runSkikoComposeUiTest(size = size) {
             test { scenario ->
