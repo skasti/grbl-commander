@@ -94,7 +94,10 @@ matching its waiter to a late old result.
    drain the slot, before releasing the reservation back to normal admission.
    An alarm, lost transport, epoch replacement, or stale/missing status does
    not make an eligible boundary. A status sequence is a host observation
-   fence, not a request ID or proof of physical stop.
+   fence, not a request ID or proof of physical stop. Poll after the cancel
+   write; do not count a cached Idle or a report known to precede the stop.
+   Status responses can be unscheduled or already in flight, so that poll is
+   not an acknowledgment of the cancel.
 4. **Do not auto-reset or invent an acknowledgment.** If the old result never
    drains, report cancellation/recovery as unconfirmed and keep normal writes
    blocked. Explicit Reset uses the existing startup-banner-plus-following-
