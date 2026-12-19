@@ -288,9 +288,9 @@ class GrblMachineSession(
         // If write was unsuccessful, return the result immediately without waiting for a new status report
         if (writeResult !is RealtimeOutcome.Success) return writeResult
 
-        // Wait for the controller to exit JOG state before returning, but don't wait longer than 200ms.
+        // Wait for the controller to exit JOG state before returning, but don't wait longer than 500ms.
         // If the controller does not exit JOG state, return an Unconfirmed outcome
-        return withTimeoutOrNull(200.milliseconds) {
+        return withTimeoutOrNull(500.milliseconds) {
             writeRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
             state.first { it.reportSequence > beforeState.reportSequence && !it.inState(ControllerStateType.JOG) }
         }?.let{ writeResult } ?: run {
