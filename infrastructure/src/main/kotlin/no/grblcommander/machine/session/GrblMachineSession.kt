@@ -293,9 +293,13 @@ class GrblMachineSession(
         return withTimeoutOrNull(500.milliseconds) {
             writeRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
             state.first { it.reportSequence > beforeState.reportSequence && !it.inState(ControllerStateType.JOG) }
-        }?.let{ writeResult } ?: run {
+        }?.let{ writeResult.copy(
+            status = state.value.status,
+            reportSequence = state.value.reportSequence,
+            epoch = state.value.commandEpoch
+        ) } ?: run {
             if (!beforeState.inState(ControllerStateType.JOG)) {
-                return RealtimeOutcome.Success(beforeState.status, beforeState.reportSequence, beforeState.commandEpoch)
+                return RealtimeOutcome.Success(state.value.status, state.value.reportSequence, state.value.commandEpoch)
             }
             RealtimeOutcome.Unconfirmed("Timed out waiting for controller to exit JOG state")
         }
