@@ -3,8 +3,11 @@ package no.grblcommander.machine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
@@ -269,7 +272,18 @@ class GrblHalSimulatorTest {
                     withTimeout(2.seconds) {
                         while (session.queryStatus().executionState != "Jog") delay(SIMULATOR_POLL_INTERVAL)
                     }
-                    val cancelled = assertIs<RealtimeOutcome.Success>(session.jogCancel())
+                    // This session has no Controller to poll during deceleration.
+                    val poller = launch {
+                        while (isActive) {
+                            delay(200.milliseconds)
+                            session.sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+                        }
+                    }
+                    val cancelled = try {
+                        assertIs<RealtimeOutcome.Success>(session.jogCancel())
+                    } finally {
+                        poller.cancelAndJoin()
+                    }
                     assertEquals("Idle", cancelled.status?.executionState)
                     assertTrue(session.state.value.normalCommandsSynchronized)
                     assertTrue(offset in session.executeLine("\$#").responseLines)
