@@ -160,6 +160,8 @@ class GrblMachineSessionJogTest {
                 val jog = async { runCatching { session.jog(JogRequest(JogRequest.Axis.X, 1.0, 10.0)) } }
                 assertEquals("\$J=G91 G21 X1 F10\n", transport.writes.receive())
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
+                assertEquals(RealtimeCommand.JOG_CANCEL.encodeAsString(),transport.writes.receive())
+                assertEquals(RealtimeCommand.STATUS_QUERY.encodeAsString(),transport.writes.receive())
                 assertIs<CommandCorrelationException>(jog.await().exceptionOrNull())
                 val idleBeforeReply = session.state.value.reportSequence
                 transport.autoStatus = false
@@ -167,7 +169,10 @@ class GrblMachineSessionJogTest {
                 session.state.first { it.lastMessage == "[MSG:Reply delivered]" }
                 assertTrue(session.state.value.normalCommandsSynchronized)
                 assertEquals(idleBeforeReply, session.state.value.reportSequence)
-                assertFailsWith<CommandCorrelationException> { session.executeLine("\$G") }
+                val secondG = async { runCatching { session.executeLine("\$G") } }
+                assertEquals("\$G\n", transport.writes.receive())
+                transport.emit("error:20\n")
+                assertEquals(CommandAcknowledgment(20, emptyList(), 3),secondG.await().getOrThrow())
                 transport.emit("<Idle|MPos:0,0,0>\n")
                 session.state.first { it.normalCommandsSynchronized }
             } finally {
