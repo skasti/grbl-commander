@@ -63,6 +63,7 @@ class GrblMachineSessionJogTest {
                 val afterQuery = session.state.first { it.reportSequence > 2 }
                 assertFalse(afterQuery.normalCommandsSynchronized)
                 transport.emit("ok\n")
+                session.state.first { it.normalCommandsSynchronized }
                 assertIs<RealtimeOutcome.Success>(cancel.await())
                 while (transport.writes.tryReceive().isSuccess) { /* drain status polls */ }
                 val next = async { session.executeLine("\$G") }
