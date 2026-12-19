@@ -15,6 +15,7 @@ import no.grblcommander.filesystem.grbl.GrblFileSystem
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
+import no.grblcommander.machine.session.JogRequest
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
@@ -242,6 +243,43 @@ class GrblHalSimulatorTest {
                             it.direction == CommunicationEvent.Direction.TX && it.text == "0x18"
                         })
                     }
+                }
+            } finally {
+                session.close()
+                withContext(NonCancellable) { session.awaitClosed() }
+            }
+        }
+    }
+
+    @Test fun `jog cancel observes Idle and preserves work coordinates and modal state on TCP`() = runBlocking<Unit> {
+        Simulator(directory).use { simulator ->
+            val session = simulator.connect(this)
+            try {
+                withTimeout(15.seconds) {
+                    if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                    assertTrue(session.executeLine("\$I").accepted)
+                    assertTrue(session.executeLine("G21 G90 G54").accepted)
+                    assertTrue(session.executeLine("G10 L2 P1 X3").accepted)
+                    val offset = session.executeLine("\$#").responseLines.single { it.startsWith("[G54:") }
+                    val modal = session.executeLine("\$G").responseLines.single { it.startsWith("[GC:") }
+                    assertEquals("Idle", session.queryStatus().executionState)
+                    repeat(2) {
+                        assertTrue(session.jog(JogRequest(JogRequest.Axis.X, 4.0, 30.0)).accepted)
+                    }
+                    withTimeout(2.seconds) {
+                        while (session.queryStatus().executionState != "Jog") delay(SIMULATOR_POLL_INTERVAL)
+                    }
+                    val cancelled = assertIs<RealtimeOutcome.Success>(session.jogCancel())
+                    assertEquals("Idle", cancelled.status?.executionState)
+                    assertTrue(session.state.value.normalCommandsSynchronized)
+                    assertTrue(offset in session.executeLine("\$#").responseLines)
+                    assertTrue(modal in session.executeLine("\$G").responseLines)
+                    assertEquals(1, session.recentCommunication.count {
+                        it.direction == CommunicationEvent.Direction.TX && it.text == "0x85"
+                    })
+                    assertTrue(session.recentCommunication.none {
+                        it.direction == CommunicationEvent.Direction.TX && it.text == "0x18"
+                    })
                 }
             } finally {
                 session.close()

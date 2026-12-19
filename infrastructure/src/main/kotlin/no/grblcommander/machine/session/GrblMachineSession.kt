@@ -134,7 +134,7 @@ class GrblMachineSession(
     override val normalCommandEpoch: Long get() = commandEpoch
 
     override suspend fun executeLine(command: String): CommandAcknowledgment =
-        executeLineAtEpoch(command, expectedEpoch = null)
+        executeLineAtEpoch(command, normalCommandEpoch)
 
     override suspend fun executeLine(
         command: String,
@@ -148,6 +148,8 @@ class GrblMachineSession(
         expectedEpoch: Long?,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
+        condition: () -> Boolean = { true },
+        responseTimeout: Duration = Duration.INFINITE,
     ): CommandAcknowledgment {
         val bytes = GrblProtocol.encodeCommand(command)
         val epoch = synchronized(gate) {
@@ -155,13 +157,15 @@ class GrblMachineSession(
             expectedEpoch ?: commandEpoch
         }
         return normalCommands.withLock {
+            if (!condition()) throw CommandCorrelationException("Line invalidated before transmission")
             // grblHAL processes blank lines and $ commands even with a latched parser error.
             val first = command.firstOrNull { it != ' ' }
             if (first != null && first != '$' && synchronized(gate) { lastLineRejected }) {
                 val clear = exchangeLine(GrblProtocol.encodeCommand(""), epoch)
                 if (!clear.accepted) throw IOException("Cannot clear previous error (error:${clear.errorCode}); command not sent")
             }
-            exchangeLine(bytes, epoch, onUncertainWrite, onSent)
+
+            exchangeLine(bytes, epoch, onUncertainWrite, onSent, condition, responseTimeout)
         }
     }
 
@@ -170,6 +174,8 @@ class GrblMachineSession(
         epoch: Long,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
+        condition: () -> Boolean = { true },
+        responseTimeout: Duration = Duration.INFINITE
     ): CommandAcknowledgment {
         val request = Pending()
         var locallyRejected = false
@@ -178,7 +184,7 @@ class GrblMachineSession(
                 currentCoroutineContext().ensureActive()
                 synchronized(gate) {
                     checkNormalCommands()
-                    if (epoch != commandEpoch) {
+                    if (epoch != commandEpoch || !condition()) {
                         throw CommandCorrelationException("Line invalidated before transmission")
                     }
                     pending = request
@@ -193,7 +199,9 @@ class GrblMachineSession(
                 }
                 onSent()
             }
-            return request.response.await()
+            return withTimeoutOrNull(responseTimeout) {
+                request.response.await()
+            } ?: throw CommandCorrelationException("Line acknowledgment timed out after $responseTimeout")
         } catch (error: Throwable) {
             if (!transport.isConnected) terminate(error)
             else synchronized(gate) { abandon(request, error, knownNotSent = locallyRejected) }
@@ -205,7 +213,10 @@ class GrblMachineSession(
         RealtimeCommand.SOFT_RESET -> reset()
         RealtimeCommand.FEED_HOLD -> feedHold()
         RealtimeCommand.CYCLE_START -> cycleStart()
-        RealtimeCommand.TOOL_ACK, RealtimeCommand.STATUS_QUERY, RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
+        RealtimeCommand.JOG_CANCEL,
+        RealtimeCommand.TOOL_ACK,
+        RealtimeCommand.STATUS_QUERY,
+        RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
     }
 
     override suspend fun feedHold(): RealtimeOutcome = writeRealtime(RealtimeCommand.FEED_HOLD)
@@ -220,6 +231,75 @@ class GrblMachineSession(
                 "Cycle Start requires eligible fresh Idle, Hold:0 or Tool"
             }
         }
+
+    var jogGeneration = 0L
+    var pendingJog: Deferred<CommandAcknowledgment>? = null
+    var jogs = Mutex()
+    override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment {
+        val generation = synchronized(gate) {
+            jogGeneration
+        }
+
+        jogs.withLock {
+            synchronized(gate) {
+                if (generation != jogGeneration) {
+                    throw CommandCorrelationException("Jog invalidated before transmission")
+                }
+            }
+
+            coroutineScope {
+                val newPending = async {
+                    executeLineAtEpoch(request.command(), expectedEpoch, condition = {
+                        jogGeneration == generation
+                    })
+                }
+
+                synchronized(gate) {
+                    pendingJog = newPending
+                }
+            }
+
+            try {
+                return pendingJog?.await() ?: throw CommandCorrelationException("pending jog was null")
+            } catch (error: CancellationException) {
+                throw CommandCorrelationException("Jog cancelled", error)
+            }
+        }
+    }
+
+    override suspend fun jogCancel(expectedEpoch: Long): RealtimeOutcome {
+        val beforeState = synchronized(gate) {
+            if (expectedEpoch != commandEpoch) {
+                return RealtimeOutcome.Unavailable("Jog Cancel rejected due to epoch mismatch")
+            }
+            checkUsable()
+
+            jogGeneration++
+            if (pendingJog?.isActive == true) {
+                pendingJog?.cancel("Jog Cancel requested")
+            }
+
+            state.value
+        }
+
+        // store the current report sequence so we can wait for a newer one after sending the JOG_CANCEL command
+        val writeResult = writeRealtime(RealtimeCommand.JOG_CANCEL)
+
+        // If write was unsuccessful, return the result immediately without waiting for a new status report
+        if (writeResult !is RealtimeOutcome.Success) return writeResult
+
+        // Wait for the controller to exit JOG state before returning, but don't wait longer than 200ms.
+        // If the controller does not exit JOG state, return an Unconfirmed outcome
+        return withTimeoutOrNull(200.milliseconds) {
+            writeRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+            state.first { it.reportSequence > beforeState.reportSequence && !it.inState(ControllerStateType.JOG) }
+        }?.let{ writeResult } ?: run {
+            if (!beforeState.inState(ControllerStateType.JOG)) {
+                return RealtimeOutcome.Success(beforeState.status, beforeState.reportSequence, beforeState.commandEpoch)
+            }
+            RealtimeOutcome.Unconfirmed("Timed out waiting for controller to exit JOG state")
+        }
+    }
 
     private suspend fun writeRealtime(
         command: RealtimeCommand,
