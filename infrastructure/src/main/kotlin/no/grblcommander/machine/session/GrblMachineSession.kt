@@ -268,35 +268,36 @@ class GrblMachineSession(
     }
 
     override suspend fun jogCancel(expectedEpoch: Long): RealtimeOutcome {
-        synchronized(gate) {
+        val beforeState = synchronized(gate) {
+            if (expectedEpoch != commandEpoch) {
+                return RealtimeOutcome.Unavailable("Jog Cancel rejected due to epoch mismatch")
+            }
+            checkUsable()
+
             jogGeneration++
             if (pendingJog?.isActive == true) {
                 pendingJog?.cancel("Jog Cancel requested")
             }
-        }
 
-        if (!state.value.inState(ControllerStateType.JOG)) {
-            return RealtimeOutcome.Success(state.value.status, state.value.reportSequence, state.value.commandEpoch)
+            state.value
         }
 
         // store the current report sequence so we can wait for a newer one after sending the JOG_CANCEL command
-        val initialSequence = state.value.reportSequence
         val writeResult = writeRealtime(RealtimeCommand.JOG_CANCEL)
 
         // If write was unsuccessful, return the result immediately without waiting for a new status report
         if (writeResult !is RealtimeOutcome.Success) return writeResult
 
         // Wait for the controller to exit JOG state before returning, but don't wait longer than 200ms.
-        val unlockResult = withTimeoutOrNull(200.milliseconds) {
-            state.first { it.reportSequence > initialSequence && !it.inState(ControllerStateType.JOG) }
+        // If the controller does not exit JOG state, return an Unconfirmed outcome
+        return withTimeoutOrNull(200.milliseconds) {
+            state.first { it.reportSequence > beforeState.reportSequence && !it.inState(ControllerStateType.JOG) }
+        }?.let{ writeResult } ?: run {
+            if (!beforeState.inState(ControllerStateType.JOG)) {
+                return RealtimeOutcome.Success(beforeState.status, beforeState.reportSequence, beforeState.commandEpoch)
+            }
+            RealtimeOutcome.Unconfirmed("Timed out waiting for controller to exit JOG state")
         }
-
-        if (unlockResult == null) {
-            // If we timed out waiting for the controller to exit JOG state, return an Unconfirmed outcome
-            return RealtimeOutcome.Unconfirmed("Timed out waiting for controller to exit JOG state")
-        }
-
-        return writeResult
     }
 
     private suspend fun writeRealtime(

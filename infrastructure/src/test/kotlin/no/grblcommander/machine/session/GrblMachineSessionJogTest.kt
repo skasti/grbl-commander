@@ -90,7 +90,8 @@ class GrblMachineSessionJogTest {
                     runCatching { session.jog(JogRequest(JogRequest.Axis.X, 0.1, 10.0)) }
                 }
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
-                assertTrue(transport.writes.tryReceive().isFailure)
+                assertEquals(byteArrayOf(RealtimeCommand.JOG_CANCEL.byte).decodeToString(),transport.writes.receive())
+
                 transport.emit("ok\n")
                 assertTrue(current.await().accepted)
                 assertIs<CommandCorrelationException>(jog.await().exceptionOrNull())
