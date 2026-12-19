@@ -16,7 +16,7 @@ data class JogRequest(
     }
 
     internal fun command(): String =
-        "\$J=G91 G21 ${axis.name}${decimal(distanceMm)} F${decimal(feedMmPerMinute)}"
+        $$"$J=G91 G21 $${axis.name}$${decimal(distanceMm)} F$${decimal(feedMmPerMinute)}"
 
     private fun decimal(value: Double) = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 }
