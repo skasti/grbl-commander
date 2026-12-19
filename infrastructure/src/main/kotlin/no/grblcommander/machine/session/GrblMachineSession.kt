@@ -251,7 +251,7 @@ class GrblMachineSession(
                 val newPending = async {
                     executeLineAtEpoch(request.command(), expectedEpoch, condition = {
                         jogGeneration == generation
-                    }, responseTimeout = 200.milliseconds)
+                    })
                 }
 
                 synchronized(gate) {
@@ -291,6 +291,7 @@ class GrblMachineSession(
         // Wait for the controller to exit JOG state before returning, but don't wait longer than 200ms.
         // If the controller does not exit JOG state, return an Unconfirmed outcome
         return withTimeoutOrNull(200.milliseconds) {
+            writeRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
             state.first { it.reportSequence > beforeState.reportSequence && !it.inState(ControllerStateType.JOG) }
         }?.let{ writeResult } ?: run {
             if (!beforeState.inState(ControllerStateType.JOG)) {

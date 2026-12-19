@@ -55,9 +55,8 @@ class GrblMachineSessionJogTest {
                 val queued = async(start = CoroutineStart.UNDISPATCHED) { runCatching { session.executeLine("\$G") } }
                 val cancel = async { session.jogCancel() }
                 session.state.first { !it.normalCommandsSynchronized }
-                assertTrue(transport.writes.tryReceive().isFailure)
+                assertEquals(RealtimeCommand.JOG_CANCEL.encodeAsString(),transport.writes.receive())
                 finishWrite.complete(Unit)
-                assertEquals(byteArrayOf(0x85.toByte()).decodeToString(), transport.writes.receive())
                 assertEquals("?", transport.writes.receive())
                 assertIs<CommandCorrelationException>(jog.await().exceptionOrNull())
                 assertIs<CommandCorrelationException>(queued.await().exceptionOrNull())
@@ -90,8 +89,8 @@ class GrblMachineSessionJogTest {
                     runCatching { session.jog(JogRequest(JogRequest.Axis.X, 0.1, 10.0)) }
                 }
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
-                assertEquals(byteArrayOf(RealtimeCommand.JOG_CANCEL.byte).decodeToString(),transport.writes.receive())
-
+                assertEquals(RealtimeCommand.JOG_CANCEL.encodeAsString(),transport.writes.receive())
+                assertEquals(RealtimeCommand.STATUS_QUERY.encodeAsString(),transport.writes.receive())
                 transport.emit("ok\n")
                 assertTrue(current.await().accepted)
                 assertIs<CommandCorrelationException>(jog.await().exceptionOrNull())
