@@ -148,7 +148,7 @@ class GrblMachineSession(
         expectedEpoch: Long?,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
-        gate: () -> Boolean = { true },
+        condition: () -> Boolean = { true },
         responseTimeout: Duration = Duration.INFINITE,
     ): CommandAcknowledgment {
         val bytes = GrblProtocol.encodeCommand(command)
@@ -157,7 +157,7 @@ class GrblMachineSession(
             expectedEpoch ?: commandEpoch
         }
         return normalCommands.withLock {
-            if (!gate()) throw CommandCorrelationException("Line invalidated before transmission")
+            if (!condition()) throw CommandCorrelationException("Line invalidated before transmission")
             // grblHAL processes blank lines and $ commands even with a latched parser error.
             val first = command.firstOrNull { it != ' ' }
             if (first != null && first != '$' && synchronized(gate) { lastLineRejected }) {
@@ -165,7 +165,7 @@ class GrblMachineSession(
                 if (!clear.accepted) throw IOException("Cannot clear previous error (error:${clear.errorCode}); command not sent")
             }
 
-            exchangeLine(bytes, epoch, onUncertainWrite, onSent, gate, responseTimeout)
+            exchangeLine(bytes, epoch, onUncertainWrite, onSent, condition, responseTimeout)
         }
     }
 
@@ -174,7 +174,7 @@ class GrblMachineSession(
         epoch: Long,
         onUncertainWrite: () -> Unit = {},
         onSent: () -> Unit = {},
-        gate: () -> Boolean = { true },
+        condition: () -> Boolean = { true },
         responseTimeout: Duration = Duration.INFINITE
     ): CommandAcknowledgment {
         val request = Pending()
@@ -184,7 +184,7 @@ class GrblMachineSession(
                 currentCoroutineContext().ensureActive()
                 synchronized(gate) {
                     checkNormalCommands()
-                    if (epoch != commandEpoch || !gate()) {
+                    if (epoch != commandEpoch || !condition()) {
                         throw CommandCorrelationException("Line invalidated before transmission")
                     }
                     pending = request
@@ -243,7 +243,7 @@ class GrblMachineSession(
         jogs.withLock {
             pendingJog = coroutineScope {
                 async {
-                    executeLineAtEpoch(request.command(), expectedEpoch, gate = {
+                    executeLineAtEpoch(request.command(), expectedEpoch, condition = {
                         jogGeneration == generation
                     }, responseTimeout = 200.milliseconds)
                 }
