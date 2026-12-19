@@ -163,7 +163,7 @@ class GrblMachineSessionJogTest {
     }
 
     @Test fun `an old Idle observation cannot reopen the fence when a jog reply arrives late`() = runBlocking<Unit> {
-        withTimeout(1.hours) {
+        withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = GrblMachineSession(transport, this)
             try {
