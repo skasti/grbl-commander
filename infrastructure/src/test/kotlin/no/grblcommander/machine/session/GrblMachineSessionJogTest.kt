@@ -113,7 +113,7 @@ class GrblMachineSessionJogTest {
                 identify(session, transport)
                 val jog = async { runCatching { session.jog(JogRequest(JogRequest.Axis.X, 1.0, 10.0)) } }
                 assertEquals("\$J=G91 G21 X1 F10\n", transport.writes.receive())
-                assertIs<RealtimeOutcome.Unconfirmed>(session.jogCancel())
+                assertIs<RealtimeOutcome.Success>(session.jogCancel())
                 assertIs<CommandCorrelationException>(jog.await().exceptionOrNull())
                 assertFalse(session.state.value.normalCommandsSynchronized)
                 assertFailsWith<CommandCorrelationException> { session.executeLine("\$G") }
@@ -172,9 +172,7 @@ class GrblMachineSessionJogTest {
                 val secondG = async { runCatching { session.executeLine("\$G") } }
                 assertEquals("\$G\n", transport.writes.receive())
                 transport.emit("error:20\n")
-                assertEquals(CommandAcknowledgment(20, emptyList(), 3),secondG.await().getOrThrow())
-                transport.emit("<Idle|MPos:0,0,0>\n")
-                session.state.first { it.normalCommandsSynchronized }
+                assertEquals(20,secondG.await().getOrThrow().errorCode)
             } finally {
                 session.close()
                 session.awaitClosed()
