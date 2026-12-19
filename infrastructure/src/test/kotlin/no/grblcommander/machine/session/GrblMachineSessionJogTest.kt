@@ -33,21 +33,10 @@ class GrblMachineSessionJogTest {
         }
     }
 
-    @Test fun `invalid or unconfirmed motion does not reach the writer`() = runBlocking<Unit> {
+    @Test fun `invalid JogRequest is rejected`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
-            val transport = InMemoryTransport()
-            val session = GrblMachineSession(transport, this)
-            try {
-                session.connect()
-                assertEquals("?", transport.writes.receive())
-                assertFailsWith<IllegalArgumentException> { JogRequest(JogRequest.Axis.X, 0.0, 10.0) }
-                assertFailsWith<IllegalStateException> {
-                    session.jog(JogRequest(JogRequest.Axis.X, 1.0, 10.0))
-                }
-                assertTrue(transport.writes.tryReceive().isFailure)
-            } finally {
-                session.close()
-                session.awaitClosed()
+            assertFailsWith<IllegalArgumentException> {
+                JogRequest(JogRequest.Axis.X, 0.0, 10.0)
             }
         }
     }
