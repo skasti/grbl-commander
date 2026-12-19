@@ -241,14 +241,29 @@ class GrblMachineSession(
         }
 
         jogs.withLock {
-            pendingJog = coroutineScope {
-                async {
+            synchronized(gate) {
+                if (generation != jogGeneration) {
+                    throw CommandCorrelationException("Jog invalidated before transmission")
+                }
+            }
+
+            coroutineScope {
+                val newPending = async {
                     executeLineAtEpoch(request.command(), expectedEpoch, condition = {
                         jogGeneration == generation
                     }, responseTimeout = 200.milliseconds)
                 }
+
+                synchronized(gate) {
+                    pendingJog = newPending
+                }
             }
-            return pendingJog?.await() ?: throw CommandCorrelationException("pending jog was null")
+
+            try {
+                return pendingJog?.await() ?: throw CommandCorrelationException("pending jog was null")
+            } catch (error: CancellationException) {
+                throw CommandCorrelationException("Jog cancelled", error)
+            }
         }
     }
 
