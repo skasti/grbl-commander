@@ -42,6 +42,7 @@ The Controller uses one atomic reservation for all operations.
 terminal cleanup. Each operation supplies its readiness, execution and
 completion policies. `run(operation)` verifies a fresh report and exclusive
 ownership before it starts the supplied operation under the session lifetime.
+`controller.jogging` uses the same reservation for [manual jogging](machine-operations.md#jogging).
 `executeLine(command)` uses a single-command workflow. See
 [operation behavior](machine-operations.md#source-owned-controller-operations).
 

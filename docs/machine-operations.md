@@ -2,7 +2,7 @@
 
 ## Planned workflows
 
-Future workflows can represent homing, jogging, probing, controller-hosted
+Future workflows can represent homing, probing, controller-hosted
 program execution and other controller work through an operation. They can
 use completion criteria appropriate to the work involved. The [desktop Manual
 workspace](ui-layout.md#operator-interaction-and-modes) displays controller
@@ -26,13 +26,60 @@ existing one.
 
 ## Jogging
 
-Jogging uses the controller's dedicated jogging protocol when available.
+`controller.jogging` exposes one core `JogHandler`. Its defaults are X,
+0.001 mm per step and 600 mm/min. Select the axis, step length and feed
+independently. The caller translates device events into these inputs.
 
-Jogging should support both incremental and continuous forms.
+| Input | Behavior |
+| --- | --- |
+| `step()` | Request one finite move. A signed length, axis or feed override applies to this call only. |
+| `step(continuous = true)` | Renew bounded moves in the direction given by the sign of the length. No pulses are required. |
+| `pulse(direction)` | Apply the stored settings for one tick. Only +1 and −1 are valid. |
+| `jogCancel()` | Clear pulse history and stop renewal. Cancel owned motion that may have been submitted. |
 
-Continuous jogging must account for touch release, cancellation, application
-focus loss, connection interruption, and delayed input events. Its safety must
-not depend exclusively on receiving a touch-release event.
+The application must call `jogCancel()` on release, focus loss or interruption
+of the input that owns motion. An explicit continuous request has no pulse
+deadline. The desktop Manual workspace does not dispatch these requests yet.
+
+### Admission and displacement
+
+A `JogOperation` holds the [Controller reservation](controller.md) across
+moves and cancellation. Each dispatch requires fresh, synchronized Idle,
+no alarm or reset, the original command epoch and an axis reported by the
+session. One move can be outstanding, including time awaiting its reply.
+A successor requires both acceptance and a later Idle report. A finite
+request uses the requested distance. Each continuous segment covers 200 ms
+of travel at the selected feed (2 mm at 600 mm/min). Acceleration and the
+wait for Idle can cause pauses. The duration limits requested distance and
+does not bound physical stopping time.
+
+At capacity, matching pulses update cadence without queuing more distance.
+Reversing while active stops the old direction. Send fresh input after the
+stop to move in the opposite direction. A conflicting operation retains
+ownership. Feed Hold ends renewal, and session replacement cannot transfer
+a jog to the new session.
+
+### Pulse cadence
+
+For one direction and settings, keep the last second of monotonic arrival
+times. With at least two ticks, enter continuous mode when the mean interval
+is at most `60 × stepLength / feedRate` seconds. In continuous pulse mode,
+each tick renews a deadline of twice that nominal interval, clamped to
+50–200 ms. Expiry requests cancellation even if no further calls arrive.
+Reversal, cancellation and inactivity clear the history. A new operation
+cannot inherit a prior timer.
+
+### Outcomes
+
+Observe `jogging.failure` for `ControllerActionException` with reason
+`NOT_SENT`, `REJECTED` or `UNCONFIRMED`. An accepted request clears
+the previous failure. Repeated stops share the current cancellation.
+`Controller.sendRealtime(JOG_CANCEL)` routes to the active jog and returns
+`Unavailable` when no jog owns the reservation.
+
+The [session cancellation result](grbl-session.md#jogging-and-cancellation)
+is independent of ordinary reply correlation. Admission checks still apply
+after success. No old input is replayed when a reply arrives late.
 
 ## Operator interaction
 
