@@ -15,7 +15,9 @@ import androidx.compose.ui.input.key.type
  * Resolve against the currently selected stack; never capture an action for later use.
  */
 fun activateSoftKey(currentStack: () -> ScreenStack, slot: SoftKeySlot): Boolean {
-    val definition = currentStack().softKeyDefinition(slot) ?: return false
+    val stack = currentStack()
+    if (stack.top.exclusivePointer != null) return false
+    val definition = stack.softKeyDefinition(slot) ?: return false
     val action = definition.action ?: return false
     if (!definition.enabled()) return false
     action()
@@ -35,11 +37,14 @@ fun softKeySlot(key: Key, shift: Boolean = false): SoftKeySlot? {
  * out of OS repeat; owners must still guard concurrent requests.
  */
 fun handleSoftKeyEvent(event: KeyEvent, currentStack: () -> ScreenStack, pressedKeys: MutableSet<Key>? = null): Boolean {
-    if (event.type == KeyEventType.KeyUp) pressedKeys?.remove(event.key)
+    val repeated = when (event.type) {
+        KeyEventType.KeyDown -> pressedKeys?.add(event.key) == false
+        KeyEventType.KeyUp -> { pressedKeys?.remove(event.key); false }
+        else -> false
+    }
     if (event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return false
     val slot = softKeySlot(event.key, event.isShiftPressed) ?: return false
     if (event.type == KeyEventType.KeyDown) {
-        val repeated = pressedKeys?.add(event.key) == false
         if (!repeated || currentStack().softKeyDefinition(slot)?.repeatable != false) activateSoftKey(currentStack, slot)
     }
     return true

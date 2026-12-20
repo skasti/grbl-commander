@@ -57,6 +57,42 @@ focused editor field. The header and softkeys stay outside this input boundary. 
 While it is present, only the dialog receives workspace input and the shell
 resolves both softkey banks against that same stack.
 
+The host exposes `LocalScreenActive` to each composed screen. Only the top
+entry of the active, uncovered stack receives `true`. Screens can use this
+to limit ongoing work such as audio playback to the active screen.
+
+### Exclusive pointer input
+
+A screen can declare its currently held pointer through the observable
+`exclusivePointer` property. The shell uses the active stack's top screen
+as the only source of this state. During capture, its ancestor pointer handler
+allows the owning pointer's existing hit path and consumes other contacts before
+they reach workspace, header or softkey controls. All keyboard input and softkey
+activation are blocked, without distinguishing individual actions. Header and
+softkey controls reflect the locked state; the screen disables its own selectors.
+
+The shell quarantines contacts and physical keys already held during capture
+until their individual release, including if the owning pointer is released
+first. Other keys and contacts are available as soon as capture ends.
+Releasing or cancelling a gesture does not forward its terminating event to
+another control. Screens remain composed, and overlays or forced mode changes
+still take effect.
+
+Losing window focus cancels the gesture but intentionally keeps each
+quarantined key blocked until the shell receives its `KeyUp`. Clearing the
+block on focus loss could let a held key's auto-repeat trigger an action
+such as F7 (Reset) when focus returns. If the key is released in another
+window and the shell misses that release, the first deliberate press of
+that key can be ignored. Releasing it again in the focused window clears
+the block for that key.
+
+Only the screen owning the pointer starts or normally ends capture.
+`ScreenStackHost` calls `cancelExclusiveInput()` when that screen loses its
+input boundary (covered, deactivated, removed, or the window loses focus).
+The screen's cancellation hook invalidates its local gesture. Reactivation
+cannot resume a held pointer. The contract does not intercept independent
+machine-level controls and is not an emergency-stop mechanism.
+
 ## Independent mode stacks
 
 `CommanderApp` creates a stable `Map<OperatorMode, ScreenStack>` with

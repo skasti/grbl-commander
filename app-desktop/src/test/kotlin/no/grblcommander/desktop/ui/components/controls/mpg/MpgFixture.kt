@@ -89,7 +89,8 @@ internal fun MpgFixture(saveTrace: suspend (MpgTrace) -> String? = { null }) {
                         probe.onTicks(ticks)
                     },
                     modifier = probe.observe(Modifier.testTag("fixture-mpg")).traceOverlay(probe),
-                    onGestureActiveChanged = { active ->
+                    onGestureOwnerChanged = { pointer ->
+                        val active = pointer != null
                         if (active) {
                             count = 0
                             last = 0

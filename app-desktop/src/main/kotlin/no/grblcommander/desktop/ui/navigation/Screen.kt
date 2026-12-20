@@ -1,6 +1,10 @@
 package no.grblcommander.desktop.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.PointerId
 
 /**
  * A stateful workspace screen with a typed completion result.
@@ -26,6 +30,19 @@ abstract class Screen<R>(private val cancellationResult: R) : NavigationParent {
 
     /** Show the slot identifier on unassigned softkeys in this screen. */
     open val showUnassignedSoftkeyLabels: Boolean = false
+
+    /** Only this already-held pointer may interact while the screen owns a gesture. */
+    var exclusivePointer by mutableStateOf<PointerId?>(null)
+        protected set
+
+    /** The host invalidates exclusive input when this screen loses its input boundary. */
+    internal fun cancelExclusiveInput() {
+        if (exclusivePointer == null) return
+        exclusivePointer = null
+        onExclusiveInputCancelled()
+    }
+
+    protected open fun onExclusiveInputCancelled() = Unit
 
     private var owningStack: ScreenStack? = null
     private var onResult: ((R) -> Unit)? = null

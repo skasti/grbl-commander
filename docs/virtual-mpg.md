@@ -8,7 +8,9 @@ Clockwise movement produces positive ticks; counter-clockwise movement
 produces negative ticks. Pressing the wheel alone does nothing. The tangential
 part of the pointer movement establishes direction. Total distance travelled
 along successive pointer segments determines tick count once direction is
-established; it is not scaled by radius or pointer speed. The wheel retains
+established. Each tick covers 1/40 of the circumference traced by the centre
+of the black handle, using the wheel size at press time. The pointer's own
+radius and speed do not change this distance. The wheel retains
 fractional travel between samples in the same gesture.
 
 Radial or ambiguous travel retains the established direction. Clear opposite
@@ -22,10 +24,14 @@ tuning parameters, not compatibility requirements.
 
 The first touch or primary mouse button owns the gesture until release or
 cancellation, including after it leaves the visible wheel. Other contacts do
-not generate ticks or take over. The wheel marks a gesture inactive on release,
-on cancellation, or if it is disabled or removed. Visual rotation follows
-emitted ticks rather than the pointer's angle. Shell-wide input isolation and
-controller dispatch are separate responsibilities.
+not generate ticks or take over. The wheel reports the owning pointer on press and clears it on release,
+cancellation, or if it is disabled or removed. Visual rotation follows emitted
+ticks rather than the pointer's angle. Manual uses this lifecycle to request
+[exclusive pointer input](screen-stack.md#exclusive-pointer-input) and keeps its
+axis and increment fixed for the gesture. Session or command-epoch changes
+invalidate the gesture. Routine status reports within the same session and
+command epoch leave the drag and wheel position intact while the selected
+axis remains available. Controller dispatch is a separate responsibility.
 
 ## Record a pointer trace
 

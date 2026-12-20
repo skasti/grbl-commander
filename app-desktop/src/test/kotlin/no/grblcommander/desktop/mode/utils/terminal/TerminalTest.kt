@@ -300,7 +300,9 @@ class TerminalTest {
             acknowledge.assertIsNotEnabled()
             runBlocking { f.transport.emit("ok\n") }
             waitUntil(timeoutMillis = 5_000) { f.owner.activeOperation.value == null }
-            onNodeWithTag("terminal-prompt").performClick().performTextInput("\$I")
+            onNodeWithTag("terminal-prompt")
+                .performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+                .performTextInput("\$I")
             enter()
             assertEquals("\$I\n", runBlocking { withTimeout(5_000) { f.transport.nextNonStatusWrite() } })
             acknowledge.assertIsEnabled().performClick()

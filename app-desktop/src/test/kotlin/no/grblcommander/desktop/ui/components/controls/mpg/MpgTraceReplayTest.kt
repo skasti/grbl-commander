@@ -28,7 +28,7 @@ class MpgTraceReplayTest {
                 stepMillis = null,
                 expectedLengthDp = 96.0,
             ) { ticks ->
-                assertEquals(listOf(120L to 1, 440L to 6), ticks.map { it.elapsedMillis to it.ticks })
+                assertEquals(listOf(120L to 1, 440L to 7), ticks.map { it.elapsedMillis to it.ticks })
             },
         )
         setContent { MpgTraceGallery(cases.map { it.panel }) }
@@ -59,16 +59,16 @@ class MpgTraceReplayTest {
     private fun realisticCases() = listOf(
         sweepCase(
             "reference-hand-drawn", "Hand-drawn mouse reference", "Variable radius · hesitation · exits wheel",
-            MpgReplayInput.Mouse, stepMillis = 8, lengthDp = 431.127, acquireTravelDp = 6.0, signedTicks = 35,
+            MpgReplayInput.Mouse, stepMillis = 8, lengthDp = 431.127, acquireTravelDp = 5.36, signedTicks = 39,
             holdMillis = 501L..579L,
         ),
         sweepCase(
             "quick-mouse-sweep", "Quick mouse sweep", "Counter-clockwise · accelerates, then eases off",
-            MpgReplayInput.Mouse, stepMillis = 10, lengthDp = 325.789, acquireTravelDp = 6.0, signedTicks = -26,
+            MpgReplayInput.Mouse, stepMillis = 10, lengthDp = 325.789, acquireTravelDp = 5.36, signedTicks = -29,
         ),
         sweepCase(
             "loose-touch-sweep", "Loose simulated touch sweep", "Clockwise · radius widens, then tightens",
-            MpgReplayInput.Touch, stepMillis = 12, lengthDp = 385.179, acquireTravelDp = 6.25, signedTicks = 31,
+            MpgReplayInput.Touch, stepMillis = 12, lengthDp = 385.179, acquireTravelDp = 5.58, signedTicks = 35,
         ),
     )
 
@@ -86,10 +86,9 @@ class MpgTraceReplayTest {
         val csv = checkNotNull(javaClass.getResource("/mpg-traces/$file.csv")) { "Missing MPG trace: $file" }
         val trace = parseMpgTrace(csv.readText())
         // These paths commit to one direction. The first leg is almost tangential (slightly
-        // oblique for touch). Estimate the 6 dp acquisition from that leg, then locate the
-        // crossings at 12 dp intervals by length along the independent CSV polyline.
+        // oblique for touch). The 240 dp wheel has a handle orbit of 428.71 dp per 40 ticks.
         val sign = signedTicks.compareTo(0)
-        val laterThresholds = (1..abs(signedTicks)).map { acquireTravelDp + 12.0 * it }
+        val laterThresholds = (1..abs(signedTicks)).map { acquireTravelDp + 10.71776 * it }
         val expected = crossingTimes(trace, laterThresholds).map { it to sign }
         return ReplayCase(
             MpgTracePanel(title, detail),
@@ -125,9 +124,8 @@ class MpgTraceReplayTest {
             ),
         )
         // Both legs are 0.2 dp/ms. At reversal, the tangent projects about 92%
-        // of the vertical travel, so 12 dp of reverse intent takes ~13 dp (~65 ms).
-        // Each subsequent 12 dp tick takes another 60 ms.
-        val expected = listOf(90L to 1, 150L to 1, 325L to -1, 385L to -1, 445L to -1)
+        // of the vertical travel, so reverse intent takes ~58 ms, then ~54 ms per tick.
+        val expected = listOf(80L to 1, 134L to 1, 188L to 1, 312L to -1, 365L to -1, 419L to -1)
         return ReplayCase(
             MpgTracePanel("Sustained reversal", "Mouse · 8 ms samples · 92 dp"),
             trace, MpgReplayInput.Mouse, stepMillis = 8, expectedLengthDp = 92.0,
@@ -135,10 +133,10 @@ class MpgTraceReplayTest {
     }
 
     private fun referenceCase(input: MpgReplayInput, stepMillis: Long, sign: Int, title: String): ReplayCase {
-        // 6 dp to acquire intent, then one tick per 12 dp. First leg is 0.2 dp/ms;
+        // 5.36 dp to acquire intent, then one tick per 10.72 dp. First leg is 0.2 dp/ms;
         // second leg is 0.3 dp/ms after an 80 ms hold. Allow one sample plus 2 ms
         // for the oblique intent projection and integer sample timestamps.
-        val expected = listOf(90L, 220L, 260L, 300L, 340L, 380L, 420L).map { it to sign }
+        val expected = listOf(80L, 209L, 245L, 281L, 316L, 352L, 388L, 424L).map { it to sign }
         return ReplayCase(
             MpgTracePanel(title, "$stepMillis ms samples · 96 dp · 80 ms hold"),
             referenceTrace(sign), input, stepMillis, expectedLengthDp = 96.0,

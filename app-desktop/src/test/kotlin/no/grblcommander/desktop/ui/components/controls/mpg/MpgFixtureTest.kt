@@ -33,7 +33,7 @@ class MpgFixtureTest {
         val expected = referenceTrace(-1)
         val wheel = onNodeWithTag("fixture-mpg")
         wheel.replayMpgTrace(expected, MpgReplayInput.Mouse, stepMillis = 8)
-        onNodeWithText("Ticks: -7 · counter-clockwise").assertIsDisplayed()
+        onNodeWithText("Ticks: -8 · counter-clockwise").assertIsDisplayed()
         onNodeWithText("Save trace…").performClick()
         onNodeWithText("Saved trace.csv").assertIsDisplayed()
 
@@ -43,7 +43,7 @@ class MpgFixtureTest {
         assertEquals(96.0, saved.lengthDp, 0.001)
         assertEquals(440L, saved.points.last().elapsedMillis)
         wheel.replayMpgTrace(saved, MpgReplayInput.Touch)
-        onNodeWithText("Ticks: -7 · counter-clockwise").assertIsDisplayed()
+        onNodeWithText("Ticks: -8 · counter-clockwise").assertIsDisplayed()
     }
 
     @Test fun `waypoint CSV preserves timestamps and rejects invalid traces`() {

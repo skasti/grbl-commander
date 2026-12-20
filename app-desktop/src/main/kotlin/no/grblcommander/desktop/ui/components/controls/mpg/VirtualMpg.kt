@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,10 +31,10 @@ internal fun VirtualMpg(
     onTicks: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    onGestureActiveChanged: (Boolean) -> Unit = {},
+    onGestureOwnerChanged: (PointerId?) -> Unit = {},
 ) {
     val reportTicks by rememberUpdatedState(onTicks)
-    val reportActive by rememberUpdatedState(onGestureActiveChanged)
+    val reportOwner by rememberUpdatedState(onGestureOwnerChanged)
     var rotationTicks by remember { mutableIntStateOf(0) }
     var active by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -59,13 +60,13 @@ internal fun VirtualMpg(
                     if ((down.position - center).getDistance() > radius) return@awaitEachGesture
                     val gesture = MpgGesture(
                         start = down.position.relativeTo(center),
-                        distancePerTick = 12.dp.toPx().toDouble(),
+                        distancePerTick = 2 * kotlin.math.PI * (handleOffset * radius).getDistance() / TICKS_PER_TURN,
                         directionGuardRadius = radius * 0.18,
                     )
                     down.consume()
                     active = true
                     try {
-                        reportActive(true)
+                        reportOwner(down.id)
                         while (true) {
                             val event = awaitPointerEvent()
                             val owningChange = event.changes.firstOrNull { it.id == down.id }
@@ -85,7 +86,7 @@ internal fun VirtualMpg(
                         }
                     } finally {
                         active = false
-                        reportActive(false)
+                        reportOwner(null)
                     }
                 }
             },
@@ -112,7 +113,7 @@ internal fun VirtualMpg(
             drawCircle(
                 color = colors.surface,
                 radius = radius * 0.15f,
-                center = center + Offset(radius * 0.47f, radius * 0.32f),
+                center = center + handleOffset * radius,
             )
         }
 
@@ -124,3 +125,4 @@ private fun Offset.relativeTo(center: Offset) =
     WheelPoint((x - center.x).toDouble(), (y - center.y).toDouble())
 
 private const val TICKS_PER_TURN = 40
+private val handleOffset = Offset(0.47f, 0.32f)

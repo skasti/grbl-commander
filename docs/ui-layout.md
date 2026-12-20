@@ -58,12 +58,26 @@ controller execution unchanged.
 Util provides the live Terminal and controller connection settings. Program
 provides the welcome screen, [file browser and program editor](programs-macros-tools.md#program-file-explorer).
 Manual shows the shared [digital readout](machine-operations.md#digital-readout-and-work-coordinates)
-in its upper-right workspace. The space directly below is reserved for a
-future jog wheel. The screen exposes the shared Home (F5), Unlock (F6) and
+in its upper-right workspace. The MPG debug console sits between Jog setup
+and the readout, leaving the lower-left workspace free. It shows the latest 500 emitted pulses,
+numbered from 0001 per session. Each line marks clockwise travel with
+`>` and counterclockwise travel with `<`. Manual plays a short synthesized
+click for each pulse in either direction. Manual prepares the mixer during
+composition. Only the active, uncovered Manual screen opens the audio device
+and streams audio. Leaving or covering Manual discards any remaining click
+and closes the stream without clearing the pulse log.
+Overlapping clicks mix into the same output stream with a peak limit. Pulses
+in the same 2 ms audio block can sound like one click, with no queued replay.
+The [virtual MPG wheel](virtual-mpg.md) sits below the readout. It
+requires a confirmed linear axis and remains disconnected from machine motion. The screen exposes the shared Home (F5), Unlock (F6) and
 Soft Reset (F7) actions. Jog setup offers only X/Y/Z axes reported by the
 current connected controller. The axis choice belongs to that session; the
 increment is local to the Manual workspace and is shown in millimetres.
-Neither selector sends a command. Manual does not jog or change work coordinates.
+Neither selector sends a command. A wheel gesture keeps its selected axis and
+increment until release or cancellation. The [exclusive pointer input](screen-stack.md#exclusive-pointer-input)
+contract isolates the rest of the UI, including Reset. Releasing or cancelling
+the gesture restores ordinary input without waiting for machine confirmation.
+Manual does not jog or change work coordinates.
 MDI provides a temporary buffer for [editing and execution](programs-macros-tools.md#editor-execution).
 See the [machine operations guide](machine-operations.md) for shared execution.
 

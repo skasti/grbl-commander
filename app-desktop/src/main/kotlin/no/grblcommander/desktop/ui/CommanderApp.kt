@@ -117,8 +117,12 @@ internal fun CommanderApp(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OperatorMode.entries.forEach { mode ->
                             TextButton(
-                                onClick = { activeMode = mode },
-                                enabled = overlay == null,
+                                onClick = {
+                                    if (overlay == null && stacks.getValue(activeMode).top.exclusivePointer == null) {
+                                        activeMode = mode
+                                    }
+                                },
+                                enabled = overlay == null && stacks.getValue(activeMode).top.exclusivePointer == null,
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
                                     selected = activeMode == mode
                                     if (mode == OperatorMode.Util) contentDescription = "Util"

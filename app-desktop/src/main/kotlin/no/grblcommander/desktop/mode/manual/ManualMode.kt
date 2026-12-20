@@ -9,25 +9,33 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
+import no.grblcommander.desktop.ui.components.controls.mpg.VirtualMpg
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
+import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -35,12 +43,56 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 private val initialLinearAxes = setOf("X", "Y", "Z")
 private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
 
-internal class ManualMode(private val controller: ComposableController) : Screen<Unit>(Unit) {
+private data class MpgSelection(val axis: String, val incrementMm: Double)
+
+internal class MpgPulseLog(private val onPulse: () -> Unit = {}) {
+    private var count = 0L
+    private val history = mutableStateListOf<String>()
+    val lines: List<String> get() = history
+
+    fun record(ticks: Int) {
+        val direction = if (ticks > 0) '>' else '<'
+        repeat(kotlin.math.abs(ticks)) {
+            count++
+            if (history.size == 500) history.removeAt(0)
+            history.add(count.toString().padStart(4, '0') + " " + direction)
+            onPulse()
+        }
+    }
+}
+
+@Composable
+private fun MpgConsole(log: MpgPulseLog, modifier: Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("MPG debug", style = MaterialTheme.typography.titleMedium)
+            LazyColumn(reverseLayout = true) {
+                items(log.lines.size) { index ->
+                    Text(log.lines[log.lines.lastIndex - index], fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
+internal class ManualMode(
+    private val controller: ComposableController,
+    private val playAudio: suspend (MpgTickAudio) -> Unit = { it.play() },
+    private val onMpgTicks: (axis: String, incrementMm: Double, ticks: Int) -> Unit = { _, _, _ -> },
+) : Screen<Unit>(Unit) {
     override val bottomKeys = mapOf(
         BottomSoftKeySlot.F5 to controller.home.softKey(),
         BottomSoftKeySlot.F6 to controller.unlock.softKey(),
         BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
+
+    private var gestureSelection by mutableStateOf<MpgSelection?>(null)
+    private var gestureCancellation by mutableIntStateOf(0)
+
+    override fun onExclusiveInputCancelled() {
+        gestureSelection = null
+        gestureCancellation++
+    }
 
     @Composable
     override fun Content() {
@@ -49,8 +101,12 @@ internal class ManualMode(private val controller: ComposableController) : Screen
         // Firmware metadata can arrive independently of a state update.
         rememberCurrentTime()
         val reportedAxes = controller.firmwareInfo.axes
+        // Routine status reports can arrive before Compose collects them. Only a change
+        // of session, connection or command epoch invalidates the axis metadata here.
+        val latest = controller.state.value
         val axes = if (session != null && snapshot.connection == Connection.CONNECTED &&
-            controller.sessionIdentity.value == session && controller.state.value === snapshot
+            controller.sessionIdentity.value == session && latest.connection == Connection.CONNECTED &&
+            latest.commandEpoch == snapshot.commandEpoch
         ) {
             reportedAxes.filter(initialLinearAxes::contains)
         } else {
@@ -64,6 +120,12 @@ internal class ManualMode(private val controller: ComposableController) : Screen
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
         var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
+        val tickAudio = remember(session) { MpgTickAudio() }
+        val pulseLog = remember(tickAudio) { MpgPulseLog(tickAudio::pulse) }
+        if (LocalScreenActive.current) {
+            LaunchedEffect(tickAudio) { playAudio(tickAudio) }
+            DisposableEffect(tickAudio) { onDispose { tickAudio.clear() } }
+        }
 
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
@@ -83,7 +145,8 @@ internal class ManualMode(private val controller: ComposableController) : Screen
                                 axes.forEach { axis ->
                                     FilterChip(
                                         selected = selectedAxis == axis,
-                                        onClick = { requestedAxis = axis },
+                                        onClick = { if (gestureSelection == null) requestedAxis = axis },
+                                        enabled = gestureSelection == null,
                                         label = { Text(axis) },
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("manual-axis-$axis"),
                                     )
@@ -95,7 +158,8 @@ internal class ManualMode(private val controller: ComposableController) : Screen
                             jogIncrementsMm.forEach { step ->
                                 FilterChip(
                                     selected = incrementMm == step,
-                                    onClick = { incrementMm = step },
+                                    onClick = { if (gestureSelection == null) incrementMm = step },
+                                    enabled = gestureSelection == null,
                                     label = { Text(step.toString()) },
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
                                 )
@@ -103,8 +167,30 @@ internal class ManualMode(private val controller: ComposableController) : Screen
                         }
                         Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.End) {
+                    MpgConsole(pulseLog, Modifier.size(156.dp, droHeight).testTag("manual-mpg-console"))
+                    Column(
+                        Modifier.fillMaxHeight(),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("manual-dro"))
+                        // A session or supported-axis change ends the current wheel gesture.
+                        key(session, selectedAxis, snapshot.commandEpoch, gestureCancellation) {
+                            VirtualMpg(
+                                onTicks = { ticks ->
+                                    pulseLog.record(ticks)
+                                    gestureSelection?.let { onMpgTicks(it.axis, it.incrementMm, ticks) }
+                                },
+                                modifier = Modifier.size(droWidth).testTag("manual-mpg"),
+                                enabled = selectedAxis != null,
+                                onGestureOwnerChanged = { pointer ->
+                                    gestureSelection = if (pointer != null && selectedAxis != null) {
+                                        MpgSelection(selectedAxis, incrementMm)
+                                    } else null
+                                    exclusivePointer = pointer
+                                },
+                            )
+                        }
                     }
                 }
             }
