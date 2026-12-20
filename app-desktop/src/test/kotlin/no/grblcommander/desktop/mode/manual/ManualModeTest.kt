@@ -24,8 +24,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,6 +47,17 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class ManualModeTest {
+    @Test
+    fun pulseLogNumbersIndividualTicksAcrossDirectionChanges() {
+        val log = MpgPulseLog()
+        listOf(3, 0, -1, 1).forEach(log::record)
+        assertEquals(listOf("0001 >", "0002 >", "0003 >", "0004 <", "0005 >"), log.lines)
+        log.record(-500)
+        assertEquals(500, log.lines.size)
+        assertEquals("0006 <", log.lines.first())
+        assertEquals("0505 <", log.lines.last())
+    }
+
     @Test
     fun `Manual shows the live DRO and shared operator actions`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
@@ -89,6 +100,7 @@ class ManualModeTest {
             onNodeWithTag("softkey-F5").assertIsNotEnabled()
             onNodeWithTag("softkey-F6").assertIsNotEnabled()
             screenshot("manual-mpg-active")
+            onNodeWithText("0001 >").assertIsDisplayed()
             val wheelOrigin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
             val programPosition = program.fetchSemanticsNode().boundsInRoot.center - wheelOrigin
             val resetPosition = reset.fetchSemanticsNode().boundsInRoot.center - wheelOrigin

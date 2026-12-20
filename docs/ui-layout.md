@@ -58,7 +58,10 @@ controller execution unchanged.
 Util provides the live Terminal and controller connection settings. Program
 provides the welcome screen, [file browser and program editor](programs-macros-tools.md#program-file-explorer).
 Manual shows the shared [digital readout](machine-operations.md#digital-readout-and-work-coordinates)
-in its upper-right workspace. The [virtual MPG wheel](virtual-mpg.md) sits directly below the readout. It
+in its upper-right workspace. The MPG debug console to the left of the
+[virtual MPG wheel](virtual-mpg.md) shows the latest 500 emitted pulses,
+numbered from 0001 per session. Each line marks clockwise travel with
+`>` and counterclockwise travel with `<`. The wheel sits below the readout. It
 requires a confirmed linear axis and remains disconnected from machine motion. The screen exposes the shared Home (F5), Unlock (F6) and
 Soft Reset (F7) actions. Jog setup offers only X/Y/Z axes reported by the
 current connected controller. The axis choice belongs to that session; the

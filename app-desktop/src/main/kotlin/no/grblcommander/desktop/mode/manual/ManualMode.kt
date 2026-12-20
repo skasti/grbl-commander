@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,12 +20,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
@@ -39,6 +42,35 @@ private val initialLinearAxes = setOf("X", "Y", "Z")
 private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
 
 private data class MpgSelection(val axis: String, val incrementMm: Double)
+
+internal class MpgPulseLog {
+    private var count = 0L
+    private val history = mutableStateListOf<String>()
+    val lines: List<String> get() = history
+
+    fun record(ticks: Int) {
+        val direction = if (ticks > 0) '>' else '<'
+        repeat(kotlin.math.abs(ticks)) {
+            count++
+            if (history.size == 500) history.removeAt(0)
+            history.add(count.toString().padStart(4, '0') + " " + direction)
+        }
+    }
+}
+
+@Composable
+private fun MpgConsole(log: MpgPulseLog, modifier: Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("MPG debug", style = MaterialTheme.typography.titleMedium)
+            LazyColumn(reverseLayout = true) {
+                items(log.lines.size) { index ->
+                    Text(log.lines[log.lines.lastIndex - index], fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
 
 internal class ManualMode(
     private val controller: ComposableController,
@@ -80,6 +112,7 @@ internal class ManualMode(
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
         var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
+        val pulseLog = remember(session) { MpgPulseLog() }
 
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
@@ -120,6 +153,7 @@ internal class ManualMode(
                             }
                         }
                         Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MpgConsole(pulseLog, Modifier.weight(1f).fillMaxSize())
                     }
                     Column(
                         Modifier.fillMaxHeight(),
@@ -131,6 +165,7 @@ internal class ManualMode(
                         key(session, selectedAxis, snapshot.commandEpoch, gestureCancellation) {
                             VirtualMpg(
                                 onTicks = { ticks ->
+                                    pulseLog.record(ticks)
                                     gestureSelection?.let { onMpgTicks(it.axis, it.incrementMm, ticks) }
                                 },
                                 modifier = Modifier.size(droWidth).testTag("manual-mpg"),
