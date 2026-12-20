@@ -147,7 +147,7 @@ class JogHandlerTest {
         c.jogging.step(-0.1f, Axis.Y, 240f)
         c.jogging.step()
         runCurrent()
-        assertEquals(listOf(JogRequest(Axis.Y, -0.1, 240.0), JogRequest(Axis.X, 0.001, 600.0)), s.moves)
+        assertEquals(listOf(JogRequest(Axis.Y, -0.1, 240.0), JogRequest(Axis.X, 0.01, 600.0)), s.moves)
         assertNull(c.activeOperation.value)
     }
 

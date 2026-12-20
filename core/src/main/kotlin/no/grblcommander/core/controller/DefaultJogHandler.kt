@@ -39,7 +39,7 @@ internal class DefaultJogHandler(
             ) == true
         }
 
-    override var stepLength = 0.001f
+    override var stepLength = 0.01f
         set(value) {
             require(value.isFinite() && value > 0)
             field = value

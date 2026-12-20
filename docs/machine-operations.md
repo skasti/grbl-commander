@@ -27,7 +27,7 @@ existing one.
 ## Jogging
 
 `controller.jogging` exposes one core `JogHandler`. Its defaults are X,
-0.001 mm per step and 600 mm/min. Select the axis, step length and feed
+0.01 mm per step and 600 mm/min. Select the axis, step length and feed
 independently. The caller translates device events into these inputs.
 
 | Input | Behavior |
