@@ -405,8 +405,13 @@ class MdiModeTest {
             fixture.receive("error:20")
             waitUntilExactlyOneExists(hasText("Line 1 rejected (error:20)"), timeoutMillis = 5_000)
             onNodeWithTag("gcode-input").assertIsDisplayed()
-            fixture.report("<Idle>")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+            // Capture the settled Idle state, including the normal machine readings and recovery actions.
+            fixture.report("<Idle|MPos:0,0,0|FS:0,0>")
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasTestTag("softkey-F5") and isEnabled(), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasTestTag("softkey-F6") and isEnabled(), timeoutMillis = 5_000)
+            waitUntilNodeCount(readoutText("(0.000)"), 3, timeoutMillis = 5_000)
             screenshot("mdi-rejected")
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
 
