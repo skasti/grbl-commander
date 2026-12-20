@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,9 +37,11 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 private val initialLinearAxes = setOf("X", "Y", "Z")
 private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
 
+private data class MpgSelection(val axis: String, val incrementMm: Double)
+
 internal class ManualMode(
     private val controller: ComposableController,
-    private val onMpgTicks: (Int) -> Unit = {},
+    private val onMpgTicks: (axis: String, incrementMm: Double, ticks: Int) -> Unit = { _, _, _ -> },
 ) : Screen<Unit>(Unit) {
     override val bottomKeys = mapOf(
         BottomSoftKeySlot.F5 to controller.home.softKey(),
@@ -68,6 +71,7 @@ internal class ManualMode(
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
         var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
+        var gestureSelection by remember { mutableStateOf<MpgSelection?>(null) }
 
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
@@ -87,7 +91,8 @@ internal class ManualMode(
                                 axes.forEach { axis ->
                                     FilterChip(
                                         selected = selectedAxis == axis,
-                                        onClick = { requestedAxis = axis },
+                                        onClick = { if (gestureSelection == null) requestedAxis = axis },
+                                        enabled = gestureSelection == null,
                                         label = { Text(axis) },
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("manual-axis-$axis"),
                                     )
@@ -99,7 +104,8 @@ internal class ManualMode(
                             jogIncrementsMm.forEach { step ->
                                 FilterChip(
                                     selected = incrementMm == step,
-                                    onClick = { incrementMm = step },
+                                    onClick = { if (gestureSelection == null) incrementMm = step },
+                                    enabled = gestureSelection == null,
                                     label = { Text(step.toString()) },
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
                                 )
@@ -113,11 +119,21 @@ internal class ManualMode(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("manual-dro"))
-                        VirtualMpg(
-                            onTicks = onMpgTicks,
-                            modifier = Modifier.size(droWidth).testTag("manual-mpg"),
-                            enabled = selectedAxis != null,
-                        )
+                        // A session or supported-axis change ends the current wheel gesture.
+                        key(session, selectedAxis) {
+                            VirtualMpg(
+                                onTicks = { ticks ->
+                                    gestureSelection?.let { onMpgTicks(it.axis, it.incrementMm, ticks) }
+                                },
+                                modifier = Modifier.size(droWidth).testTag("manual-mpg"),
+                                enabled = selectedAxis != null,
+                                onGestureActiveChanged = { active ->
+                                    gestureSelection = if (active && selectedAxis != null) {
+                                        MpgSelection(selectedAxis, incrementMm)
+                                    } else null
+                                },
+                            )
+                        }
                     }
                 }
             }

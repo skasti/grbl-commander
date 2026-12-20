@@ -63,7 +63,9 @@ requires a confirmed linear axis and remains disconnected from machine motion. T
 Soft Reset (F7) actions. Jog setup offers only X/Y/Z axes reported by the
 current connected controller. The axis choice belongs to that session; the
 increment is local to the Manual workspace and is shown in millimetres.
-Neither selector sends a command. Manual does not jog or change work coordinates.
+Neither selector sends a command. A wheel gesture keeps its selected axis and
+increment until release or cancellation. Selectors are disabled during the
+gesture. Manual does not jog or change work coordinates.
 MDI provides a temporary buffer for [editing and execution](programs-macros-tools.md#editor-execution).
 See the [machine operations guide](machine-operations.md) for shared execution.
 

@@ -34,6 +34,7 @@ when changing visible UI.
 | --- | --- |
 | `manual-tool-change`, `manual-tool-change-generic` | Window-level prompt with and without an identified tool |
 | `welcome` | Program welcome screen at startup |
+| `manual-disconnected`, `manual-connected`, `manual-mpg-active` | Manual workspace with the wheel unavailable, ready, and held with axis/increment locked |
 | `virtual-mpg-replay-collage` | Single-size MPG diagnostic showing the eight replay paths and measured tick events |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |

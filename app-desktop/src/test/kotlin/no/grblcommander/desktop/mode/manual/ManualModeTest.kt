@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerEndpoint
@@ -66,8 +67,11 @@ class ManualModeTest {
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
-                up()
             }
+            onNodeWithTag("manual-axis-Y").assertIsNotEnabled()
+            onNodeWithTag("manual-increment-0.01").assertIsNotEnabled()
+            screenshot("manual-mpg-active")
+            wheel.performTouchInput { up() }
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
 
             onNodeWithText("Program").performClick()
@@ -79,10 +83,12 @@ class ManualModeTest {
     }
 
     @Test
-    fun `Manual reports wheel ticks to its caller without requesting motion`() = runAtScreenshotSizes(capture = false) { _ ->
+    fun `Manual freezes axis and increment during a wheel gesture without requesting motion`() = runAtScreenshotSizes(capture = false) { _ ->
         ControllerFixture().use { fixture ->
-            var ticks = 0
-            val stack = ScreenStack(ManualMode(fixture.controller) { ticks += it })
+            val samples = mutableListOf<Triple<String, Double, Int>>()
+            val stack = ScreenStack(ManualMode(fixture.controller) { axis, incrementMm, ticks ->
+                samples += Triple(axis, incrementMm, ticks)
+            })
             setContent {
                 fixture.controller.observeState()
                 AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) }
@@ -91,12 +97,42 @@ class ManualModeTest {
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
             fixture.transport.drainWrites()
-            onNodeWithTag("manual-mpg").performTouchInput {
+            val wheel = onNodeWithTag("manual-mpg")
+            val y = onNodeWithTag("manual-axis-Y")
+            val step = onNodeWithTag("manual-increment-0.01")
+            val origin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+            val yPosition = y.fetchSemanticsNode().boundsInRoot.center - origin
+            val stepPosition = step.fetchSemanticsNode().boundsInRoot.center - origin
+
+            wheel.performTouchInput { down(0, center + Offset(60f, 0f)) }
+            y.assertIsNotEnabled()
+            step.assertIsNotEnabled()
+            wheel.performTouchInput {
+                down(1, yPosition)
+                up(1)
+                down(2, stepPosition)
+                up(2)
+                moveTo(0, center + Offset(60f, 48f))
+                up(0)
+            }
+            runOnIdle {
+                assertTrue(samples.sumOf { it.third } > 0)
+                assertTrue(samples.all { it.first == "X" && it.second == 0.001 })
+            }
+            y.assertIsEnabled().assertIsNotSelected()
+            step.assertIsEnabled().assertIsNotSelected()
+            y.performClick().assertIsSelected()
+            step.performClick().assertIsSelected()
+            runOnIdle { samples.clear() }
+            wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
                 up()
             }
-            runOnIdle { assertTrue(ticks > 0) }
+            runOnIdle {
+                assertTrue(samples.isNotEmpty())
+                assertEquals(setOf("Y" to 0.01), samples.map { it.first to it.second }.toSet())
+            }
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
         }
     }
