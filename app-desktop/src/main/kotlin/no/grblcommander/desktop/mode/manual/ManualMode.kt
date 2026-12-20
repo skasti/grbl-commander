@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
+import no.grblcommander.desktop.ui.components.controls.mpg.VirtualMpg
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.rememberCurrentTime
@@ -35,7 +36,10 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 private val initialLinearAxes = setOf("X", "Y", "Z")
 private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
 
-internal class ManualMode(private val controller: ComposableController) : Screen<Unit>(Unit) {
+internal class ManualMode(
+    private val controller: ComposableController,
+    private val onMpgTicks: (Int) -> Unit = {},
+) : Screen<Unit>(Unit) {
     override val bottomKeys = mapOf(
         BottomSoftKeySlot.F5 to controller.home.softKey(),
         BottomSoftKeySlot.F6 to controller.unlock.softKey(),
@@ -103,8 +107,17 @@ internal class ManualMode(private val controller: ComposableController) : Screen
                         }
                         Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.End) {
+                    Column(
+                        Modifier.fillMaxHeight(),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("manual-dro"))
+                        VirtualMpg(
+                            onTicks = onMpgTicks,
+                            modifier = Modifier.size(droWidth).testTag("manual-mpg"),
+                            enabled = selectedAxis != null,
+                        )
                     }
                 }
             }

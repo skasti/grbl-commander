@@ -1,7 +1,10 @@
 package no.grblcommander.desktop.mode.manual
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -20,6 +24,10 @@ import no.grblcommander.core.connection.noPostConnectActions
 import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.mode.utils.connection.ConnectionSettingsFixture
 import no.grblcommander.desktop.ui.CommanderApp
+import no.grblcommander.desktop.ui.layout.AppShell
+import no.grblcommander.desktop.ui.layout.ShellState
+import no.grblcommander.desktop.ui.navigation.ScreenStack
+import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
@@ -39,6 +47,7 @@ class ManualModeTest {
             onNodeWithText("No confirmed linear axes").assertIsDisplayed()
             onNodeWithText("Increment (mm)").assertIsDisplayed()
             onNodeWithTag("manual-increment-0.001").assertIsSelected()
+            onNodeWithTag("manual-mpg").assertIsDisplayed().assertIsNotEnabled()
             screenshot("manual-disconnected")
 
             fixture.connect()
@@ -52,13 +61,43 @@ class ManualModeTest {
             onNodeWithTag("manual-axis-X").assertIsNotSelected()
             onNodeWithTag("manual-increment-0.01").performClick().assertIsSelected()
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
+            val wheel = onNodeWithTag("manual-mpg").assertIsDisplayed().assertIsEnabled()
             screenshot("manual-connected")
+            wheel.performTouchInput {
+                down(center + Offset(60f, 0f))
+                moveTo(center + Offset(60f, 48f))
+                up()
+            }
+            assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
 
             onNodeWithText("Program").performClick()
             onNodeWithTag("manual-workspace").assertDoesNotExist()
             onNodeWithText("Manual").performClick()
             onNodeWithTag("manual-axis-Y").assertIsSelected()
             onNodeWithTag("manual-increment-0.01").assertIsSelected()
+        }
+    }
+
+    @Test
+    fun `Manual reports wheel ticks to its caller without requesting motion`() = runAtScreenshotSizes(capture = false) { _ ->
+        ControllerFixture().use { fixture ->
+            var ticks = 0
+            val stack = ScreenStack(ManualMode(fixture.controller) { ticks += it })
+            setContent {
+                fixture.controller.observeState()
+                AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) }
+            }
+            fixture.connect()
+            runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
+            waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
+            fixture.transport.drainWrites()
+            onNodeWithTag("manual-mpg").performTouchInput {
+                down(center + Offset(60f, 0f))
+                moveTo(center + Offset(60f, 48f))
+                up()
+            }
+            runOnIdle { assertTrue(ticks > 0) }
+            assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
         }
     }
 
