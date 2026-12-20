@@ -48,7 +48,7 @@ internal fun SoftkeyTile(
     // change these keys and is observed directly by Compose.
     key(stack, stack.entries.last(), definition) {
         // Snapshot reads occur in composition, including predicates retained by modifiers.
-        val enabled = definition.enabled() && definition.action != null
+        val enabled = stack.top.exclusivePointer == null && definition.enabled() && definition.action != null
         val active = definition.active()
         val positive = enabled && definition.tone == SoftKeyTone.POSITIVE
         val foreground = if (positive) Color.White else if (enabled) ShellColors.text else ShellColors.muted

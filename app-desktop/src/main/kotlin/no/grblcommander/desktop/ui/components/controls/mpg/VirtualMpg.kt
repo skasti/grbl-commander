@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,10 +31,10 @@ internal fun VirtualMpg(
     onTicks: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    onGestureActiveChanged: (Boolean) -> Unit = {},
+    onGestureOwnerChanged: (PointerId?) -> Unit = {},
 ) {
     val reportTicks by rememberUpdatedState(onTicks)
-    val reportActive by rememberUpdatedState(onGestureActiveChanged)
+    val reportOwner by rememberUpdatedState(onGestureOwnerChanged)
     var rotationTicks by remember { mutableIntStateOf(0) }
     var active by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -65,7 +66,7 @@ internal fun VirtualMpg(
                     down.consume()
                     active = true
                     try {
-                        reportActive(true)
+                        reportOwner(down.id)
                         while (true) {
                             val event = awaitPointerEvent()
                             val owningChange = event.changes.firstOrNull { it.id == down.id }
@@ -85,7 +86,7 @@ internal fun VirtualMpg(
                         }
                     } finally {
                         active = false
-                        reportActive(false)
+                        reportOwner(null)
                     }
                 }
             },

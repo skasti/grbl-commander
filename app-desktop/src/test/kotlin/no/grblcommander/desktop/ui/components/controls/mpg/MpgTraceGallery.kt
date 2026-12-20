@@ -74,7 +74,7 @@ private fun TraceCard(panel: MpgTracePanel, modifier: Modifier) {
             VirtualMpg(
                 onTicks = probe::onTicks,
                 modifier = probe.observe(Modifier.testTag(panel.title)).traceOverlay(probe),
-                onGestureActiveChanged = probe::onGestureActiveChanged,
+                onGestureOwnerChanged = { probe.onGestureActiveChanged(it != null) },
             )
             val positive = ticks.sumOf { it.ticks.coerceAtLeast(0) }
             val negative = ticks.sumOf { it.ticks.coerceAtMost(0) }

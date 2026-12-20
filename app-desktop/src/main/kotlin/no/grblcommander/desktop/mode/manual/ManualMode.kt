@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +50,14 @@ internal class ManualMode(
         BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
 
+    private var gestureSelection by mutableStateOf<MpgSelection?>(null)
+    private var gestureCancellation by mutableIntStateOf(0)
+
+    override fun onExclusiveInputCancelled() {
+        gestureSelection = null
+        gestureCancellation++
+    }
+
     @Composable
     override fun Content() {
         val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
@@ -71,7 +80,6 @@ internal class ManualMode(
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
         var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
-        var gestureSelection by remember { mutableStateOf<MpgSelection?>(null) }
 
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
@@ -120,17 +128,18 @@ internal class ManualMode(
                     ) {
                         DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("manual-dro"))
                         // A session or supported-axis change ends the current wheel gesture.
-                        key(session, selectedAxis) {
+                        key(session, selectedAxis, snapshot.commandEpoch, gestureCancellation) {
                             VirtualMpg(
                                 onTicks = { ticks ->
                                     gestureSelection?.let { onMpgTicks(it.axis, it.incrementMm, ticks) }
                                 },
                                 modifier = Modifier.size(droWidth).testTag("manual-mpg"),
                                 enabled = selectedAxis != null,
-                                onGestureActiveChanged = { active ->
-                                    gestureSelection = if (active && selectedAxis != null) {
+                                onGestureOwnerChanged = { pointer ->
+                                    gestureSelection = if (pointer != null && selectedAxis != null) {
                                         MpgSelection(selectedAxis, incrementMm)
                                     } else null
+                                    exclusivePointer = pointer
                                 },
                             )
                         }

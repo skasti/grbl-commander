@@ -9,7 +9,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -45,7 +52,8 @@ fun AppShell(
 ) {
     val liveStack = rememberUpdatedState(currentStack)
     val stack = currentStack()
-    val pressedKeys = remember { mutableSetOf<androidx.compose.ui.input.key.Key>() }
+    val pressedKeys = remember { mutableSetOf<Key>() }
+    val quarantinedKeys = remember { mutableSetOf<Key>() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val bottomKeys = BottomSoftKeySlot.entries.size
@@ -97,7 +105,48 @@ fun AppShell(
         }
         CompositionLocalProvider(LocalGridUnit provides gridUnit) {
             Column(Modifier.fillMaxSize().background(ShellColors.frame)
-                .onPreviewKeyEvent { handleSoftKeyEvent(it, liveStack.value, pressedKeys) }) {
+                .onPreviewKeyEvent { event ->
+                    val isolated = liveStack.value().top.exclusivePointer != null
+                    if (isolated || event.key in quarantinedKeys) {
+                        if (event.type == KeyEventType.KeyDown) quarantinedKeys.add(event.key)
+                        if (event.type == KeyEventType.KeyUp) {
+                            quarantinedKeys.remove(event.key)
+                            pressedKeys.remove(event.key)
+                        }
+                        true
+                    } else {
+                        handleSoftKeyEvent(event, liveStack.value, pressedKeys)
+                    }
+                }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        val held = mutableSetOf<PointerId>()
+                        val quarantined = mutableSetOf<PointerId>()
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val owner = liveStack.value().top.exclusivePointer
+                            event.changes.forEach { change ->
+                                if (owner != null || change.id in quarantined) {
+                                    if (change.id != owner) change.consume()
+                                    if (change.pressed) quarantined.add(change.id)
+                                }
+                                if (change.pressed) {
+                                    held.add(change.id)
+                                } else {
+                                    held.remove(change.id)
+                                    quarantined.remove(change.id)
+                                }
+                            }
+                            // A child can acquire exclusive ownership in the Main pass.
+                            // Existing contacts and keys stay quarantined until their own release.
+                            awaitPointerEvent(PointerEventPass.Final)
+                            if (liveStack.value().top.exclusivePointer != null) {
+                                quarantined.addAll(held)
+                                quarantinedKeys.addAll(pressedKeys)
+                            }
+                        }
+                    }
+                }) {
                 ShellHeader(state, Modifier.fillMaxWidth().height(headerHeight), headerControls)
 
                 Row(Modifier.fillMaxSize()) {

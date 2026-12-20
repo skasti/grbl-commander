@@ -57,6 +57,30 @@ focused editor field. The header and softkeys stay outside this input boundary. 
 While it is present, only the dialog receives workspace input and the shell
 resolves both softkey banks against that same stack.
 
+### Exclusive pointer input
+
+A screen can declare its currently held pointer through the observable
+`exclusivePointer` property. The shell uses the active stack's top screen
+as the only source of this state. During capture, its ancestor pointer handler
+allows the owning pointer's existing hit path and consumes other contacts before
+they reach workspace, header or softkey controls. All keyboard input and softkey
+activation are blocked, without distinguishing individual actions. Header and
+softkey controls reflect the locked state; the screen disables its own selectors.
+
+The shell quarantines contacts and physical keys already held during capture
+until their individual release, including if the owning pointer is released
+first. A new deliberate press can interact again immediately once capture ends.
+Releasing or cancelling a gesture does not forward its terminating event to
+another control. This is input isolation, not navigation: screens remain
+composed, and overlays or forced mode changes still take effect.
+
+Only the screen owning the pointer starts or normally ends capture.
+`ScreenStackHost` calls `cancelExclusiveInput()` when that screen loses its
+input boundary (covered, deactivated, removed, or the window loses focus).
+The screen's cancellation hook invalidates its local gesture. Reactivation
+cannot resume a held pointer. The contract does not intercept independent
+machine-level controls and is not an emergency-stop mechanism.
+
 ## Independent mode stacks
 
 `CommanderApp` creates a stable `Map<OperatorMode, ScreenStack>` with

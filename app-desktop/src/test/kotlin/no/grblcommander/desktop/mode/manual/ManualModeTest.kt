@@ -1,6 +1,14 @@
 package no.grblcommander.desktop.mode.manual
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -13,11 +21,16 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerEndpoint
@@ -27,6 +40,7 @@ import no.grblcommander.desktop.mode.utils.connection.ConnectionSettingsFixture
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
+import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
@@ -70,8 +84,32 @@ class ManualModeTest {
             }
             onNodeWithTag("manual-axis-Y").assertIsNotEnabled()
             onNodeWithTag("manual-increment-0.01").assertIsNotEnabled()
+            val program = onNodeWithText("Program").assertIsNotEnabled()
+            val reset = onNodeWithTag("softkey-F7").assertIsNotEnabled()
+            onNodeWithTag("softkey-F5").assertIsNotEnabled()
+            onNodeWithTag("softkey-F6").assertIsNotEnabled()
             screenshot("manual-mpg-active")
-            wheel.performTouchInput { up() }
+            val wheelOrigin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+            val programPosition = program.fetchSemanticsNode().boundsInRoot.center - wheelOrigin
+            val resetPosition = reset.fetchSemanticsNode().boundsInRoot.center - wheelOrigin
+            wheel.performTouchInput {
+                down(1, resetPosition)
+                up(1)
+                down(2, programPosition)
+                moveTo(0, programPosition)
+            }
+            onRoot().performKeyInput {
+                pressKey(Key.F5)
+                pressKey(Key.F6)
+                keyDown(Key.F7)
+            }
+            // The second touch remains down when the wheel's owning touch releases.
+            wheel.performTouchInput { up(0) }
+            program.assertIsEnabled()
+            reset.assertIsEnabled()
+            wheel.performTouchInput { up(2) }
+            onRoot().performKeyInput { keyUp(Key.F7) }
+            onNodeWithTag("manual-workspace").assertIsDisplayed()
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
 
             onNodeWithText("Program").performClick()
@@ -136,6 +174,82 @@ class ManualModeTest {
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
         }
     }
+
+    @Test
+    fun `Forced deactivation focus loss and command epoch changes invalidate the held wheel`() =
+        runAtScreenshotSizes(capture = false) { _ ->
+            ControllerFixture().use { fixture ->
+                var ticks = 0
+                val manual = ManualMode(fixture.controller) { _, _, count -> ticks += count }
+                val manualStack = ScreenStack(manual)
+                val otherStack = ScreenStack(object : Screen<Unit>(Unit) {
+                    @Composable override fun Content() {}
+                })
+                var active by mutableStateOf(manualStack)
+                var windowFocused by mutableStateOf(true)
+                val windowInfo = object : WindowInfo {
+                    override val isWindowFocused get() = windowFocused
+                }
+                setContent {
+                    CompositionLocalProvider(LocalWindowInfo provides windowInfo) {
+                        AppShell(ShellState.startup(), { active }) {
+                            ScreenStackHost(listOf(manualStack, otherStack), active)
+                        }
+                    }
+                }
+                fixture.connect()
+                runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
+                waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
+                val wheel = onNodeWithTag("manual-mpg")
+                fun start(): Int {
+                    wheel.performTouchInput {
+                        down(center + Offset(60f, 0f))
+                        moveTo(center + Offset(60f, 48f))
+                    }
+                    return runOnIdle {
+                        assertNotNull(manual.exclusivePointer)
+                        ticks
+                    }
+                }
+                fun finishInvalidated(before: Int) {
+                    runOnIdle { assertNull(manual.exclusivePointer) }
+                    wheel.performTouchInput {
+                        moveTo(center + Offset(60f, 100f))
+                        up()
+                    }
+                    runOnIdle { assertEquals(before, ticks) }
+                    wheel.performTouchInput {
+                        down(center + Offset(60f, 0f))
+                        moveTo(center + Offset(60f, 48f))
+                        up()
+                    }
+                    runOnIdle { assertTrue(ticks > before) }
+                }
+
+                val beforeSwitch = start()
+                runOnIdle { active = otherStack }
+                runOnIdle { assertNull(manual.exclusivePointer) }
+                runOnIdle { active = manualStack }
+                finishInvalidated(beforeSwitch)
+
+                val beforeFocus = start()
+                runOnIdle { windowFocused = false }
+                runOnIdle { assertNull(manual.exclusivePointer) }
+                runOnIdle { windowFocused = true }
+                finishInvalidated(beforeFocus)
+
+                val beforeReset = start()
+                val epoch = fixture.owner.state.value.commandEpoch
+                // A reset initiated outside the UI changes the session epoch.
+                runBlocking { fixture.transport.emit("GrblHAL 1.1f ['\$' for help]\n") }
+                waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.commandEpoch != epoch }
+                waitUntil(timeoutMillis = 5_000) { manual.exclusivePointer == null }
+                // Firmware metadata can be cleared on reset. Only assert that the held
+                // gesture cannot survive; recovery has its own session tests.
+                wheel.performTouchInput { up() }
+                runOnIdle { assertEquals(beforeReset, ticks) }
+            }
+        }
 
     @Test
     fun `A replacement session exposes only its own confirmed linear axes`() = runAtScreenshotSizes(capture = false) { _ ->

@@ -92,6 +92,6 @@ class VirtualMpgTest {
 @Composable
 private fun Wheel(onTicks: (Int) -> Unit, onActive: (Boolean) -> Unit, enabled: Boolean = true) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        VirtualMpg(onTicks, Modifier.testTag("wheel"), enabled, onActive)
+        VirtualMpg(onTicks, Modifier.testTag("wheel"), enabled) { onActive(it != null) }
     }
 }

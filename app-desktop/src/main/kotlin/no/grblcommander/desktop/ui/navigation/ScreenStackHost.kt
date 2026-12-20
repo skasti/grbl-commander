@@ -6,6 +6,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
 
@@ -74,6 +76,12 @@ fun ScreenStackHost(stack: ScreenStack, modifier: Modifier = Modifier, isActive:
     val focusManager = LocalFocusManager.current
     val topEntry = stack.entries.last()
     val activeFocus = remember(topEntry) { FocusRequester() }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+
+    DisposableEffect(topEntry, isActive, windowFocused) {
+        if (!isActive || !windowFocused) topEntry.screen.cancelExclusiveInput()
+        onDispose { topEntry.screen.cancelExclusiveInput() }
+    }
 
     LaunchedEffect(topEntry, isActive) {
         if (!isActive) return@LaunchedEffect
