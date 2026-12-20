@@ -25,7 +25,7 @@ dependencies {
 }
 
 tasks.register<Test>("simulatorTest") {
-    description = "Run production TCP/session tests against the official grblHAL Simulator (Linux)."
+    description = "Run production TCP/session tests against the official grblHAL Simulator."
     group = "verification"
     testClassesDirs = simulatorTest.output.classesDirs
     classpath = simulatorTest.runtimeClasspath
