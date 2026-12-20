@@ -74,7 +74,11 @@ class JogHandlerTest {
             return RealtimeOutcome.Success(null, state.value.reportSequence, normalCommandEpoch)
         }
 
-        override suspend fun reset(): RealtimeOutcome = error("Unexpected reset")
+        override suspend fun reset(): RealtimeOutcome {
+            state.value = state.value.copy(commandEpoch = normalCommandEpoch + 1)
+            report("Idle")
+            return RealtimeOutcome.Success(state.value.status, state.value.reportSequence, normalCommandEpoch)
+        }
         override suspend fun queryStatus(): ControllerStatus = error("Unexpected status wait")
         override suspend fun executeLine(command: String): CommandAcknowledgment = error("Unexpected line")
         override suspend fun executeLine(
@@ -163,6 +167,21 @@ class JogHandlerTest {
         advanceTimeBy(500)
         assertEquals(3, s.moves.size)
         assertEquals(1, s.cancels)
+    }
+
+    @Test fun `reset completed between segments requires a new jog request`() = scenario { c, s, _ ->
+        c.jogging.step(continuous = true)
+        runCurrent()
+        assertEquals(1, s.moves.size)
+        s.report("Jog")
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.SOFT_RESET))
+        assertTrue(c.jogging.enabled)
+        advanceTimeBy(1.seconds)
+        assertEquals(1, s.moves.size)
+
+        c.jogging.step(length = -1f)
+        runCurrent()
+        assertEquals(listOf(2.0, -1.0), s.moves.map { it.distanceMm })
     }
 
     @Test fun `deadline expires without another pulse even during a slow reply`() = scenario { _, s, jog ->

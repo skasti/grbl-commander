@@ -108,6 +108,7 @@ internal class DefaultJogHandler(
     }
 
     private fun dispatch(target: MachineSession, request: JogRequest, continuous: Boolean) {
+        val epoch = target.normalCommandEpoch
         error.value = null
         val move = if (continuous) {
             val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
@@ -116,13 +117,13 @@ internal class DefaultJogHandler(
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 do {
-                    val reply = target.jog(move)
+                    val reply = target.jog(move, expectedEpoch = epoch)
                     if (!reply.accepted) {
                         error.value = ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
                         return@launch
                     }
                     if (continuous) delay(segmentDuration)
-                } while (continuous && enabled)
+                } while (continuous && enabled && target.normalCommandEpoch == epoch)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

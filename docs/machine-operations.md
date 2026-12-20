@@ -56,7 +56,10 @@ waiting for Idle. The session handles command ordering and reply correlation.
 A finite step forwards the signed displacement. Continuous input requests
 200 ms of travel at the selected feed per segment (2 mm at 600 mm/min).
 After acceptance the handler delays 200 ms before requesting the next
-segment while enabled. This pacing does not establish physical completion
+segment while enabled. All segments of a continuous jog use the session's
+normal-command epoch captured at the start of that jog. An epoch change
+ends renewal even if the controller returns to Idle between segments.
+This pacing does not establish physical completion
 or bound braking distance.
 
 ### Pulse cadence
