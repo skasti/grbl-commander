@@ -90,7 +90,7 @@ internal class DefaultJogHandler(
             if (fast) {
                 discardPending()
                 // An undispatched jog can be rejected before dispatch returns.
-                timeout = monitorPulses(PulseWindow.timeout(interval))
+                timeout = monitorPulses(source, PulseWindow.timeout(interval))
                 dispatch(target, request, continuous = true, epoch = epoch)
             } else {
                 // Keep the existing FIFO when full. Never suspend the input caller.
@@ -132,13 +132,23 @@ internal class DefaultJogHandler(
         }
     }
 
-    private fun monitorPulses(limit: Duration) = scope.launch {
+    private fun monitorPulses(source: PulseSeries, limit: Duration) = scope.launch {
         while (true) {
             val remaining = synchronized(gate) {
-                if (!isActive) return@launch
+                if (!isActive || series !== source) return@launch
+                if (source.target.normalCommandEpoch != source.epoch) {
+                    stopInput()
+                    return@launch
+                }
                 val elapsed = origin.elapsedNow() - pulses.lastPulse
                 if (elapsed >= limit) {
-                    jogCancel()
+                    // Admit the cancel before cancelling a pending jog can retire its epoch.
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        error.value = ControllerActionException.from(
+                            source.target.jogCancel(source.epoch, cancelConfirmationTimeout)
+                        )
+                    }
+                    stopJogging()
                     return@launch
                 }
                 limit - elapsed
@@ -202,13 +212,17 @@ internal class DefaultJogHandler(
 
     suspend fun cancel(): RealtimeOutcome {
         val target = synchronized(gate) {
-            worker?.cancel()
-            worker = null
-            stopInput()
+            stopJogging()
             session()
         }
         return target?.jogCancel(confirmationTimeout = cancelConfirmationTimeout)
             ?: RealtimeOutcome.Unavailable("No controller connected")
+    }
+
+    private fun stopJogging() {
+        worker?.cancel()
+        worker = null
+        stopInput()
     }
 
     fun stopInput() {

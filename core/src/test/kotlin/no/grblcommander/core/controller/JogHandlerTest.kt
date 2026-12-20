@@ -185,6 +185,28 @@ class JogHandlerTest {
         assertEquals(listOf(2.0, -1.0), s.moves.map { it.distanceMm })
     }
 
+    @Test fun `reset before pulse expiry retires the timer without cancelling the new epoch`() = scenario { c, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        jog.pulse(1)
+        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distanceMm })
+
+        s.report("Jog")
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.SOFT_RESET))
+        assertTrue(jog.enabled)
+        advanceTimeBy(1.seconds)
+        assertEquals(0, s.cancels)
+        assertNull(jog.failure.value)
+
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        jog.pulse(1)
+        advanceTimeBy(1.seconds)
+        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(1, s.cancels)
+    }
+
     @Test fun `slow replies allow one active and at most five waiting incremental pulses`() = scenario { _, s, jog ->
         val reply = CompletableDeferred<Unit>()
         s.reply = reply

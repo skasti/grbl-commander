@@ -83,8 +83,10 @@ is at most `60 × stepLength / feedRate` seconds. In continuous pulse mode,
 one coroutine monitors the time since the latest pulse. It waits until
 twice the nominal interval has elapsed, clamped to 50–200 ms. If another
 pulse arrives, the same coroutine waits the remaining time from that pulse
-before checking again. Expiry requests cancellation even during a pending
-jog reply. Reversal, cancellation and disconnect stop the monitor and
+before checking again. Expiry requests cancellation for the pulse series'
+original command epoch, even during a pending jog reply. If reset or another
+event has changed the epoch, the monitor clears local input without sending
+Jog Cancel. Reversal, cancellation and disconnect stop the monitor and
 segment renewal and clear the pulse history.
 
 If the controller rejects a continuous jog segment, the handler stops
