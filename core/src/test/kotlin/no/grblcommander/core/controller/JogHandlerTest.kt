@@ -1,0 +1,434 @@
+package no.grblcommander.core.controller
+
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import no.grblcommander.core.commands.CommandSource
+import no.grblcommander.core.controller.ControllerActionException.Reason
+import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.session.CommandAcknowledgment
+import no.grblcommander.machine.session.CommunicationEvent
+import no.grblcommander.machine.session.JogRequest
+import no.grblcommander.machine.session.JogRequest.Axis
+import no.grblcommander.machine.session.MachineSession
+import no.grblcommander.machine.session.MachineSnapshot
+import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.RealtimeOutcome
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class JogHandlerTest {
+    private class Session : MachineSession {
+        override val state = MutableStateFlow(MachineSnapshot())
+        override val firmwareInfo = FirmwareInfo.Report("grblHAL", null, emptySet(), null, listOf("X", "Y"))
+        override val droppedCommunicationEvents = MutableStateFlow(0L)
+        override val communication = emptyFlow<CommunicationEvent>()
+        override val recentCommunication = emptyList<CommunicationEvent>()
+        val moves = mutableListOf<JogRequest>()
+        var cancels = 0
+        var reply: CompletableDeferred<Unit>? = null
+        var errorCode: Int? = null
+        var cancelResult: RealtimeOutcome = RealtimeOutcome.Success(null, 0, 0)
+
+        override suspend fun connect() = report()
+        fun report(name: String = "Idle") {
+            val current = state.value
+            state.value = current.copy(
+                connection = MachineSnapshot.Connection.CONNECTED,
+                status = ControllerStatus(name, null, null, null, emptyMap()),
+                reportedAt = Instant.EPOCH,
+                reportSequence = current.reportSequence + 1,
+            )
+        }
+
+        override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment {
+            check(expectedEpoch == normalCommandEpoch)
+            moves += request
+            reply?.await()
+            return CommandAcknowledgment(errorCode, emptyList(), state.value.reportSequence)
+        }
+
+        override suspend fun jogCancel(expectedEpoch: Long, confirmationTimeout: Duration): RealtimeOutcome {
+            assertEquals(1.seconds, confirmationTimeout)
+            cancels++
+            return cancelResult
+        }
+
+        override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome {
+            check(command == RealtimeCommand.STATUS_QUERY || command == RealtimeCommand.FEED_HOLD)
+            return RealtimeOutcome.Success(null, state.value.reportSequence, normalCommandEpoch)
+        }
+
+        override suspend fun reset(): RealtimeOutcome {
+            state.value = state.value.copy(commandEpoch = normalCommandEpoch + 1)
+            report("Idle")
+            return RealtimeOutcome.Success(state.value.status, state.value.reportSequence, normalCommandEpoch)
+        }
+        override suspend fun queryStatus(): ControllerStatus = error("Unexpected status wait")
+        override suspend fun executeLine(command: String): CommandAcknowledgment = error("Unexpected line")
+        override suspend fun executeLine(
+            command: String, expectedEpoch: Long, onUncertainWrite: () -> Unit, onSent: () -> Unit,
+        ): CommandAcknowledgment {
+            check(command.contains("M6"))
+            onSent()
+            return CommandAcknowledgment(null, emptyList(), state.value.reportSequence)
+        }
+        override fun close() {
+            state.value = state.value.copy(connection = MachineSnapshot.Connection.CLOSED)
+        }
+        override suspend fun awaitClosed() = Unit
+    }
+
+    private fun scenario(block: suspend TestScope.(DefaultController, Session, JogHandler) -> Unit) = runTest {
+        val controller = DefaultController(this, now = { Instant.EPOCH })
+        val session = Session()
+        try {
+            controller.connect(session)
+            val handler = DefaultJogHandler(backgroundScope, Any(), { session }, testScheduler.timeSource)
+            block(controller, session, handler)
+        } finally {
+            controller.close()
+        }
+    }
+
+    @Test fun `only the reported state determines availability`() = scenario { c, s, _ ->
+        val jog = c.jogging
+        for (name in listOf("Run", "Hold:0", "Alarm", "Door", "Check", "Home", "Sleep", "Unknown")) {
+            s.report(name)
+            assertFalse(jog.enabled, name)
+            jog.step()
+            assertEquals(Reason.NOT_SENT, jog.failure.value?.reason)
+        }
+        assertTrue(s.moves.isEmpty())
+        for (name in listOf("Idle", "Jog", "Tool")) {
+            s.report(name)
+            s.state.value = s.state.value.copy(reportedAt = null, normalCommandsSynchronized = false)
+            assertTrue(jog.enabled, name)
+            jog.step(axis = Axis.Z)
+            runCurrent()
+        }
+        assertEquals(3, s.moves.size)
+        assertNull(c.activeOperation.value)
+        c.disconnect()
+        assertFalse(jog.enabled)
+    }
+
+    @Test fun `jog and cancel during a tool change leave the program active`() = scenario { c, s, _ ->
+        val program = GCodeOperation(listOf("T1 M6"), CommandSource.Program("test.nc")) { Instant.EPOCH }
+        c.run(program)
+        runCurrent()
+        assertEquals(1, program.progress.value.acknowledged)
+        for (name in listOf("Tool", "Jog", "Tool")) {
+            s.report(name)
+            runCurrent()
+            c.jogging.step()
+            runCurrent()
+            assertTrue(c.activeOperation.value === program)
+        }
+        assertEquals(3, s.moves.size)
+        c.jogging.jogCancel()
+        runCurrent()
+        assertEquals(1, s.cancels)
+        assertTrue(c.activeOperation.value === program)
+        s.report()
+        runCurrent()
+        assertEquals(GCodeOperation.Phase.COMPLETED, program.progress.value.phase)
+    }
+
+    @Test fun `successive steps need no intervening status report`() = scenario { c, s, _ ->
+        c.jogging.step(-0.1f, Axis.Y, 240f)
+        c.jogging.step()
+        runCurrent()
+        assertEquals(listOf(JogRequest(Axis.Y, -0.1, 240.0), JogRequest(Axis.X, 0.01, 600.0)), s.moves)
+        assertNull(c.activeOperation.value)
+    }
+
+    @Test fun `continuous jogging renews without Idle until realtime cancel`() = scenario { c, s, _ ->
+        s.report("Tool")
+        c.jogging.step(-1f, Axis.Y, continuous = true)
+        advanceTimeBy(401)
+        assertEquals(List(3) { JogRequest(Axis.Y, -2.0, 600.0) }, s.moves)
+        c.sendRealtime(RealtimeCommand.JOG_CANCEL)
+        advanceTimeBy(500)
+        assertEquals(3, s.moves.size)
+        assertEquals(1, s.cancels)
+    }
+
+    @Test fun `reset completed between segments requires a new jog request`() = scenario { c, s, _ ->
+        c.jogging.step(continuous = true)
+        runCurrent()
+        assertEquals(1, s.moves.size)
+        s.report("Jog")
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.SOFT_RESET))
+        assertTrue(c.jogging.enabled)
+        advanceTimeBy(1.seconds)
+        assertEquals(1, s.moves.size)
+
+        c.jogging.step(length = -1f)
+        runCurrent()
+        assertEquals(listOf(2.0, -1.0), s.moves.map { it.distanceMm })
+    }
+
+    @Test fun `reset before pulse expiry retires the timer without cancelling the new epoch`() = scenario { c, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        jog.pulse(1)
+        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distanceMm })
+
+        s.report("Jog")
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.SOFT_RESET))
+        assertTrue(jog.enabled)
+        advanceTimeBy(1.seconds)
+        assertEquals(0, s.cancels)
+        assertNull(jog.failure.value)
+
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        jog.pulse(1)
+        advanceTimeBy(1.seconds)
+        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(1, s.cancels)
+    }
+
+    @Test fun `slow replies allow one active and at most five waiting incremental pulses`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        repeat(20) {
+            jog.pulse(1)
+            advanceTimeBy(5.milliseconds)
+        }
+        assertEquals(1, s.moves.size)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(List(6) { 0.01 }, s.moves.map { it.distanceMm })
+        assertEquals(0, s.cancels)
+    }
+
+    @Test fun `old pulses expire while recent pulses still run`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        jog.pulse(1)
+        advanceTimeBy(200.milliseconds)
+        jog.pulse(1)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(2, s.moves.size)
+    }
+
+    @Test fun `direction change discards buffered steps and serializes the new direction`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        jog.pulse(1)
+        jog.pulse(-1)
+        assertEquals(1, s.moves.size)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(0.01, -0.01), s.moves.map { it.distanceMm })
+    }
+
+    @Test fun `cancel and reset discard buffered pulses`() = scenario { _, s, jog ->
+        for (reset in listOf(false, true)) {
+            val reply = CompletableDeferred<Unit>()
+            s.reply = reply
+            val before = s.moves.size
+            jog.pulse(1)
+            runCurrent()
+            advanceTimeBy(10.milliseconds)
+            jog.pulse(1)
+            if (reset) s.reset() else jog.jogCancel()
+            reply.complete(Unit)
+            runCurrent()
+            assertEquals(before + 1, s.moves.size)
+        }
+    }
+
+    @Test fun `rejection discards pending pulses and a new tick can start again`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        s.errorCode = 20
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        jog.pulse(1)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(1, s.moves.size)
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+        s.errorCode = null
+        jog.pulse(1)
+        runCurrent()
+        assertEquals(listOf(0.01, 0.01), s.moves.map { it.distanceMm })
+        assertNull(jog.failure.value)
+    }
+
+    @Test fun `immediate rejection of continuous pulses survives the inactivity deadline without cancel`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        s.errorCode = 15
+        jog.pulse(1)
+        advanceTimeBy(1.seconds)
+        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(0, s.cancels)
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+    }
+
+    @Test fun `pulses restart after a delayed rejection before the old deadline`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        s.errorCode = 15
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+
+        s.errorCode = null
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        jog.pulse(1)
+        advanceTimeBy(40.milliseconds)
+        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distanceMm })
+        assertNull(jog.failure.value)
+        assertEquals(0, s.cancels)
+        advanceTimeBy(20.milliseconds)
+        assertEquals(1, s.cancels)
+    }
+
+    @Test fun `deadline expires without another pulse even during a slow reply`() = scenario { _, s, jog ->
+        s.reply = CompletableDeferred()
+        for ((step, feed, timeout) in listOf(Triple(0.1f, 600f, 50L), Triple(1f, 1200f, 100L), Triple(10f, 600f, 200L))) {
+            val previous = s.cancels
+            jog.stepLength = step
+            jog.feedRate = feed
+            jog.pulse(-1)
+            runCurrent()
+            advanceTimeBy(5)
+            jog.pulse(-1)
+            advanceTimeBy(timeout - 1)
+            runCurrent()
+            assertEquals(previous, s.cancels)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(previous + 1, s.cancels)
+            assertEquals((previous + 1) * 2, s.moves.size)
+            s.reply?.complete(Unit)
+            s.reply = CompletableDeferred()
+            s.report()
+            runCurrent()
+        }
+    }
+
+    @Test fun `new pulses renew the deadline and invalid input cannot extend it`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(10)
+        jog.pulse(1)
+        advanceTimeBy(40)
+        jog.pulse(1)
+        advanceTimeBy(40)
+        assertFailsWith<IllegalArgumentException> { jog.pulse(0) }
+        assertFailsWith<IllegalArgumentException> { jog.pulse(2) }
+        advanceTimeBy(9)
+        runCurrent()
+        assertEquals(0, s.cancels)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, s.cancels)
+        assertEquals(2, s.moves.size)
+    }
+
+    @Test fun `pulses keep jogging across multiple deadlines until the last pulse expires`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5)
+        jog.pulse(1)
+        repeat(6) {
+            advanceTimeBy(40)
+            jog.pulse(1)
+        }
+        advanceTimeBy(49)
+        runCurrent()
+        assertEquals(0, s.cancels)
+        assertEquals(listOf(0.1, 2.0, 2.0), s.moves.map { it.distanceMm })
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, s.cancels)
+        advanceTimeBy(500)
+        assertEquals(1, s.cancels)
+        assertEquals(3, s.moves.size)
+    }
+
+    @Test fun `reversal stops without replay and a stale timer cannot stop the next motion`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        repeat(20) { jog.pulse(1) }
+        runCurrent()
+        jog.pulse(-1)
+        runCurrent()
+        assertEquals(1, s.cancels)
+        s.report()
+        jog.pulse(-1)
+        runCurrent()
+        advanceTimeBy(300)
+        assertEquals(1, s.cancels)
+        assertEquals(listOf(0.1, 2.0, -0.1), s.moves.map { it.distanceMm })
+    }
+
+    @Test fun `rejection and unconfirmed cancellation are observable`() = scenario { _, s, jog ->
+        s.errorCode = 20
+        jog.step()
+        runCurrent()
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+        s.errorCode = null
+        s.cancelResult = RealtimeOutcome.Unconfirmed("Still jogging")
+        jog.step()
+        runCurrent()
+        jog.jogCancel()
+        runCurrent()
+        assertEquals(Reason.UNCONFIRMED, jog.failure.value?.reason)
+    }
+
+    @Test fun `explicit cancel reaches the session without a tracked jog or a Jog report`() = scenario { c, s, _ ->
+        c.jogging.jogCancel()
+        runCurrent()
+        assertEquals(1, s.cancels)
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+        assertEquals(2, s.cancels)
+        assertTrue(s.moves.isEmpty())
+    }
+
+    @Test fun `session replacement retires continuous motion without replay`() = scenario { controller, s, _ ->
+        controller.jogging.step(continuous = true)
+        runCurrent()
+        val replacement = Session()
+        controller.connect(replacement)
+        s.report()
+        advanceTimeBy(500)
+        assertNull(controller.activeOperation.value)
+        assertTrue(replacement.moves.isEmpty())
+        assertEquals(0, replacement.cancels)
+    }
+}

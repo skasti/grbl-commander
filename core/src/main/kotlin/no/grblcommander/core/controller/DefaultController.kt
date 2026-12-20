@@ -247,6 +247,9 @@ class DefaultController(
         }
     }
 
+    private val jogHandler = DefaultJogHandler(scope, gate, session = { connection?.session })
+    override val jogging: JogHandler get() = jogHandler
+
     override val home = manualAction("\$H") { manualReady(it) && !it.inState(ControllerStateType.CHECK) }
     override val unlock = manualAction("\$X", ::manualReady)
 
@@ -356,6 +359,7 @@ class DefaultController(
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> realtimeRequest { synchronized(gate) { connectedEntry().session }.reset() }
         RealtimeCommand.CYCLE_START -> requestCycleStart()
+        RealtimeCommand.JOG_CANCEL -> realtimeRequest { jogHandler.cancel() }
         else -> realtimeRequest {
             val session = synchronized(gate) {
                 connectedEntry().session.also {
@@ -469,6 +473,7 @@ class DefaultController(
         val operation = synchronized(gate) {
             current = connection ?: return@withContext
             current.phase = ConnectionPhase.CLOSING
+            jogHandler.stopInput()
             active.value
         }
         operation?.interrupt("Controller session closed")

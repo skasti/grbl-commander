@@ -67,8 +67,8 @@ gradle :infrastructure:test
 
 ## grblHAL simulator integration
 
-Linux simulator tests use the official upstream simulator as an external
-process through the production TCP/session stack. Install Git, CMake and a C
+Simulator tests run an external grblHAL simulator through the production
+TCP/session stack. For the pinned Linux build, install Git, CMake and a C
 compiler/build tool. The build explicitly selects GNU C17; the pinned core's
 `powr` macro conflicts with the C23 math declaration exposed by newer
 compiler/system-header defaults.
@@ -78,11 +78,27 @@ Build the pinned revision and its recorded submodules:
 ```bash
 bash scripts/build-grblhal-simulator.sh
 GRBLHAL_SIMULATOR="$PWD/build/grblhal-simulator/build/grblHAL_sim" \
-  gradle :infrastructure:simulatorTest :app-desktop:simulatorTest
+  gradle :infrastructure:simulatorTest :core:simulatorTest :app-desktop:simulatorTest
 ```
 
 Alternatively pass `-PgrblhalSimulator=/absolute/path/to/grblHAL_sim`.
-Both opt-in `simulatorTest` tasks run separately from `test`/`check` and require
+On Windows, use an existing MinGW build with raw TCP support. In PowerShell:
+
+```powershell
+$env:GRBLHAL_SIMULATOR = 'C:\path\to\grblHal_sim.exe'
+.\gradlew.bat :core:simulatorTest
+```
+
+The core tests exercise single-axis displacement, incremental wheel pulses, continuous jogging with
+explicit cancellation and automatic cancellation on pulse inactivity through
+`Controller.jogging`. The cancellation scenarios request 600 mm/min.
+Local builds can differ from the pinned Linux build in timing and enabled
+features. The [hard-limit recovery test](grbl-alarms.md#verification-coverage)
+runs only on Linux. It toggles the simulated X limit through piped stdin.
+The [Windows simulator](https://github.com/grblHAL/Simulator/blob/bfbb08fea98f0131db5a5e33287330638d3d6c92/src/platform_windows.c#L126-L132)
+reads console keystrokes instead.
+
+The opt-in `simulatorTest` tasks run separately from `test`/`check` and require
 the simulator binary. Each test process gets an isolated working directory/EEPROM,
 uses `-p <port>` for raw TCP and waits for readiness with a deadline. Bounded
 graceful or forced cleanup runs in `finally`, including on assertion failures.
@@ -103,7 +119,8 @@ TCP to confirm that the units changed from G21 to G20 after M6. Terminal
 tests submit T1 M6, wait for the command to retire and exercise F1 Cycle Start
 and F7 Abort separately. Both paths must restore Terminal and reach Idle.
 
-Linux CI runs both tasks in the simulator job. Physical serial ports,
+Linux CI runs the infrastructure and desktop tasks in the simulator job.
+Physical serial ports,
 virtual-PTY simulator integration and controller hardware are outside the
 automated coverage.
 The upstream simulator is experimental with approximately real-time timing;

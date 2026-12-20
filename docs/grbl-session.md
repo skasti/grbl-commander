@@ -368,8 +368,10 @@ The byte has no ordinary acknowledgment. Callers should only cancel their
 own jogging because firmware can [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 
 An unsuccessful cancel write returns its realtime outcome directly. After
-a successful write the session requests status once and waits up to 500 ms,
-including that request. Regular polling can supply subsequent reports.
+a successful write the session requests status once and waits up to
+`confirmationTimeout` (default 600 ms), including that request. Regular
+polling can supply subsequent reports. A direct session call to
+`sendRealtime(JOG_CANCEL)` uses the default.
 
 | Observation | Result |
 | --- | --- |

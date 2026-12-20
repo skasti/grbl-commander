@@ -2,11 +2,11 @@
 
 ## Planned workflows
 
-Future workflows can represent homing, jogging, probing, controller-hosted
+Future workflows can represent homing, probing, controller-hosted
 program execution and other controller work through an operation. They can
 use completion criteria appropriate to the work involved. The [desktop Manual
 workspace](ui-layout.md#operator-interaction-and-modes) displays controller
-observations and local jog setup; it does not dispatch jog operations.
+observations and local jog setup; it does not dispatch jog requests.
 [Program and MDI](programs-macros-tools.md#editor-execution) use line-based
 operations.
 
@@ -26,13 +26,85 @@ existing one.
 
 ## Jogging
 
-Jogging uses the controller's dedicated jogging protocol when available.
+`controller.jogging` exposes one core `JogHandler`. Its defaults are X,
+0.01 mm per step and 600 mm/min. Select the axis, step length and feed
+independently. The caller translates device events into these inputs.
 
-Jogging should support both incremental and continuous forms.
+| Input | Behavior |
+| --- | --- |
+| `step()` | Request one finite move. A signed length, axis or feed override applies to this call only. |
+| `step(continuous = true)` | Renew bounded moves in the direction given by the sign of the length. No pulses are required. |
+| `pulse(direction)` | Apply the stored settings for one tick. Only +1 and −1 are valid. |
+| `jogCancel()` | Clear pulse history and stop renewal. Request Jog Cancel even without a tracked jog. |
 
-Continuous jogging must account for touch release, cancellation, application
-focus loss, connection interruption, and delayed input events. Its safety must
-not depend exclusively on receiving a touch-release event.
+The application must call `jogCancel()` on release, focus loss or interruption
+of the input that owns motion. An explicit continuous request has no pulse
+deadline. The desktop Manual workspace does not dispatch these requests yet.
+
+### Session access
+
+`jogging.enabled` is true exactly when the reported state is Idle, Jog or
+Tool. This matches the jog states in [upstream grblHAL](https://github.com/grblHAL/core/blob/bf39ad2/system.c#L242)
+and the [FlexiHAL fork](https://github.com/skasti/grblHal-core/blob/e22aa46/system.c#L180).
+Steps and pulses use this flag. Jog Cancel is independent of it.
+
+The handler calls [MachineSession.jog and jogCancel](grbl-session.md#jogging-and-cancellation)
+directly. A program retains its operation during a manual tool change.
+The operator can request another move in Jog or on return to Tool without
+waiting for Idle. The session handles command ordering and reply correlation.
+
+A finite step forwards the signed displacement. Continuous input requests
+200 ms of travel at the selected feed per segment (2 mm at 600 mm/min).
+After acceptance the handler delays 200 ms before requesting the next
+segment while enabled. All segments of a continuous jog use the session's
+normal-command epoch captured at the start of that jog. An epoch change
+ends renewal even if the controller returns to Idle between segments.
+This pacing does not establish physical completion
+or bound braking distance.
+
+### Pulse cadence
+
+One worker sends incremental pulses in order, waiting for each session
+reply before submitting the next step. A bounded channel holds up to five
+waiting pulses. A full channel drops the incoming incremental tick. The
+worker discards ticks aged 200 ms or more before handing them to the
+session. These limits apply only to the handler's queue. They do not
+bound travel or work already submitted to the session.
+
+Changing direction, axis, step length or feed on the next tick discards
+pending steps. Explicit steps, entry into continuous jogging, cancellation,
+session replacement and a failed incremental request also discard them.
+Pulses cannot carry over to another command epoch. Queue pressure alone
+never starts continuous jogging.
+
+For one direction and settings, keep the last second of monotonic arrival
+times. With at least two ticks, enter continuous mode when the mean interval
+is at most `60 × stepLength / feedRate` seconds. In continuous pulse mode,
+one coroutine monitors the time since the latest pulse. It waits until
+twice the nominal interval has elapsed, clamped to 50–200 ms. If another
+pulse arrives, the same coroutine waits the remaining time from that pulse
+before checking again. Expiry requests cancellation for the pulse series'
+original command epoch, even during a pending jog reply. If reset or another
+event has changed the epoch, the monitor clears local input without sending
+Jog Cancel. Reversal, cancellation and disconnect stop the monitor and
+segment renewal and clear the pulse history.
+
+If the controller rejects a continuous jog segment, the handler stops
+renewal, cancels the inactivity timer and clears pulse history locally.
+It preserves the rejection without sending Jog Cancel. Earlier accepted
+segments may still be moving. The next pulse starts a fresh sequence with
+one incremental step. Further pulses can trigger continuous jogging again
+without waiting for the old deadline.
+
+### Outcomes
+
+Observe `jogging.failure` for `ControllerActionException` with reason
+`NOT_SENT`, `REJECTED` or `UNCONFIRMED`. Both `jogging.jogCancel()` and
+`Controller.sendRealtime(JOG_CANCEL)` stop renewal and request cancellation
+from the session, including when no local jog is tracked. Both paths allow
+one second for confirmation to accommodate deceleration and status polling.
+Use Jog Cancel only for jogging because firmware can
+[discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 
 ## Operator interaction
 

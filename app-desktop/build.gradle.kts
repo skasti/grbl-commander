@@ -46,7 +46,7 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.register<Test>("simulatorTest") {
-    description = "Run headless Compose tests against the official grblHAL Simulator (Linux)."
+    description = "Run headless Compose tests against the official grblHAL Simulator."
     group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath

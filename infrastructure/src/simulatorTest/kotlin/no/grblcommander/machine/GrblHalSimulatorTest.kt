@@ -1,5 +1,15 @@
 package no.grblcommander.machine
 
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -24,17 +34,9 @@ import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
 import no.grblcommander.machine.transport.tcp.TcpTransport
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledOnOs
+import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 private val SIMULATOR_POLL_INTERVAL = 25.milliseconds
 
@@ -100,6 +102,7 @@ class GrblHalSimulatorTest {
         }
     }
 
+    @EnabledOnOs(OS.LINUX, disabledReason = "X-limit injection requires piped stdin. The Windows simulator reads console keys.")
     @Test fun `official hard limit discards dwell response and recovers on same TCP session after reset`() = runBlocking<Unit> {
         val sessionScope = this
         val simulator = Simulator(directory)
