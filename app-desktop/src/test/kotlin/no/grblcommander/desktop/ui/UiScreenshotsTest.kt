@@ -11,9 +11,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
@@ -45,6 +47,10 @@ class UiScreenshotsTest {
                     Column(Modifier.background(Color.White).padding(16.dp)) {
                         Box(Modifier.size(20.dp).testTag("volatile-box").volatileContent()
                             .background(if (value == "000") Color.Red else Color.Blue))
+                        // Retained inactive/covered screens clear descendant semantics.
+                        Box(Modifier.clearAndSetSemantics {}.drawWithContent {}) {
+                            Box(Modifier.size(20.dp).volatileContent().background(Color.Green))
+                        }
                         val status = buildAnnotatedString {
                             append("Running · Executing line $line · ")
                             appendVolatileContent("~0.$value s")

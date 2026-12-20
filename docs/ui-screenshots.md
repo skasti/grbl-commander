@@ -202,7 +202,8 @@ Use stable-width formatting where natural so a volatile value does not shift
 nearby status text.
 
 The capture helper reads the unmerged semantics tree and collects clipped
-pixel bounds at the actual rendered resolution. It saves optional comparison
+pixel bounds at the actual rendered resolution. Descendants of cleared
+semantics (inactive or covered screen stacks) do not contribute masks. It saves optional comparison
 metadata as `<scenario>/<width>x<height>.comparison.json` next to each PNG.
 `volatileBounds` contains half-open rectangles `[left, top, right, bottom]`
 in image pixels. Inline ranges are collected per rendered line. Original PNGs

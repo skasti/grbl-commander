@@ -105,7 +105,11 @@ internal fun SkikoComposeUiTest.volatileBounds(size: Size): List<List<Int>> {
         .fetchSemanticsNodes()
     val viewport = Rect(0f, 0f, size.width, size.height)
     return runOnIdle {
-        nodes.flatMap { it.volatileRects() }.mapNotNull { rect ->
+        nodes.filterNot { node ->
+            // Inactive screen stacks stay composed and appear in the unmerged tree,
+            // but their accessibility semantics are cleared by ScreenStackHost.
+            generateSequence(node.parent) { it.parent }.any { it.config.isClearingSemantics }
+        }.flatMap { it.volatileRects() }.mapNotNull { rect ->
             val clipped = rect.intersect(viewport)
             if (clipped.isEmpty) null else listOf(
                 floor(clipped.left).toInt(), floor(clipped.top).toInt(),
