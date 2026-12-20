@@ -264,6 +264,23 @@ CI generates these copies before publishing complete captures to `pr-assets`.
 The original capture artifacts, including partial captures and fork PR
 artifacts, retain their ordinary PNGs and comparison metadata.
 
+To generate changed-region diagnostics against a local main baseline:
+
+```bash
+python .github/scripts/render_changed_screenshots.py assets/PR_NUMBER assets/main
+```
+
+The generator writes `<scenario>/<width>x<height>.changes.json` for every
+current capture, with a `status` of `new`, `unchanged`, `changed` or
+`dimensions-changed` and a list of half-open `changedBounds` rectangles.
+It uses the same decoded RGBA comparison and matching volatile masks as review
+selection. Connected 8×8-pixel tiles of differing pixels are grouped into
+tight bounding rectangles for inspection; a rectangle can enclose unchanged
+pixels. A size change outlines the entire current image. New and unchanged
+captures have empty bounds and no diagnostic copy. Changed captures have
+a red-outline preview at `<scenario>/changed/<width>x<height>.png`. These are
+diagnostics only, not comparison inputs.
+
 To preview a comment without a token, check out a `pr-assets` commit into an
 `assets` directory, and save a JSON array of modified test paths as `changed.json`:
 

@@ -1,6 +1,7 @@
 """Select review captures and maintain one PR comment. Differences never gate builds."""
 
 import argparse
+from functools import reduce
 import html
 import json
 import os
@@ -9,7 +10,7 @@ import re
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 MARKER = "<!-- grbl-commander-ui-screenshots -->"
 RUN_MARKER = re.compile(r"<!-- capture-run: (\d+) (\d+) -->")
@@ -22,6 +23,10 @@ def images(directory):
 def volatile_preview_path(image):
     """Keep diagnostic PNGs outside the scenario image glob."""
     return image.parent / "volatile" / image.name
+
+
+def changed_preview_path(image):
+    return image.parent / "changed" / image.name
 
 
 def volatile_bounds(image, size):
@@ -44,17 +49,23 @@ def volatile_bounds(image, size):
         return set()
 
 
-def same_pixels(left, right):
+def pixel_difference(left, right):
+    """Return a per-pixel difference across all RGBA channels, or None for different sizes."""
     with Image.open(left) as a, Image.open(right) as b:
         if a.size != b.size:
-            return False
+            return None
         a, b = a.convert("RGBA"), b.convert("RGBA")
         # Only mask identical regions present in both captures. An absent
         # sidecar, opt-out, or changed bounds must not hide layout changes.
         for rect in volatile_bounds(left, a.size) & volatile_bounds(right, b.size):
             a.paste((0, 0, 0, 0), rect)
             b.paste((0, 0, 0, 0), rect)
-        return a.tobytes() == b.tobytes()
+        return reduce(ImageChops.lighter, ImageChops.difference(a, b).split())
+
+
+def same_pixels(left, right):
+    difference = pixel_difference(left, right)
+    return difference is not None and difference.getbbox() is None
 
 
 def select(current, baseline, changed_paths):

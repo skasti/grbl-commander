@@ -11,8 +11,9 @@ try:
     from PIL import Image, PngImagePlugin
 except ImportError as error:
     raise unittest.SkipTest("Pillow is installed by the dedicated screenshot-tool CI job") from error
-from review_ui_screenshots import GitHub, MARKER, render, select, upsert, volatile_preview_path
+from review_ui_screenshots import GitHub, MARKER, changed_preview_path, render, select, upsert, volatile_preview_path
 from render_volatile_screenshots import render_volatile_previews
+from render_changed_screenshots import render_changed_previews
 
 
 class SelectionTests(unittest.TestCase):
@@ -150,6 +151,73 @@ class SelectionTests(unittest.TestCase):
             preview = f'https://raw.githubusercontent.com/o/r/asset-sha/36/scenario/volatile/{size}'
             self.assertIn(f']({original})\n\n[View volatile regions]({preview})', body)
         self.assertNotIn('/plain/volatile/', body)
+
+    def test_changed_previews_group_nearby_pixels_and_ignore_matching_volatile_masks(self):
+        for size, dimensions in [
+            ('1024x720.png', (1024, 720)), ('1680x1050.png', (1680, 1050)),
+        ]:
+            current = self.image(self.current, size=size, dimensions=dimensions, color='white')
+            baseline = self.image(self.baseline, size=size, dimensions=dimensions, color='white')
+            self.mask(current, [[10, 10, 20, 20]])
+            self.mask(baseline, [[10, 10, 20, 20]])
+            for point in [(12, 13), (100, 100), (109, 105), (500, 300)]:
+                self.changed_pixel(current, point)
+            content = current.read_bytes()
+            render_changed_previews(self.current, self.baseline)
+            self.assertEqual(current.read_bytes(), content)
+            self.assertEqual(json.loads(current.with_suffix('.changes.json').read_text()), {
+                'status': 'changed', 'changedBounds': [[100, 100, 110, 106], [500, 300, 501, 301]],
+            })
+            with Image.open(changed_preview_path(current)) as preview:
+                self.assertEqual(preview.size, dimensions)
+                for point in [(100, 100), (109, 105), (500, 300)]:
+                    self.assertEqual(preview.getpixel(point), (255, 0, 0, 255))
+                self.assertEqual(preview.getpixel((12, 13)), (0, 0, 255, 255))
+                self.assertEqual(preview.getpixel((110, 100)), (255, 255, 255, 255))
+                self.assertEqual(preview.getpixel((101, 101)), (255, 255, 255, 255))
+        self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
+
+    def test_changed_metadata_handles_new_unchanged_dimensions_and_alpha_only(self):
+        new = self.image(self.current, 'new')
+        unchanged = self.image(self.current, 'unchanged', metadata=True)
+        self.image(self.baseline, 'unchanged')
+        dimensions = self.image(self.current, 'dimensions', dimensions=(4, 3))
+        self.image(self.baseline, 'dimensions')
+        alpha = self.image(self.current, 'alpha')
+        self.image(self.baseline, 'alpha')
+        with Image.open(alpha) as original:
+            updated = original.convert('RGBA')
+        red, green, blue, _ = updated.getpixel((1, 0))
+        updated.putpixel((1, 0), (red, green, blue, 127))
+        updated.save(alpha)
+        render_changed_previews(self.current, self.baseline)
+        for image, status, bounds in [
+            (new, 'new', []), (unchanged, 'unchanged', []),
+            (dimensions, 'dimensions-changed', [[0, 0, 4, 3]]),
+            (alpha, 'changed', [[1, 0, 2, 1]]),
+        ]:
+            with self.subTest(status=status):
+                self.assertEqual(json.loads(image.with_suffix('.changes.json').read_text()),
+                                 {'status': status, 'changedBounds': bounds})
+                self.assertEqual(changed_preview_path(image).is_file(), bool(bounds))
+
+    def test_changed_preview_respects_opt_out_missing_and_moved_mask_metadata(self):
+        current = self.image(self.current, color='white')
+        baseline = self.image(self.baseline, color='white')
+        self.mask(baseline, [[0, 0, 1, 1]])
+        self.changed_pixel(current, (0, 0))
+        for bounds in [None, [], [[1, 0, 2, 1]], [[0, 0, 1, 1]]]:
+            with self.subTest(bounds=bounds):
+                if bounds is None:
+                    current.with_suffix('.comparison.json').unlink(missing_ok=True)
+                else:
+                    self.mask(current, bounds)
+                render_changed_previews(self.current, self.baseline)
+                expected = [] if bounds == [[0, 0, 1, 1]] else [[0, 0, 1, 1]]
+                metadata = json.loads(current.with_suffix('.changes.json').read_text())
+                self.assertEqual(metadata['changedBounds'], expected)
+                self.assertEqual(changed_preview_path(current).exists(), bool(expected))
+                self.assertEqual(bool(select(self.current, self.baseline, set())[0]), bool(expected))
 
     def test_missing_invalid_and_opt_out_metadata_do_not_create_previews(self):
         current = self.image(self.current)
