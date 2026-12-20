@@ -18,6 +18,7 @@ internal class DefaultJogHandler(
     private val pulses = PulseWindow()
     private var previous: JogRequest? = null
     private var identity: Controller.SessionIdentity? = null
+    private var epoch = 0L
     private val error = MutableStateFlow<ControllerActionException?>(null)
     override val failure = error.asStateFlow()
 
@@ -53,7 +54,11 @@ internal class DefaultJogHandler(
                 busy(request)
                 return
             }
-            if (previous != request || identity != controller.sessionIdentity.value) clearHistory()
+            val currentEpoch = controller.state.value.commandEpoch
+            if (previous != request || identity != controller.sessionIdentity.value || epoch != currentEpoch) {
+                clearHistory()
+            }
+            epoch = currentEpoch
             previous = request
             identity = controller.sessionIdentity.value
             val arrival = origin.elapsedNow()

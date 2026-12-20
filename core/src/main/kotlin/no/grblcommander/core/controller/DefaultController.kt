@@ -358,6 +358,10 @@ class DefaultController(
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> realtimeRequest { synchronized(gate) { connectedEntry().session }.reset() }
         RealtimeCommand.CYCLE_START -> requestCycleStart()
+        RealtimeCommand.JOG_CANCEL -> {
+            val jog = active.value as? JogOperation
+            if (jog == null) RealtimeOutcome.Unavailable("No active jog") else jog.cancelAndAwait()
+        }
         else -> realtimeRequest {
             val session = synchronized(gate) {
                 connectedEntry().session.also {

@@ -24,6 +24,7 @@ import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
+import no.grblcommander.machine.session.RealtimeOutcome
 
 private val segmentDuration = 200.milliseconds
 
@@ -39,6 +40,7 @@ internal class JogOperation(
 ) : Operation() {
     val deadline = MutableStateFlow(initialDeadline)
     private val stop = CompletableDeferred<Unit>()
+    private val cancellation = CompletableDeferred<RealtimeOutcome>()
     val stopping get() = stop.isCompleted
     override val needsFreshReportAfterRetirement get() = stopping
 
@@ -51,6 +53,15 @@ internal class JogOperation(
 
     fun cancelJog() {
         stop.complete(Unit)
+    }
+
+    suspend fun cancelAndAwait(): RealtimeOutcome {
+        cancelJog()
+        return cancellation.await()
+    }
+
+    override fun retired(cause: Throwable?) {
+        cancellation.complete(RealtimeOutcome.Unavailable("Jog retired before cancellation"))
     }
 
     override fun requestHold(sequence: Long) = cancelJog()
@@ -121,6 +132,7 @@ internal class JogOperation(
             select {
                 stop.onAwait {
                     val result = session.jogCancel(epoch)
+                    cancellation.complete(result)
                     stopped(ControllerActionException.from(result))
                     false
                 }

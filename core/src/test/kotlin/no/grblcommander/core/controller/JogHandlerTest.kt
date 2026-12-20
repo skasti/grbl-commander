@@ -4,6 +4,7 @@ import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -229,6 +230,49 @@ class JogHandlerTest {
         jog.jogCancel()
         runCurrent()
         assertEquals(Reason.UNCONFIRMED, jog.failure.value?.reason)
+    }
+
+    @Test fun `generic cancel stops renewal once and cannot cancel unrelated work`() = scenario { c, s, _ ->
+        assertIs<RealtimeOutcome.Unavailable>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+        c.jogging.step(continuous = true)
+        runCurrent()
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+        s.report()
+        advanceTimeBy(500)
+        assertEquals(1, s.moves.size)
+        assertEquals(1, s.cancels)
+    }
+
+    @Test fun `cancellation before initial dispatch sends nothing`() = scenario { c, s, jog ->
+        jog.step(continuous = true)
+        jog.jogCancel()
+        runCurrent()
+        assertTrue(s.moves.isEmpty())
+        assertEquals(0, s.cancels)
+        assertNull(c.activeOperation.value)
+    }
+
+    @Test fun `reset between reservation and dispatch prevents stale motion`() = scenario { c, s, jog ->
+        jog.step(continuous = true)
+        s.state.value = s.state.value.copy(commandEpoch = 1)
+        runCurrent()
+        assertTrue(s.moves.isEmpty())
+        assertNull(c.activeOperation.value)
+        assertEquals(Reason.NOT_SENT, jog.failure.value?.reason)
+    }
+
+    @Test fun `conflicting operation rejects the jog and retains ownership`() = scenario { c, s, jog ->
+        val release = CompletableDeferred<Unit>()
+        val work = WorkflowOperation<Unit> { _, _, _ -> release.await() }
+        c.run(work)
+        jog.step()
+        jog.jogCancel()
+        runCurrent()
+        assertEquals(Reason.NOT_SENT, jog.failure.value?.reason)
+        assertTrue(c.activeOperation.value === work)
+        assertTrue(s.moves.isEmpty())
+        assertEquals(0, s.cancels)
+        release.complete(Unit)
     }
 
     @Test fun `session replacement retires continuous motion without replay`() = scenario { controller, s, jog ->
