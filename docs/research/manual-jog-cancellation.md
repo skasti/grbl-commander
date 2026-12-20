@@ -2,8 +2,9 @@
 
 Research for [#157](https://github.com/skasti/grbl-commander/issues/157) in
 the [Manual Mode epic](https://github.com/skasti/grbl-commander/issues/153).
-This is the agreed MVP design for jog stop. It does not implement jog stop or
-establish a verified reset-free recovery exchange.
+The [session guide](../grbl-session.md#jogging-and-cancellation) defines
+the implemented contract. This note explains the firmware evidence and
+the limits of what the host can infer.
 
 ## Firmware evidence
 
@@ -58,107 +59,45 @@ policy is not a command-correlation barrier for GRBL Commander.
 
 ## Ordering constraints
 
-| When the operator asks to stop | What the host can establish | Consequence for the next ordinary line |
-| --- | --- | --- |
-| Before the jog gets the writer | If the stop barrier wins admission and no earlier jog motion is owned, that jog cannot have reached firmware. | Retire that input. No cancel byte or response tombstone is needed just for a known-unsent jog. |
-| After admission while the line write is in progress | The session writer must finish or fail the bounded write before the cancel byte can be handed off. Local write completion is not firmware consumption. | Retire further requests immediately; treat a possibly transmitted line as in flight and preserve its response slot. |
-| Jog transmitted, waiting for its reply | Cancellation can remove unread command bytes, suppressing a reply that would otherwise be due. A result already emitted can still arrive. | Keep one abandoned response slot; a late ordinary result can drain it, but neither Idle nor a timeout can. |
-| Reply consumed, motion still pending | The old line's response slot is already closed; its reply does not establish motion completion. | After a successful cancel write, retain motion admission until an eligible fresh, later controller observation. No reset solely for response correlation. |
-| An unrelated operation owns the session, or an old stop arrives after session replacement | Jog cancel can discard ordinary unread input even when no Jog is observed. | Reject stale/unowned cancellation; do not use a globally available raw jog-cancel action. Never cancel the replacement session for the old gesture. |
-
-Observation and response ordering are separate. Two plausible histories can
-both produce an Idle report: a discarded line with no reply, and an accepted
-line with an old reply delayed to the host. An Idle report, a quiet interval,
-repeat status requests, or an immediate blank/ordinary query cannot distinguish
-those histories. Sending a successor before resolving the old slot risks
-matching its waiter to a late old result.
-
-## Agreed MVP contract
-
-The Controller-side jog handler owns gesture policy, direction, and queued
-input. MachineSession owns the jog line, jog-cancel byte, command admission,
-and response correlation. Cancel is not a second ordinary command.
+A status observation and a line reply answer different questions. Both a
+discarded line and an accepted line with a delayed reply can produce Idle.
+An ordinary follow-up query would add another untagged reply before the
+session knows who owns the first one.
 
 ```mermaid
 sequenceDiagram
-    actor O as Operator
-    participant C as Controller jog handler
     participant S as MachineSession
     participant F as grblHAL
-
-    O->>C: Request jog
-    C->>S: Submit jog line with session reservation
-    S->>F: Write jog line
-    O->>C: Jog Stop
-    C->>C: Stop accepting jog input and discard queued ticks
-    C->>S: Cancel the owned jog
-    S->>S: Fence ordinary admission and keep the old reply slot
-    S->>F: Send Jog Cancel through the shared writer
-    Note over S,F: Do not wait for the old reply before sending cancel
-    F-->>S: Fresh eligible status may be Idle
-    alt The old jog result arrives
-        F-->>S: Old line result, not a cancel acknowledgment
-        S->>S: Drain old reply slot and check fresh non-motion status
-    else Short wait expires with reply unresolved
-        S->>S: Keep ordinary commands fenced
-        Note over S,F: Try reset-free recovery only if independently verified
-        alt Recovery confirms the response boundary
-            S->>S: Check fresh non-motion status
-        else Recovery unavailable or inconclusive
-            S-->>C: Recovery unconfirmed
-            Note over O,S: Explicit Reset remains a last resort
-        end
+    S->>F: Jog line
+    S->>F: Jog Cancel (0x85)
+    S->>F: Status query
+    F-->>S: Idle
+    Note over S: Cancel succeeds, line reply still pending
+    alt Late reply
+        F-->>S: ok or error
+        Note over S: Old slot clears
+    else Missing reply
+        Note over S: Ordinary lines remain blocked
     end
-    Note over C,S: Admit ordinary work only after response and status checks
 ```
 
-1. **Fence input immediately.** The jog handler rejects further requests and
-   drops unsent ticks; never replay them. Keep the reservation tied to the same
-   jog, session, and epoch. MachineSession checks ownership and installs a
-   normal-command barrier under `gate` before waiting for its shared
-   `writes` mutex. Do not acquire `normalCommands` first: ordinary
-   `executeLine` holds it while awaiting the reply that cancel may prevent.
-   A known-unsent first jog with no earlier owned motion needs no cancel byte
-   or abandoned response slot. Do not cancel unrelated or replacement sessions.
-2. **Send cancel without waiting for the reply.** Use the same writer as other
-   transport writes; an already admitted write must finish or fail first.
-   Invalidate queued epoch-bound work and retain a tombstone for a possibly
-   transmitted line whose result is unaccounted for. Keep status polling
-   available. A matching old `ok` or `error:n` drains the slot without
-   completing the stopped operation or authorizing replay. Record whether the
-   cancel write was sent, rejected, uncertain, or unavailable; writing the byte
-   is not confirmation of physical stop.
-3. **Wait briefly after cancel, then check both boundaries.** A fresh eligible
-   controller observation (normally Idle) is required after the cancel and
-   after the response boundary is resolved. A fresh Idle seen earlier is useful
-   for the observation path and can start recovery after the brief wait, but it
-   cannot resolve the response slot. A late result alone likewise does not
-   establish non-motion. Neither cached Idle, silence, elapsed time, nor a
-   bare `ok` can stand in for a verified response boundary. Status polling
-   does not acknowledge the cancel. Alarm, disconnect, and epoch replacement
-   are not successful completion.
-4. **Prefer verified recovery without Reset.** If an eligible non-motion state
-   is observed but the old reply does not drain in the brief wait, attempt a
-   narrowly scoped, read-only resynchronization exchange only if #159 verifies
-   it for the relevant firmware and transport. It must provide a recognizable,
-   ordered response boundary that cannot be mistaken for a delayed reply or
-   unsolicited report, move no axis, and change no coordinate offsets. Keep
-   normal commands and new jog input fenced until recovery and status are
-   confirmed. If that exchange is unsupported or inconclusive and the old
-   reply still cannot be accounted for, report recovery unconfirmed: explicit
-   Reset through the existing startup-and-status barrier remains a last resort.
-   Never reset, unlock, home, or replay automatically.
+The diagram shows one possible ordering for an interrupted line. If the
+reply arrives first, the session can account for the line while the axes
+are still decelerating. Neither ordering provides a physical stop guarantee.
 
-This can reuse the existing pending slot, abandonment, writer serialization,
-epoch/operation ownership, status observation, and explicit reset mechanisms.
-The scoped jog-stop barrier can follow general Stop's admission-before-writer
-pattern without reusing its confirmation semantics. A generic realtime bypass
-or new command queue is not required. See the pinned
-[session writer and admission](https://github.com/skasti/grbl-commander/blob/e9cff90bb2acd5d0850c37b887a0c9be681b68c4/infrastructure/src/main/kotlin/no/grblcommander/machine/session/GrblMachineSession.kt#L146-L201)
-and [acknowledgment and abandonment](https://github.com/skasti/grbl-commander/blob/e9cff90bb2acd5d0850c37b887a0c9be681b68c4/infrastructure/src/main/kotlin/no/grblcommander/machine/session/GrblMachineSession.kt#L779-L824)
-paths. Existing firmware Stop has its own `[MSG:Stop]` confirmation and
-effects. Do not infer that marker for jog cancel or substitute general Stop
-for it.
+## Agreed MVP contract
+
+The session uses its existing [reply correlation rules](../grbl-session.md#alarms-and-command-correlation).
+It can consume a delayed reply without requiring another Idle report after
+that reply. No read-only exchange has been verified to recover a lost reply.
+The status query observes machine state and cannot replace a missing line
+result. General Stop has separate effects and its own confirmation protocol.
+
+The planned core handler in [#158](https://github.com/skasti/grbl-commander/issues/158)
+owns the gesture and exclusive reservation. It discards unsent input on
+stop and checks eligibility before requesting further motion. Sending a
+cancel byte while an unrelated line is in flight risks losing that line's
+input even if the latest status is Idle.
 
 ## Verification status and next tests
 
@@ -175,25 +114,14 @@ Receipt of `ok` also does not prove that a jog entered the planner: the
 [simulator's core parser](https://github.com/grblHAL/core/blob/23bf87570365a8daa33a735a98d42808a3266dbb/gcode.c#L4089-L4095)
 can report success for a line whose pending jog was not admitted.
 
-This probe did not test the application recovery handshake or run on physical
-hardware. The checked-in simulator Stop case exercises general Stop, not jog
-cancellation. The checked-in session tests cover queued cancellation and
-response draining, not the combined jog-stop barrier.
+The [session tests](../../infrastructure/src/test/kotlin/no/grblcommander/machine/session/GrblMachineSessionJogTest.kt)
+use a controlled transport to cover queued jogs and delayed or missing
+replies. The [TCP simulator test](../../infrastructure/src/simulatorTest/kotlin/no/grblcommander/machine/GrblHalSimulatorTest.kt)
+cancels after two acknowledged moves, observes Idle and checks the G54
+offset, modal state and absence of a reset.
 
-- Controlled transport in [#159](https://github.com/skasti/grbl-commander/issues/159):
-  hold the writer, cancel before/after admission, and model a permanently lost
-  result and late old results on both sides of the cancel write. Assert that
-  an Idle report without a drained slot never opens ordinary admission, a new
-  ordinary request never consumes an old result, and that reset/session
-  replacement retire the old epoch without replay. Verify that cancel does not
-  wait for the ordinary-command mutex and that candidate recovery rejects late
-  replies, unsolicited lookalike reports, and unanswered probes. Cover write
-  rejection, uncertain write, and a temporarily blocked or slow writer.
-- Simulator: confirm the post-acknowledgment case over loopback and add a
-  deterministic transport fixture for the lost-reply case; do not rely on
-  racing two writes over loopback to produce the early cancellation window.
-- Physical verification in [#164](https://github.com/skasti/grbl-commander/issues/164):
-  confirm the actual FlexiHAL build, active transport and testable stop boundary
-  under the repository's [hardware verification strategy](../testing.md#verification-strategy).
-  The simulator cannot establish transport-specific behavior or physical
-  deceleration. The UI is not an emergency-stop system.
+[Hardware verification in #164](https://github.com/skasti/grbl-commander/issues/164)
+remains separate. Record the actual FlexiHAL build, driver and transport
+under the [hardware verification strategy](../testing.md#verification-strategy).
+The simulator cannot establish physical deceleration or the behavior of a
+specific installation. The UI is not an emergency-stop system.
