@@ -89,8 +89,9 @@ internal class DefaultJogHandler(
             if (timeout != null) return
             if (fast) {
                 discardPending()
-                dispatch(target, request, continuous = true, epoch = epoch)
+                // An undispatched jog can be rejected before dispatch returns.
                 timeout = monitorPulses(PulseWindow.timeout(interval))
+                dispatch(target, request, continuous = true, epoch = epoch)
             } else {
                 // Keep the existing FIFO when full. Never suspend the input caller.
                 if (pending.trySend(Pulse(source, pulses.lastPulse)).isFailure) return
@@ -177,16 +178,20 @@ internal class DefaultJogHandler(
             val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
             request.copy(distanceMm = distance.withSign(request.distanceMm))
         } else request
-        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (continuous) renewal = coroutineContext[Job]
             do {
-                sendMove(target, move, epoch)?.let {
-                    error.value = it
+                sendMove(target, move, epoch)?.let { failure ->
+                    synchronized(gate) {
+                        if (continuous && renewal !== coroutineContext[Job]) return@launch
+                        if (continuous && failure.reason == Reason.REJECTED) stopInput()
+                        error.value = failure
+                    }
                     return@launch
                 }
                 if (continuous) delay(segmentDuration)
             } while (continuous && enabled && target.normalCommandEpoch == epoch)
         }
-        if (continuous) renewal = job
     }
 
     override fun jogCancel() {

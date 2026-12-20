@@ -87,6 +87,13 @@ before checking again. Expiry requests cancellation even during a pending
 jog reply. Reversal, cancellation and disconnect stop the monitor and
 segment renewal and clear the pulse history.
 
+If the controller rejects a continuous jog segment, the handler stops
+renewal, cancels the inactivity timer and clears pulse history locally.
+It preserves the rejection without sending Jog Cancel. Earlier accepted
+segments may still be moving. The next pulse starts a fresh sequence with
+one incremental step. Further pulses can trigger continuous jogging again
+without waiting for the old deadline.
+
 ### Outcomes
 
 Observe `jogging.failure` for `ControllerActionException` with reason

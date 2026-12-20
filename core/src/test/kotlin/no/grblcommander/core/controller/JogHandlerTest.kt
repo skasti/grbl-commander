@@ -259,6 +259,43 @@ class JogHandlerTest {
         assertNull(jog.failure.value)
     }
 
+    @Test fun `immediate rejection of continuous pulses survives the inactivity deadline without cancel`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        s.errorCode = 15
+        jog.pulse(1)
+        advanceTimeBy(1.seconds)
+        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(0, s.cancels)
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+    }
+
+    @Test fun `pulses restart after a delayed rejection before the old deadline`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        s.errorCode = 15
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+
+        s.errorCode = null
+        jog.pulse(1)
+        advanceTimeBy(5.milliseconds)
+        jog.pulse(1)
+        advanceTimeBy(40.milliseconds)
+        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distanceMm })
+        assertNull(jog.failure.value)
+        assertEquals(0, s.cancels)
+        advanceTimeBy(20.milliseconds)
+        assertEquals(1, s.cancels)
+    }
+
     @Test fun `deadline expires without another pulse even during a slow reply`() = scenario { _, s, jog ->
         s.reply = CompletableDeferred()
         for ((step, feed, timeout) in listOf(Triple(0.1f, 600f, 50L), Triple(1f, 1200f, 100L), Triple(10f, 600f, 200L))) {
