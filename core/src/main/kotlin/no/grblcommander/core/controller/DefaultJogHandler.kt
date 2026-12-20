@@ -3,15 +3,20 @@ package no.grblcommander.core.controller
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.session.JogRequest
+import no.grblcommander.machine.session.RealtimeCommand
 
 internal class DefaultJogHandler(
     private val controller: Controller,
     private val gate: Any,
     private val now: () -> Instant,
+    private val scope: CoroutineScope,
     clock: TimeSource = TimeSource.Monotonic,
 ) : JogHandler {
     private val origin = clock.markNow()
@@ -103,9 +108,11 @@ internal class DefaultJogHandler(
     }
 
     override fun jogCancel() {
-        synchronized(gate) {
-            clearHistory()
-            active?.cancelJog()
+        synchronized(gate) { clearHistory() }
+        // Capture the current session before returning to the caller, including when no jog is tracked.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = controller.sendRealtime(RealtimeCommand.JOG_CANCEL)
+            error.value = ControllerActionException.from(result)
         }
     }
 

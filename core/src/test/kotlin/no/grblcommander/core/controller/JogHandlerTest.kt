@@ -87,7 +87,7 @@ class JogHandlerTest {
         val session = Session()
         try {
             controller.connect(session)
-            val handler = DefaultJogHandler(controller, Any(), { Instant.EPOCH }, testScheduler.timeSource)
+            val handler = DefaultJogHandler(controller, Any(), { Instant.EPOCH }, this, testScheduler.timeSource)
             block(controller, session, handler)
         } finally {
             controller.close()

@@ -99,7 +99,7 @@ internal class JogOperation(
             do {
                 currentCoroutineContext().ensureActive()
                 if (stopping || expired()) {
-                    stopped(null)
+                    cancelAtSession(session, epoch)
                     return
                 }
                 val snapshot = session.state.value
@@ -120,6 +120,12 @@ internal class JogOperation(
         }
     }
 
+    private suspend fun cancelAtSession(session: MachineSession, epoch: Long) {
+        val result = session.jogCancel(epoch)
+        cancellation.complete(result)
+        stopped(ControllerActionException.from(result))
+    }
+
     /** Keep the session's pending jog alive until jogCancel has invalidated it. */
     private suspend fun move(session: MachineSession, epoch: Long): Boolean = supervisorScope {
         val completed = async(start = CoroutineStart.UNDISPATCHED) {
@@ -131,9 +137,7 @@ internal class JogOperation(
         try {
             select {
                 stop.onAwait {
-                    val result = session.jogCancel(epoch)
-                    cancellation.complete(result)
-                    stopped(ControllerActionException.from(result))
+                    cancelAtSession(session, epoch)
                     false
                 }
                 completed.onAwait { true }

@@ -247,7 +247,7 @@ class DefaultController(
         }
     }
 
-    override val jogging: JogHandler = DefaultJogHandler(this, gate, now)
+    override val jogging: JogHandler = DefaultJogHandler(this, gate, now, scope)
 
     override val home = manualAction("\$H") { manualReady(it) && !it.inState(ControllerStateType.CHECK) }
     override val unlock = manualAction("\$X", ::manualReady)
@@ -358,9 +358,15 @@ class DefaultController(
     override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome = when (command) {
         RealtimeCommand.SOFT_RESET -> realtimeRequest { synchronized(gate) { connectedEntry().session }.reset() }
         RealtimeCommand.CYCLE_START -> requestCycleStart()
-        RealtimeCommand.JOG_CANCEL -> {
-            val jog = active.value as? JogOperation
-            if (jog == null) RealtimeOutcome.Unavailable("No active jog") else jog.cancelAndAwait()
+        RealtimeCommand.JOG_CANCEL -> realtimeRequest {
+            val (operation, session) = synchronized(gate) {
+                active.value to connectedEntry().session
+            }
+            when (operation) {
+                is JogOperation -> operation.cancelAndAwait()
+                null -> session.jogCancel()
+                else -> RealtimeOutcome.Unavailable("Another operation owns the session")
+            }
         }
         else -> realtimeRequest {
             val session = synchronized(gate) {
