@@ -199,14 +199,18 @@ image pixels. It uses the same decoded RGBA comparison and matching
 volatile masks as review selection, against the main baseline in that
 published asset snapshot. Connected 8×8-pixel tiles containing differing
 pixels are grouped into tight bounding rectangles for inspection; a
-rectangle can enclose unchanged pixels. A size change outlines the entire
-current image. New and unchanged captures have empty bounds and no preview.
+rectangle can enclose unchanged pixels. A size change records the entire
+current image as changed. New and unchanged captures have empty bounds and no preview.
 
 If the capture has changed regions, its **View changed regions** link opens
-the red-outline copy at `<scenario>/changed/<width>x<height>.png`, using
-the same immutable asset commit as the ordinary image. A selected scenario
-can have links for one resolution but not another. These copies and the
-changes metadata are diagnostics only, not comparison inputs.
+a single comparison PNG at `<scenario>/changed/<width>x<height>.png`, with
+**Before (main)** above **After (PR)**. Each screenshot retains its original
+pixel dimensions, with identical red rectangles on both for same-size
+captures. If image dimensions differ, both full images are outlined without
+rescaling; the metadata still records current-image coordinates. The link
+uses the same immutable asset commit as the ordinary image. A selected
+scenario can have links for one resolution but not another. These copies
+and the changes metadata are diagnostics only, not comparison inputs.
 
 ### Volatile content
 

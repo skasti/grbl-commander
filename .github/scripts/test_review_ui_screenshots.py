@@ -13,7 +13,7 @@ except ImportError as error:
     raise unittest.SkipTest("Pillow is installed by the dedicated screenshot-tool CI job") from error
 from review_ui_screenshots import GitHub, MARKER, changed_preview_path, render, select, upsert, volatile_preview_path
 from render_volatile_screenshots import render_volatile_previews
-from render_changed_screenshots import render_changed_previews
+from render_changed_screenshots import PREVIEW_HEADER_HEIGHT, render_changed_previews
 
 
 class SelectionTests(unittest.TestCase):
@@ -163,18 +163,27 @@ class SelectionTests(unittest.TestCase):
             for point in [(12, 13), (100, 100), (109, 105), (500, 300)]:
                 self.changed_pixel(current, point)
             content = current.read_bytes()
+            baseline_content = baseline.read_bytes()
             render_changed_previews(self.current, self.baseline)
             self.assertEqual(current.read_bytes(), content)
+            self.assertEqual(baseline.read_bytes(), baseline_content)
             self.assertEqual(json.loads(current.with_suffix('.changes.json').read_text()), {
                 'status': 'changed', 'changedBounds': [[100, 100, 110, 106], [500, 300, 501, 301]],
             })
             with Image.open(changed_preview_path(current)) as preview:
-                self.assertEqual(preview.size, dimensions)
-                for point in [(100, 100), (109, 105), (500, 300)]:
-                    self.assertEqual(preview.getpixel(point), (255, 0, 0, 255))
-                self.assertEqual(preview.getpixel((12, 13)), (0, 0, 255, 255))
-                self.assertEqual(preview.getpixel((110, 100)), (255, 255, 255, 255))
-                self.assertEqual(preview.getpixel((101, 101)), (255, 255, 255, 255))
+                width, height = dimensions
+                before_y = PREVIEW_HEADER_HEIGHT
+                after_y = height + 2 * PREVIEW_HEADER_HEIGHT
+                self.assertEqual(preview.size, (width, 2 * height + 2 * PREVIEW_HEADER_HEIGHT))
+                for offset in (before_y, after_y):
+                    for x, y in [(100, 100), (109, 105), (500, 300)]:
+                        self.assertEqual(preview.getpixel((x, y + offset)), (255, 0, 0, 255))
+                    self.assertEqual(preview.getpixel((110, 100 + offset)), (255, 255, 255, 255))
+                    self.assertEqual(preview.getpixel((101, 101 + offset)), (255, 255, 255, 255))
+                # The unframed, masked pixel reveals the actual before and after
+                # content and verifies which screenshot occupies each panel.
+                self.assertEqual(preview.getpixel((12, 13 + before_y)), (255, 255, 255, 255))
+                self.assertEqual(preview.getpixel((12, 13 + after_y)), (0, 0, 255, 255))
         self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
 
     def test_changed_metadata_handles_new_unchanged_dimensions_and_alpha_only(self):
@@ -200,6 +209,22 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(json.loads(image.with_suffix('.changes.json').read_text()),
                                  {'status': status, 'changedBounds': bounds})
                 self.assertEqual(changed_preview_path(image).is_file(), bool(bounds))
+
+    def test_size_change_outlines_each_image_at_its_own_resolution(self):
+        self.image(self.baseline, dimensions=(64, 48), color='white')
+        after = self.image(self.current, dimensions=(48, 64), color='blue')
+        render_changed_previews(self.current, self.baseline)
+        self.assertEqual(json.loads(after.with_suffix('.changes.json').read_text()), {
+            'status': 'dimensions-changed', 'changedBounds': [[0, 0, 48, 64]],
+        })
+        with Image.open(changed_preview_path(after)) as preview:
+            before_y = PREVIEW_HEADER_HEIGHT
+            after_y = 48 + 2 * PREVIEW_HEADER_HEIGHT
+            self.assertEqual(preview.size, (64, 48 + 64 + 2 * PREVIEW_HEADER_HEIGHT))
+            for x, y in [(0, before_y), (63, before_y + 47), (0, after_y), (47, after_y + 63)]:
+                self.assertEqual(preview.getpixel((x, y)), (255, 0, 0, 255))
+            self.assertEqual(preview.getpixel((30, before_y + 30)), (255, 255, 255, 255))
+            self.assertEqual(preview.getpixel((30, after_y + 30)), (0, 0, 255, 255))
 
     def test_changed_preview_respects_opt_out_missing_and_moved_mask_metadata(self):
         current = self.image(self.current, color='white')

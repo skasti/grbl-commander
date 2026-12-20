@@ -4,12 +4,13 @@ import argparse
 import json
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from review_ui_screenshots import changed_preview_path, images, pixel_difference
 
 # Group nearby changed pixels (e.g. letters in a word) instead of outlining every glyph.
 TILE_SIZE = 8
+PREVIEW_HEADER_HEIGHT = 36
 
 
 def changed_regions(difference):
@@ -47,6 +48,32 @@ def changed_regions(difference):
     return sorted(regions)
 
 
+def comparison_preview(baseline, current, bounds, dimensions_changed):
+    """Stack full-resolution before/after images with corresponding outlines."""
+    with Image.open(baseline) as original:
+        before = original.convert("RGBA")
+    with Image.open(current) as original:
+        after = original.convert("RGBA")
+
+    result = Image.new("RGBA", (max(before.width, after.width),
+                                before.height + after.height + 2 * PREVIEW_HEADER_HEIGHT),
+                       (24, 32, 44, 255))
+    draw = ImageDraw.Draw(result)
+    font = ImageFont.load_default(size=20)
+    y = 0
+    for label, image in [("Before (main)", before), ("After (PR)", after)]:
+        draw.text((12, y + PREVIEW_HEADER_HEIGHT // 2), label, font=font,
+                  fill="white", anchor="lm")
+        y += PREVIEW_HEADER_HEIGHT
+        result.paste(image, (0, y))
+        # Images with different dimensions have no corresponding pixel grid.
+        regions = [(0, 0, image.width, image.height)] if dimensions_changed else bounds
+        for left, top, right, bottom in regions:
+            draw.rectangle((left, y + top, right - 1, y + bottom - 1), outline=(255, 0, 0, 255))
+        y += image.height
+    return result
+
+
 def render_changed_previews(current, baseline):
     reference = images(baseline)
     for path, image in images(current).items():
@@ -68,13 +95,8 @@ def render_changed_previews(current, baseline):
         if not bounds:
             preview.unlink(missing_ok=True)
             continue
-        with Image.open(image) as original:
-            annotated = original.convert("RGBA")
-        draw = ImageDraw.Draw(annotated)
-        for left, top, right, bottom in bounds:
-            draw.rectangle((left, top, right - 1, bottom - 1), outline=(255, 0, 0, 255))
         preview.parent.mkdir(exist_ok=True)
-        annotated.save(preview)
+        comparison_preview(reference[path], image, bounds, status == "dimensions-changed").save(preview)
 
 
 if __name__ == "__main__":
