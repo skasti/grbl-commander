@@ -177,15 +177,34 @@ class SelectionTests(unittest.TestCase):
                 after_y = height + 2 * PREVIEW_HEADER_HEIGHT
                 self.assertEqual(preview.size, (width, 2 * height + 2 * PREVIEW_HEADER_HEIGHT))
                 for offset in (before_y, after_y):
-                    for x, y in [(100, 100), (109, 105), (500, 300)]:
+                    for x, y in [(96, 96), (113, 109), (496, 296), (504, 304)]:
                         self.assertEqual(preview.getpixel((x, y + offset)), (255, 0, 0, 255))
-                    self.assertEqual(preview.getpixel((110, 100 + offset)), (255, 255, 255, 255))
+                    self.assertEqual(preview.getpixel((114, 100 + offset)), (255, 255, 255, 255))
                     self.assertEqual(preview.getpixel((101, 101 + offset)), (255, 255, 255, 255))
+                # Padding leaves the differing pixels visible in both panels.
+                self.assertEqual(preview.getpixel((100, 100 + before_y)), (255, 255, 255, 255))
+                self.assertEqual(preview.getpixel((100, 100 + after_y)), (0, 0, 255, 255))
                 # The unframed, masked pixel reveals the actual before and after
                 # content and verifies which screenshot occupies each panel.
                 self.assertEqual(preview.getpixel((12, 13 + before_y)), (255, 255, 255, 255))
                 self.assertEqual(preview.getpixel((12, 13 + after_y)), (0, 0, 255, 255))
         self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
+
+    def test_changed_preview_clips_padding_to_each_image(self):
+        current = self.image(self.current, dimensions=(32, 32), color='white')
+        self.image(self.baseline, dimensions=(32, 32), color='white')
+        self.changed_pixel(current, (0, 0))
+        self.changed_pixel(current, (31, 31))
+        render_changed_previews(self.current, self.baseline)
+        self.assertEqual(json.loads(current.with_suffix('.changes.json').read_text()), {
+            'status': 'changed', 'changedBounds': [[0, 0, 1, 1], [31, 31, 32, 32]],
+        })
+        with Image.open(changed_preview_path(current)) as preview:
+            for offset in (PREVIEW_HEADER_HEIGHT, 32 + 2 * PREVIEW_HEADER_HEIGHT):
+                for x, y in [(0, 0), (4, 4), (27, 27), (31, 31)]:
+                    self.assertEqual(preview.getpixel((x, y + offset)), (255, 0, 0, 255))
+                self.assertEqual(preview.getpixel((5, offset)), (255, 255, 255, 255))
+                self.assertEqual(preview.getpixel((0, offset - 1)), (24, 32, 44, 255))
 
     def test_changed_metadata_handles_new_unchanged_dimensions_and_alpha_only(self):
         new = self.image(self.current, 'new')
@@ -267,10 +286,13 @@ class SelectionTests(unittest.TestCase):
             if size == '1680x1050.png':
                 self.changed_pixel(current, (2, 1))
         self.image(self.current, 'new')
+        source = 'app-desktop/src/test/kotlin/ModifiedTest.kt'
+        (self.current / 'scenario/capture-source.txt').write_text(source + '\n')
         render_volatile_previews(self.current)
         render_changed_previews(self.current, self.baseline)
-        body = render(self.current, self.baseline, set(), 'o/r', 'asset-sha', 36, (1, 1))
+        body = render(self.current, self.baseline, {source}, 'o/r', 'asset-sha', 36, (1, 1))
         expanded, collapsed = body.split('<details><summary>Other resolutions</summary>')
+        self.assertIn('scenario — changed, test-modified', expanded)
         self.assertNotIn('View changed regions', expanded)
         self.assertIn('[View volatile regions](https://raw.githubusercontent.com/o/r/asset-sha/36/scenario/volatile/1680x1050.png) · '
                       '[View changed regions](https://raw.githubusercontent.com/o/r/asset-sha/36/scenario/changed/1680x1050.png)', collapsed)
@@ -290,6 +312,22 @@ class SelectionTests(unittest.TestCase):
                     self.mask(current, metadata)
                 render_volatile_previews(self.current)
                 self.assertFalse(volatile_preview_path(current).exists())
+
+    def test_test_modified_only_includes_volatile_preview_links(self):
+        source = 'app-desktop/src/test/kotlin/ModifiedTest.kt'
+        for size in ['1024x720.png', '1680x1050.png']:
+            current = self.image(self.current, size=size)
+            self.image(self.baseline, size=size)
+            self.mask(current, [[0, 0, 1, 1]])
+            self.changed_pixel(current, (0, 0))
+        (self.current / 'scenario/capture-source.txt').write_text(source + '\n')
+        render_volatile_previews(self.current)
+        render_changed_previews(self.current, self.baseline)
+        body = render(self.current, self.baseline, {source}, 'o/r', 'asset-sha', 36, (1, 1))
+        self.assertIn('scenario — test-modified', body)
+        self.assertNotIn('View changed regions', body)
+        for size in ['1024x720.png', '1680x1050.png']:
+            self.assertIn(f'[View volatile regions](https://raw.githubusercontent.com/o/r/asset-sha/36/scenario/volatile/{size})', body)
 
     def test_changed_test_ownership_includes_unchanged_pixels(self):
         self.image(self.current)

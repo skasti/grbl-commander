@@ -11,6 +11,7 @@ from review_ui_screenshots import changed_preview_path, images, pixel_difference
 # Group nearby changed pixels (e.g. letters in a word) instead of outlining every glyph.
 TILE_SIZE = 8
 PREVIEW_HEADER_HEIGHT = 36
+PREVIEW_PADDING = 4
 
 
 def changed_regions(difference):
@@ -69,7 +70,13 @@ def comparison_preview(baseline, current, bounds, dimensions_changed):
         # Images with different dimensions have no corresponding pixel grid.
         regions = [(0, 0, image.width, image.height)] if dimensions_changed else bounds
         for left, top, right, bottom in regions:
-            draw.rectangle((left, y + top, right - 1, y + bottom - 1), outline=(255, 0, 0, 255))
+            # Pad the diagnostic outline without changing the measured bounds.
+            draw.rectangle((
+                max(0, left - PREVIEW_PADDING),
+                y + max(0, top - PREVIEW_PADDING),
+                min(image.width, right + PREVIEW_PADDING) - 1,
+                y + min(image.height, bottom + PREVIEW_PADDING) - 1,
+            ), outline=(255, 0, 0, 255))
         y += image.height
     return result
 

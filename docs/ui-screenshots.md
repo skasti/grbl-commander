@@ -206,11 +206,16 @@ If the capture has changed regions, its **View changed regions** link opens
 a single comparison PNG at `<scenario>/changed/<width>x<height>.png`, with
 **Before (main)** above **After (PR)**. Each screenshot retains its original
 pixel dimensions, with identical red rectangles on both for same-size
-captures. If image dimensions differ, both full images are outlined without
+captures. Outlines have four pixels of padding, clipped to the image edges,
+so the differing pixels remain visible wherever possible; the recorded bounds
+remain tight. If image dimensions differ, both full images are outlined without
 rescaling; the metadata still records current-image coordinates. The link
 uses the same immutable asset commit as the ordinary image. A selected
-scenario can have links for one resolution but not another. These copies
-and the changes metadata are diagnostics only, not comparison inputs.
+scenario can have links for one resolution but not another. Diagnostic links
+are included wherever the respective preview exists, including scenarios
+selected because their capture test was modified. A test-modified capture
+with no pixel differences outside its masks has no changed-region preview.
+These copies and the changes metadata are diagnostics only, not comparison inputs.
 
 ### Volatile content
 
