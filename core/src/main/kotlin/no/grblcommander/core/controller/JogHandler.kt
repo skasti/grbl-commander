@@ -5,6 +5,9 @@ import no.grblcommander.machine.session.JogRequest
 
 /** Manual motion inputs. Distances are millimetres and feed is millimetres per minute. */
 interface JogHandler {
+    /** True in Idle, Jog and Tool, independently of any active operation. */
+    val enabled: Boolean
+
     /** Last admission or execution failure. A new accepted request clears it. */
     val failure: StateFlow<ControllerActionException?>
 

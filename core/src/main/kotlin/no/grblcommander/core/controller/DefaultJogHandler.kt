@@ -1,31 +1,43 @@
 package no.grblcommander.core.controller
 
-import java.time.Instant
-import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.ControllerActionException.Reason
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest
-import no.grblcommander.machine.session.RealtimeCommand
+import no.grblcommander.machine.session.MachineSession
+import no.grblcommander.machine.session.RealtimeOutcome
+
+private val segmentDuration = 200.milliseconds
 
 internal class DefaultJogHandler(
-    private val controller: Controller,
-    private val gate: Any,
-    private val now: () -> Instant,
     private val scope: CoroutineScope,
+    private val gate: Any,
+    private val session: () -> MachineSession?,
     clock: TimeSource = TimeSource.Monotonic,
 ) : JogHandler {
     private val origin = clock.markNow()
     private val pulses = PulseWindow()
     private var previous: JogRequest? = null
-    private var identity: Controller.SessionIdentity? = null
-    private var epoch = 0L
+    private var renewal: Job? = null
+    private var timeout: Job? = null
     private val error = MutableStateFlow<ControllerActionException?>(null)
     override val failure = error.asStateFlow()
+
+    override val enabled: Boolean
+        get() = synchronized(gate) {
+            session()?.state?.value?.inState(
+                ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL,
+            ) == true
+        }
 
     override var stepLength = 0.001f
         set(value) {
@@ -39,84 +51,92 @@ internal class DefaultJogHandler(
             field = value
         }
 
-    private val active get() = controller.activeOperation.value as? JogOperation
-
     override fun step(length: Float, axis: JogRequest.Axis, feedRate: Float, continuous: Boolean) {
         val request = request(length, axis, feedRate)
         synchronized(gate) {
-            clearHistory()
-            if (busy(request)) return
-            start(request, continuous, null)
+            stopInput()
+            dispatch(inputSession() ?: return, request, continuous)
         }
     }
 
     override fun pulse(direction: Int) {
         require(direction == 1 || direction == -1)
         synchronized(gate) {
+            val target = inputSession() ?: return
             val request = request(direction * stepLength, axis, feedRate)
-            val current = active
-            if (current != null && (!current.fromPulses || current.request != request || current.stopping)) {
-                busy(request)
-                return
+            if (previous != request) {
+                if (timeout != null) return jogCancel()
+                stopInput()
+                previous = request
             }
-            val currentEpoch = controller.state.value.commandEpoch
-            if (previous != request || identity != controller.sessionIdentity.value || epoch != currentEpoch) {
-                clearHistory()
-            }
-            epoch = currentEpoch
-            previous = request
-            identity = controller.sessionIdentity.value
-            val arrival = origin.elapsedNow()
             val interval = PulseWindow.interval(stepLength, feedRate)
-            val fast = pulses.record(arrival, interval)
-            val deadline = arrival + PulseWindow.timeout(interval)
-            if (current == null) {
-                start(request, false, if (fast) deadline else null, fromPulses = true)
-            } else if (fast || current.deadline.value != null) {
-                current.renew(arrival, deadline)
+            val fast = pulses.record(origin.elapsedNow(), interval)
+            if (!fast && timeout == null) return dispatch(target, request, continuous = false)
+            if (timeout == null) dispatch(target, request, continuous = true)
+            timeout?.cancel()
+            timeout = scope.launch {
+                delay(PulseWindow.timeout(interval))
+                synchronized(gate) {
+                    if (timeout === coroutineContext[Job]) jogCancel()
+                }
             }
-            // At capacity ticks update cadence only. Never enqueue displacement.
         }
     }
 
     private fun request(length: Float, axis: JogRequest.Axis, feed: Float) =
         JogRequest(axis, length.toString().toDouble(), feed.toString().toDouble())
 
-    private fun busy(request: JogRequest): Boolean {
-        val current = active ?: return false
-        if (current.request.axis != request.axis ||
-            (current.request.distanceMm < 0) != (request.distanceMm < 0)
-        ) jogCancel()
-        error.value = ControllerActionException(Reason.NOT_SENT, "Jog already active")
-        return true
+    private fun inputSession(): MachineSession? {
+        if (enabled) return session()
+        stopInput()
+        error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
+        return null
     }
 
-    private fun start(request: JogRequest, continuous: Boolean, deadline: Duration?, fromPulses: Boolean = false) {
+    private fun dispatch(target: MachineSession, request: JogRequest, continuous: Boolean) {
         error.value = null
-        val operation = JogOperation(request, continuous, fromPulses, deadline, origin, now) { failure ->
-            synchronized(gate) {
-                clearHistory()
-                error.value = failure
+        val move = if (continuous) {
+            val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
+            request.copy(distanceMm = Math.copySign(distance, request.distanceMm))
+        } else request
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                do {
+                    val reply = target.jog(move)
+                    if (!reply.accepted) {
+                        error.value = ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
+                        return@launch
+                    }
+                    if (continuous) delay(segmentDuration)
+                } while (continuous && enabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error.value = ControllerActionException(Reason.UNCONFIRMED, failure.message ?: "Jog interrupted", failure)
             }
         }
-        try {
-            controller.run(operation)
-        } catch (failure: IllegalStateException) {
-            clearHistory()
-            error.value = ControllerActionException(Reason.NOT_SENT, failure.message ?: "Jog unavailable", failure)
-        }
+        if (continuous) renewal = job
     }
 
     override fun jogCancel() {
-        synchronized(gate) { clearHistory() }
-        // Capture the current session before returning to the caller, including when no jog is tracked.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val result = controller.sendRealtime(RealtimeCommand.JOG_CANCEL)
-            error.value = ControllerActionException.from(result)
+            error.value = ControllerActionException.from(cancel())
         }
     }
 
-    private fun clearHistory() {
+    suspend fun cancel(): RealtimeOutcome {
+        val target = synchronized(gate) {
+            stopInput()
+            session()
+        }
+        return target?.jogCancel() ?: RealtimeOutcome.Unavailable("No controller connected")
+    }
+
+    fun stopInput() {
+        timeout?.cancel()
+        timeout = null
+        renewal?.cancel()
+        renewal = null
         previous = null
         pulses.clear()
     }

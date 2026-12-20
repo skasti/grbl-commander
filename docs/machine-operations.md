@@ -6,7 +6,7 @@ Future workflows can represent homing, probing, controller-hosted
 program execution and other controller work through an operation. They can
 use completion criteria appropriate to the work involved. The [desktop Manual
 workspace](ui-layout.md#operator-interaction-and-modes) displays controller
-observations and local jog setup; it does not dispatch jog operations.
+observations and local jog setup; it does not dispatch jog requests.
 [Program and MDI](programs-macros-tools.md#editor-execution) use line-based
 operations.
 
@@ -41,23 +41,23 @@ The application must call `jogCancel()` on release, focus loss or interruption
 of the input that owns motion. An explicit continuous request has no pulse
 deadline. The desktop Manual workspace does not dispatch these requests yet.
 
-### Admission and displacement
+### Session access
 
-A `JogOperation` holds the [Controller reservation](controller.md) across
-moves and cancellation. Each dispatch requires fresh, synchronized Idle,
-no alarm or reset, the original command epoch and an axis reported by the
-session. One move can be outstanding, including time awaiting its reply.
-A successor requires both acceptance and a later Idle report. A finite
-request uses the requested distance. Each continuous segment covers 200 ms
-of travel at the selected feed (2 mm at 600 mm/min). Acceleration and the
-wait for Idle can cause pauses. The duration limits requested distance and
-does not bound physical stopping time.
+`jogging.enabled` is true exactly when the reported state is Idle, Jog or
+Tool. This matches the jog states in [upstream grblHAL](https://github.com/grblHAL/core/blob/bf39ad2/system.c#L242)
+and the [FlexiHAL fork](https://github.com/skasti/grblHal-core/blob/e22aa46/system.c#L180).
+Steps and pulses use this flag. Jog Cancel is independent of it.
 
-At capacity, matching pulses update cadence without queuing more distance.
-Reversing while active stops the old direction. Send fresh input after the
-stop to move in the opposite direction. A conflicting operation retains
-ownership. Feed Hold ends renewal, and session replacement cannot transfer
-a jog to the new session.
+The handler calls [MachineSession.jog and jogCancel](grbl-session.md#jogging-and-cancellation)
+directly. A program retains its operation during a manual tool change.
+The operator can request another move in Jog or on return to Tool without
+waiting for Idle. The session handles command ordering and reply correlation.
+
+A finite step forwards the signed displacement. Continuous input requests
+200 ms of travel at the selected feed per segment (2 mm at 600 mm/min).
+After acceptance the handler delays 200 ms before requesting the next
+segment while enabled. This pacing does not establish physical completion
+or bound braking distance.
 
 ### Pulse cadence
 
@@ -66,27 +66,16 @@ times. With at least two ticks, enter continuous mode when the mean interval
 is at most `60 × stepLength / feedRate` seconds. In continuous pulse mode,
 each tick renews a deadline of twice that nominal interval, clamped to
 50–200 ms. Expiry requests cancellation even if no further calls arrive.
-Reversal, cancellation and inactivity clear the history. A new operation
-cannot inherit a prior timer.
+Reversal, cancellation and inactivity clear the history. Disconnecting stops renewal and clears pending timers.
 
 ### Outcomes
 
 Observe `jogging.failure` for `ControllerActionException` with reason
-`NOT_SENT`, `REJECTED` or `UNCONFIRMED`. An accepted request clears
-the previous failure. Both `jogging.jogCancel()` and
-`Controller.sendRealtime(JOG_CANCEL)` stop an active jog, including one
-waiting for its first dispatch. Concurrent stops of that jog share its
-cancellation. Without an active operation, requests go directly to the
-connected session, even if the latest report is Idle.
-
-A different operation holds exclusive access to its outstanding line.
-The Controller returns `Unavailable` in that case because
-[Jog Cancel can discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
-Jog Cancel targets jog motion only. It cannot replace a physical emergency stop.
-
-The [session cancellation result](grbl-session.md#jogging-and-cancellation)
-is independent of ordinary reply correlation. Admission checks still apply
-after success. No old input is replayed when a reply arrives late.
+`NOT_SENT`, `REJECTED` or `UNCONFIRMED`. Both `jogging.jogCancel()` and
+`Controller.sendRealtime(JOG_CANCEL)` stop renewal and request cancellation
+from the session, including when no local jog is tracked.
+Use Jog Cancel only for jogging because firmware can
+[discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 
 ## Operator interaction
 
