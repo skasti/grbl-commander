@@ -32,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.noPostConnectActions
@@ -47,6 +48,49 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class ManualModeTest {
+    @Test
+    fun audioRunsOnlyWhileManualIsActiveAndUncovered() = runAtScreenshotSizes(capture = false) { _ ->
+        ControllerFixture().use { fixture ->
+            val starts = mutableListOf<MpgTickAudio>()
+            var stops = 0
+            val manual = ScreenStack(ManualMode(fixture.controller, playAudio = { mixer ->
+                starts.add(mixer)
+                try {
+                    awaitCancellation()
+                } finally {
+                    stops++
+                }
+            }))
+            fun emptyStack() = ScreenStack(object : Screen<Unit>(Unit) {
+                @Composable override fun Content() {}
+            })
+            val other = emptyStack()
+            val dialog = emptyStack()
+            var active by mutableStateOf(other)
+            var overlay by mutableStateOf<ScreenStack?>(null)
+            setContent { ScreenStackHost(listOf(other, manual), active, overlay = overlay) }
+            runOnIdle {
+                assertTrue(starts.isEmpty())
+                active = manual
+            }
+            runOnIdle {
+                starts.single().pulse()
+                overlay = dialog
+            }
+            runOnIdle {
+                assertEquals(1, stops)
+                assertTrue(starts.single().nextBlock().all { it == 0.toByte() })
+                overlay = null
+            }
+            runOnIdle {
+                assertEquals(2, starts.size)
+                assertTrue(starts.first() === starts.last())
+                active = other
+            }
+            runOnIdle { assertEquals(2, stops) }
+        }
+    }
+
     @Test
     fun simultaneousPulsesMixWithoutExtendingPlayback() {
         val audio = MpgTickAudio()
@@ -139,8 +183,9 @@ class ManualModeTest {
             val reset = onNodeWithTag("softkey-F7").assertIsNotEnabled()
             onNodeWithTag("softkey-F5").assertIsNotEnabled()
             onNodeWithTag("softkey-F6").assertIsNotEnabled()
-            screenshot("manual-mpg-active")
+            waitUntilExactlyOneExists(hasText("0001 >"), timeoutMillis = 5_000)
             onNodeWithText("0001 >").assertIsDisplayed()
+            screenshot("manual-mpg-active")
             val wheelOrigin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
             val programPosition = program.fetchSemanticsNode().boundsInRoot.center - wheelOrigin
             val resetPosition = reset.fetchSemanticsNode().boundsInRoot.center - wheelOrigin

@@ -57,6 +57,10 @@ focused editor field. The header and softkeys stay outside this input boundary. 
 While it is present, only the dialog receives workspace input and the shell
 resolves both softkey banks against that same stack.
 
+The host exposes `LocalScreenActive` to each composed screen. Only the top
+entry of the active, uncovered stack receives `true`. Screens can use this
+to limit ongoing work such as audio playback to the active screen.
+
 ### Exclusive pointer input
 
 A screen can declare its currently held pointer through the observable

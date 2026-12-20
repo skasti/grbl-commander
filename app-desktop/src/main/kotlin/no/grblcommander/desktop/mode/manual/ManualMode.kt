@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.mpg.VirtualMpg
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
+import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -75,6 +77,7 @@ private fun MpgConsole(log: MpgPulseLog, modifier: Modifier) {
 
 internal class ManualMode(
     private val controller: ComposableController,
+    private val playAudio: suspend (MpgTickAudio) -> Unit = { it.play() },
     private val onMpgTicks: (axis: String, incrementMm: Double, ticks: Int) -> Unit = { _, _, _ -> },
 ) : Screen<Unit>(Unit) {
     override val bottomKeys = mapOf(
@@ -119,7 +122,10 @@ internal class ManualMode(
         var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
         val tickAudio = remember(session) { MpgTickAudio() }
         val pulseLog = remember(tickAudio) { MpgPulseLog(tickAudio::pulse) }
-        LaunchedEffect(tickAudio) { tickAudio.play() }
+        if (LocalScreenActive.current) {
+            LaunchedEffect(tickAudio) { playAudio(tickAudio) }
+            DisposableEffect(tickAudio) { onDispose { tickAudio.clear() } }
+        }
 
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {

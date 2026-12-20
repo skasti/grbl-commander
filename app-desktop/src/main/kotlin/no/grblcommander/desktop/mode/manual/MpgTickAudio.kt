@@ -12,6 +12,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val sampleRate = 48_000
@@ -29,6 +31,7 @@ private fun generateMpgTick(): IntArray {
 }
 
 internal class MpgTickAudio {
+    private val playback = Mutex()
     private val tick = generateMpgTick()
     private val mix = IntArray(tick.size)
     private val blockFrames = (sampleRate * blockDuration.inWholeMilliseconds / 1000).toInt()
@@ -38,6 +41,11 @@ internal class MpgTickAudio {
     @Synchronized
     fun pulse() {
         for (i in tick.indices) mix[i] += tick[i]
+    }
+
+    @Synchronized
+    fun clear() {
+        mix.fill(0)
     }
 
     // Only the audio thread uses the returned buffer. Never hold the lock during device I/O.
@@ -52,7 +60,10 @@ internal class MpgTickAudio {
         return output.array()
     }
 
-    suspend fun play() = withContext(Dispatchers.IO) {
+    // A rapid return to Manual must wait for the previous device write and close.
+    suspend fun play() = playback.withLock { streamAudio() }
+
+    private suspend fun streamAudio() = withContext(Dispatchers.IO) {
         if (GraphicsEnvironment.isHeadless()) return@withContext
         val format = AudioFormat(sampleRate.toFloat(), 16, 1, true, false)
         try {

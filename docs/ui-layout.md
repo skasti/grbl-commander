@@ -62,7 +62,10 @@ in its upper-right workspace. The MPG debug console sits between Jog setup
 and the readout, leaving the lower-left workspace free. It shows the latest 500 emitted pulses,
 numbered from 0001 per session. Each line marks clockwise travel with
 `>` and counterclockwise travel with `<`. Manual plays a short synthesized
-click for each pulse in either direction. Audio runs independently of input.
+click for each pulse in either direction. Manual prepares the mixer during
+composition. Only the active, uncovered Manual screen opens the audio device
+and streams audio. Leaving or covering Manual discards any remaining click
+and closes the stream without clearing the pulse log.
 Overlapping clicks mix into the same output stream with a peak limit. Pulses
 in the same 2 ms audio block can sound like one click, with no queued replay.
 The [virtual MPG wheel](virtual-mpg.md) sits below the readout. It
