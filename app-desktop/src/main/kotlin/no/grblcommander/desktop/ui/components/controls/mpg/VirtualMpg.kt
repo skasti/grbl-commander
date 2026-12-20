@@ -31,11 +31,9 @@ internal fun VirtualMpg(
     onTicks: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    onPointerMoved: () -> Unit = {},
     onGestureOwnerChanged: (PointerId?) -> Unit = {},
 ) {
     val reportTicks by rememberUpdatedState(onTicks)
-    val reportMovement by rememberUpdatedState(onPointerMoved)
     val reportOwner by rememberUpdatedState(onGestureOwnerChanged)
     var rotationTicks by remember { mutableIntStateOf(0) }
     var active by remember { mutableStateOf(false) }
@@ -67,7 +65,6 @@ internal fun VirtualMpg(
                     )
                     down.consume()
                     active = true
-                    var lastPosition = down.position
                     try {
                         reportOwner(down.id)
                         while (true) {
@@ -81,11 +78,7 @@ internal fun VirtualMpg(
                             event.changes.forEach { it.consume() }
                             if (ended) break
 
-                            val position = requireNotNull(owningChange).position
-                            if (position == lastPosition) continue
-                            lastPosition = position
-                            reportMovement()
-                            val ticks = gesture.moveTo(position.relativeTo(center))
+                            val ticks = gesture.moveTo(requireNotNull(owningChange).position.relativeTo(center))
                             if (ticks != 0) {
                                 rotationTicks = (rotationTicks + ticks % TICKS_PER_TURN) % TICKS_PER_TURN
                                 reportTicks(ticks)

@@ -58,31 +58,19 @@ class VirtualMpgTest {
 
     @Test fun `touch keeps its owner beyond the wheel and cannot transfer to another pointer`() = runComposeUiTest {
         var ticks = 0
-        var movements = 0
         val lifecycle = mutableListOf<Boolean>()
-        setContent {
-            Wheel(onTicks = { ticks += it }, onActive = { lifecycle += it }, onPointerMoved = { movements++ })
-        }
+        setContent { Wheel(onTicks = { ticks += it }, onActive = { lifecycle += it }) }
         val wheel = onNodeWithTag("wheel")
 
         wheel.performTouchInput { down(0, center + Offset(60f, 0f)) }
         runOnIdle {
             assertEquals(0, ticks)
-            assertEquals(0, movements)
             assertEquals(listOf(true), lifecycle)
         }
 
         wheel.performTouchInput {
             down(1, center + Offset(-60f, 0f))
             moveTo(1, center + Offset(-60f, 45f))
-            moveTo(0, center + Offset(60f, 2f))
-        }
-        runOnIdle {
-            assertEquals(0, ticks)
-            assertEquals(1, movements)
-        }
-
-        wheel.performTouchInput {
             moveTo(0, center + Offset(60f, 24f))
             moveTo(0, center + Offset(160f, 24f))
         }
@@ -96,7 +84,6 @@ class VirtualMpgTest {
         }
         runOnIdle {
             assertEquals(beforeRelease, ticks)
-            assertEquals(3, movements)
             assertEquals(listOf(true, false), lifecycle)
         }
 
@@ -138,13 +125,8 @@ class VirtualMpgTest {
 }
 
 @Composable
-private fun Wheel(
-    onTicks: (Int) -> Unit,
-    onActive: (Boolean) -> Unit,
-    enabled: Boolean = true,
-    onPointerMoved: () -> Unit = {},
-) {
+private fun Wheel(onTicks: (Int) -> Unit, onActive: (Boolean) -> Unit, enabled: Boolean = true) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        VirtualMpg(onTicks, Modifier.testTag("wheel"), enabled, onPointerMoved) { onActive(it != null) }
+        VirtualMpg(onTicks, Modifier.testTag("wheel"), enabled) { onActive(it != null) }
     }
 }
