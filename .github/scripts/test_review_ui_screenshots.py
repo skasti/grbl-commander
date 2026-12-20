@@ -1,5 +1,6 @@
 """Selection and comment lifecycle tests; GitHub writes use an in-memory API."""
 import copy
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -46,6 +47,63 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(selected['pixels']['reasons'], {'changed'})
         self.assertEqual(selected['dimensions']['reasons'], {'changed'})
         self.assertEqual(removed, ['removed/1024x720.png'])
+
+    def mask(self, image, bounds):
+        image.with_suffix('.comparison.json').write_text(json.dumps({'volatileBounds': bounds}))
+
+    def changed_pixel(self, image, pos):
+        with Image.open(image) as original:
+            updated = original.convert('RGBA')
+        updated.putpixel(pos, (0, 0, 255, 255))
+        updated.save(image)
+
+    def test_matching_masks_ignore_only_volatile_pixels_at_each_size(self):
+        for size, dimensions, bounds in [
+            ('1024x720.png', (1024, 720), [5, 6, 8, 9]),
+            ('1680x1050.png', (1680, 1050), [15, 16, 19, 20]),
+        ]:
+            current = self.image(self.current, size=size, dimensions=dimensions)
+            baseline = self.image(self.baseline, size=size, dimensions=dimensions)
+            self.mask(current, [bounds])
+            self.mask(baseline, [bounds])
+            self.changed_pixel(current, tuple(bounds[:2]))
+        self.assertEqual(select(self.current, self.baseline, set()), ({}, []))
+        self.changed_pixel(current, (bounds[2], bounds[1]))
+        self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
+
+    def test_opt_out_legacy_and_moved_masks_compare_unmasked_pixels(self):
+        bounds = [0, 0, 1, 1]
+        baseline = self.image(self.baseline)
+        self.mask(baseline, [bounds])
+        current = self.image(self.current)
+        self.changed_pixel(current, (0, 0))
+        for new_bounds in [None, [], [[1, 0, 2, 1]], [[0, 0, 2, 1]], [[0, 0, 20, 20]]]:
+            with self.subTest(bounds=new_bounds):
+                if new_bounds is None:
+                    current.with_suffix('.comparison.json').unlink(missing_ok=True)
+                else:
+                    self.mask(current, new_bounds)
+                self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
+        # A legacy baseline also compares normally.
+        baseline.with_suffix('.comparison.json').unlink()
+        self.mask(current, [bounds])
+        self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
+
+    def test_masking_is_per_checkpoint_and_preserves_ownership_and_original_images(self):
+        for scenario in ['default', 'opt-out']:
+            baseline = self.image(self.baseline, scenario)
+            current = self.image(self.current, scenario)
+            self.mask(baseline, [[0, 0, 1, 1]])
+            self.mask(current, [[0, 0, 1, 1]] if scenario == 'default' else [])
+            self.changed_pixel(current, (0, 0))
+        source = 'app-desktop/src/test/kotlin/VolatileTest.kt'
+        (self.current / 'default/capture-source.txt').write_text(source + '\n')
+        default = self.current / 'default/1024x720.png'
+        original = default.read_bytes()
+        selected, _ = select(self.current, self.baseline, {source})
+        self.assertEqual(selected['default']['reasons'], {'test-modified'})
+        self.assertEqual(selected['opt-out']['reasons'], {'changed'})
+        self.assertEqual(default.read_bytes(), original)
 
     def test_changed_test_ownership_includes_unchanged_pixels(self):
         self.image(self.current)

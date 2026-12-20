@@ -19,9 +19,37 @@ def images(directory):
     return {p.relative_to(directory).as_posix(): p for p in directory.glob("*/*.png")}
 
 
+def volatile_bounds(image, size):
+    """Return valid half-open pixel rectangles, or no masks for legacy/invalid metadata."""
+    try:
+        bounds = json.loads(image.with_suffix(".comparison.json").read_text())["volatileBounds"]
+        if not isinstance(bounds, list):
+            return set()
+        result = set()
+        for rect in bounds:
+            if (not isinstance(rect, list) or len(rect) != 4
+                    or any(type(value) is not int for value in rect)):
+                return set()
+            left, top, right, bottom = rect
+            if not (0 <= left < right <= size[0] and 0 <= top < bottom <= size[1]):
+                return set()
+            result.add(tuple(rect))
+        return result
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def same_pixels(left, right):
     with Image.open(left) as a, Image.open(right) as b:
-        return a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+        if a.size != b.size:
+            return False
+        a, b = a.convert("RGBA"), b.convert("RGBA")
+        # Only mask identical regions present in both captures. An absent
+        # sidecar, opt-out, or changed bounds must not hide layout changes.
+        for rect in volatile_bounds(left, a.size) & volatile_bounds(right, b.size):
+            a.paste((0, 0, 0, 0), rect)
+            b.paste((0, 0, 0, 0), rect)
+        return a.tobytes() == b.tobytes()
 
 
 def select(current, baseline, changed_paths):
