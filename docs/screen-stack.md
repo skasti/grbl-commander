@@ -69,10 +69,18 @@ softkey controls reflect the locked state; the screen disables its own selectors
 
 The shell quarantines contacts and physical keys already held during capture
 until their individual release, including if the owning pointer is released
-first. A new deliberate press can interact again immediately once capture ends.
+first. Other keys and contacts are available as soon as capture ends.
 Releasing or cancelling a gesture does not forward its terminating event to
-another control. This is input isolation, not navigation: screens remain
-composed, and overlays or forced mode changes still take effect.
+another control. Screens remain composed, and overlays or forced mode changes
+still take effect.
+
+Losing window focus cancels the gesture but intentionally keeps each
+quarantined key blocked until the shell receives its `KeyUp`. Clearing the
+block on focus loss could let a held key's auto-repeat trigger an action
+such as F7 (Reset) when focus returns. If the key is released in another
+window and the shell misses that release, the first deliberate press of
+that key can be ignored. Releasing it again in the focused window clears
+the block for that key.
 
 Only the screen owning the pointer starts or normally ends capture.
 `ScreenStackHost` calls `cancelExclusiveInput()` when that screen loses its
