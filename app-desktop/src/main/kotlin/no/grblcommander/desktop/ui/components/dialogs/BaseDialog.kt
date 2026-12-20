@@ -16,7 +16,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+
+/** Bounds of the dialog's opaque foreground, separate from its full-workspace scrim. */
+internal val DialogPanel = SemanticsPropertyKey<Unit>("DialogPanel") { parent, _ -> parent }
 
 /** Centered workspace dialog with a scrollable title and body. */
 @Composable
@@ -27,7 +32,7 @@ fun BaseDialog(
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().semantics { this[DialogPanel] = Unit },
             shape = MaterialTheme.shapes.large,
             tonalElevation = 6.dp,
             shadowElevation = 8.dp,

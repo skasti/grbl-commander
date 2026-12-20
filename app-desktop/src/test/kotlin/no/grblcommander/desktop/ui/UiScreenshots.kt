@@ -16,6 +16,9 @@ import javax.imageio.ImageIO
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.test.assertEquals
+import no.grblcommander.desktop.ui.components.dialogs.DialogPanel
+import no.grblcommander.desktop.ui.navigation.ScreenEntryOnTop
+import no.grblcommander.desktop.ui.navigation.ScreenStackDrawn
 
 internal class ScreenshotCheckpoint(private val capture: (String, Boolean) -> Unit) {
     operator fun invoke(scenario: String, maskVolatileContent: Boolean = true) = capture(scenario, maskVolatileContent)
@@ -101,15 +104,23 @@ internal fun SkikoComposeUiTest.saveScreenshot(
 /** Use the unmerged tree so a parent that merges accessibility semantics cannot expand the mask. */
 @OptIn(ExperimentalTestApi::class)
 internal fun SkikoComposeUiTest.volatileBounds(size: Size): List<List<Int>> {
-    val nodes = onAllNodes(SemanticsMatcher.keyIsDefined(VolatileContent), useUnmergedTree = true)
-        .fetchSemanticsNodes()
+    val nodes = onAllNodes(
+        SemanticsMatcher.keyIsDefined(VolatileContent) or SemanticsMatcher.keyIsDefined(DialogPanel),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes()
     val viewport = Rect(0f, 0f, size.width, size.height)
     return runOnIdle {
-        nodes.filterNot { node ->
-            // Inactive screen stacks stay composed and appear in the unmerged tree,
-            // but their accessibility semantics are cleared by ScreenStackHost.
-            generateSequence(node.parent) { it.parent }.any { it.config.isClearingSemantics }
-        }.flatMap { it.volatileRects() }.mapNotNull { rect ->
+        // A global dialog dims the drawn top screen but clears its input semantics.
+        // Its opaque panel must never be masked by a volatile value behind it.
+        val panels = nodes.filter { DialogPanel in it.config && it.hasForegroundSemantics() }
+            .map { it.boundsInWindow }
+        nodes.filter { VolatileContent in it.config && it.isDrawnTopEntry() }.flatMap { node ->
+            when {
+                node.hasForegroundSemantics() -> node.volatileRects()
+                panels.isEmpty() || !node.isDimmedTopEntry() -> emptyList()
+                else -> node.volatileRects().filter { rect -> panels.none { it.overlaps(rect) } }
+            }
+        }.mapNotNull { rect ->
             val clipped = rect.intersect(viewport)
             if (clipped.isEmpty) null else listOf(
                 floor(clipped.left).toInt(), floor(clipped.top).toInt(),
@@ -117,6 +128,22 @@ internal fun SkikoComposeUiTest.volatileBounds(size: Size): List<List<Int>> {
             )
         }.distinct().sortedWith(compareBy({ it[1] }, { it[0] }, { it[3] }, { it[2] }))
     }
+}
+
+private fun SemanticsNode.ancestry() = generateSequence(this) { it.parent }
+
+private fun SemanticsNode.hasForegroundSemantics() = ancestry().drop(1).none { it.config.isClearingSemantics }
+
+private fun SemanticsNode.isDrawnTopEntry() = ancestry().none {
+    it.config.getOrNull(ScreenStackDrawn) == false || it.config.getOrNull(ScreenEntryOnTop) == false
+}
+
+private fun SemanticsNode.isDimmedTopEntry(): Boolean {
+    val cleared = ancestry().drop(1).filter { it.config.isClearingSemantics }.toList()
+    return cleared.any { it.config.getOrNull(ScreenEntryOnTop) == true } &&
+        cleared.all {
+            it.config.getOrNull(ScreenStackDrawn) == true || it.config.getOrNull(ScreenEntryOnTop) == true
+        }
 }
 
 private fun SemanticsNode.volatileRects(): List<Rect> {

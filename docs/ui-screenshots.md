@@ -199,11 +199,15 @@ Text(status, Modifier.volatileContent(status))
 ```
 
 Use stable-width formatting where natural so a volatile value does not shift
-nearby status text.
+nearby status text. Program/MDI elapsed time has three fractional digits.
+Terminal marks timestamps and handoff numbers, not commands, categories,
+outcomes or error details.
 
 The capture helper reads the unmerged semantics tree and collects clipped
-pixel bounds at the actual rendered resolution. Descendants of cleared
-semantics (inactive or covered screen stacks) do not contribute masks. It saves optional comparison
+pixel bounds at the actual rendered resolution. Inactive stacks and entries
+behind the top entry are excluded. When a global dialog dims the drawn top
+screen, masks from its background are only eligible outside the dialog panel;
+unknown covered layers and masks intersecting the panel are excluded. It saves optional comparison
 metadata as `<scenario>/<width>x<height>.comparison.json` next to each PNG.
 `volatileBounds` contains half-open rectangles `[left, top, right, bottom]`
 in image pixels. Inline ranges are collected per rendered line. Original PNGs

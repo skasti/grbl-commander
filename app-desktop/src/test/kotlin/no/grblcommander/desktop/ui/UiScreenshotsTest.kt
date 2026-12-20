@@ -3,13 +3,16 @@ package no.grblcommander.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
@@ -30,6 +33,10 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import no.grblcommander.desktop.ui.components.dialogs.BaseDialog
+import no.grblcommander.desktop.ui.navigation.Screen
+import no.grblcommander.desktop.ui.navigation.ScreenStack
+import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import org.junit.jupiter.api.io.TempDir
 
 @OptIn(ExperimentalTestApi::class)
@@ -124,4 +131,36 @@ class UiScreenshotsTest {
             }
         }
     }
+
+    @Test fun `global dialog masks dimmed values outside the panel but never obscured or inactive content`() {
+        val size = Size(1024f, 720f)
+        runSkikoComposeUiTest(size = size) {
+            val background = ScreenStack(markedScreen(Alignment.BottomStart))
+            background.push(markedScreen(Alignment.TopStart, Alignment.Center))
+            val inactive = ScreenStack(markedScreen(Alignment.TopEnd))
+            val overlay = ScreenStack(object : Screen<Unit>(Unit) {
+                @Composable override fun Content() {
+                    BaseDialog("Dialog") { Text("Foreground content") }
+                }
+            })
+            setContent {
+                ScreenStackHost(listOf(background, inactive), background, overlay = overlay)
+            }
+            assertEquals(listOf(listOf(0, 0, 20, 20)), volatileBounds(size))
+        }
+    }
+
+    private fun markedScreen(vararg positions: Alignment) = object : Screen<Unit>(Unit) {
+        @Composable override fun Content() {
+            Box(Modifier.fillMaxSize()) {
+                positions.forEach { position ->
+                    Box(Modifier.align(position).size(20.dp).volatileContent().background(Color.Red))
+                }
+                Box(Modifier.align(Alignment.BottomEnd).clearAndSetSemantics {}.drawWithContent {}) {
+                    Box(Modifier.size(20.dp).volatileContent().background(Color.Green))
+                }
+            }
+        }
+    }
+
 }
