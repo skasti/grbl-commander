@@ -52,13 +52,13 @@ when changing visible UI.
 | `terminal-acknowledged` | Command acknowledged while simulated execution is Run |
 | `terminal-idle-first-letter` | Idle following Run and the first post-command keypress |
 | `mdi` | New-line draft and saved MDI line with live work and machine readings, selected G55 and first keypad pages |
-| `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings and clearing readings on disconnect |
+| `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings with a stale header, and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
 | `mdi-running-display-on`, `mdi-running-display-off` | Running MDI program with all four display toggles on and off |
 | `mdi-cycle-start-unavailable`, `mdi-cycle-start-paused-running`, `mdi-cycle-start-paused-idle` | Cycle Start rejection during Hold:1 and paused dispatch during Run and Idle |
 | `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
-| `mdi-rejected` | Controller rejection identifying the failed MDI line |
+| `mdi-rejected` | Controller rejection identifying the failed MDI line, with Cycle Start available for retry |
 | `mdi-start-blocked` | Idle controller with Cycle Start blocked by a required reset |
 | `dro-live`, `dro-stale`, `dro-disconnected`, `dro-unavailable` | Standalone DRO above the MDI keypads, including square WCS tiles, six axes, retained stale readings, missing values and unavailable states |
 | `connection-serial-defaults`, `connection-tcp-draft` | Serial defaults and retained TCP form |
@@ -71,7 +71,7 @@ when changing visible UI.
 | `connection-post-connect-all-*`, `connection-post-connect-extended` | Grouped all-off/all-on choices and extended firmware query |
 | `connection-*-validation`, `connection-restore-confirmation`, `connection-reset-confirmation` | Serial/TCP validation, draft restoration and explicit reset consent |
 | `connection-active`, `connection-connecting`, `connection-disconnecting`, `connection-interruption-confirmation` | Live/pending lifecycle and interruption confirmation |
-| `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning |
+| `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning with a stale header |
 | `connection-saving`, `connection-saved` | Save admission/progress and successful persistence feedback |
 | `connection-post-connect-pending` | Connection form while post-connect queries are pending |
 | `connection-post-connect-unsynchronized` | Connection form after a post-connect alarm |

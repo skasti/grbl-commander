@@ -226,6 +226,7 @@ class ConnectionLifecycleTest {
                 runCatching { onNodeWithText("Machine state is stale or unavailable.", substring = true).assertExists() }.isSuccess
             }
             runOnIdle { assertEquals(Connection.CONNECTED, fixture.owner.state.value.connection) }
+            waitUntilExactlyOneExists(hasText("CONNECTED · stale · Idle"), timeoutMillis = 6_000)
             screenshot("connection-stale")
         }
     }

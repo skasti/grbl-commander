@@ -85,6 +85,7 @@ class MdiModeTest {
             onNodeWithTag("softkey-F2").assertIsEnabled()
             waitUntilExactlyOneExists(readoutText("STALE"), timeoutMillis = 6_000)
             onNode(readoutText("24.000")).assertIsDisplayed()
+            waitUntilExactlyOneExists(hasText("CONNECTED · stale · Idle"), timeoutMillis = 6_000)
             screenshot("mdi-stale")
             runBlocking { fixture.owner.disconnect() }
             waitUntilExactlyOneExists(readoutText("DISCONNECTED"), timeoutMillis = 5_000)
@@ -398,16 +399,17 @@ class MdiModeTest {
             saveLine("N70 G0 X1")
             saveLine("N90 G0 X2")
             val start = onNodeWithTag("softkey-F1")
-            start.performClick()
+            // Keep the rejection capture free of transient pointer indication on F1.
+            start.assertIsEnabled().performKeyInput { pressKey(Key.F1) }
             assertEquals("N70 G0 X1\n", fixture.nextCommand())
             fixture.receive("error:20")
             waitUntilExactlyOneExists(hasText("Line 1 rejected (error:20)"), timeoutMillis = 5_000)
             onNodeWithTag("gcode-input").assertIsDisplayed()
+            fixture.report("<Idle>")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             screenshot("mdi-rejected")
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
 
-            fixture.report("<Idle>")
-            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
             start.performClick()
             assertEquals("\n", fixture.nextCommand())
             fixture.receive("ok")
