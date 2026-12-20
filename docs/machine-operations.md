@@ -35,7 +35,7 @@ independently. The caller translates device events into these inputs.
 | `step()` | Request one finite move. A signed length, axis or feed override applies to this call only. |
 | `step(continuous = true)` | Renew bounded moves in the direction given by the sign of the length. No pulses are required. |
 | `pulse(direction)` | Apply the stored settings for one tick. Only +1 and −1 are valid. |
-| `jogCancel()` | Clear pulse history and stop renewal. Cancel owned motion that may have been submitted. |
+| `jogCancel()` | Clear pulse history and stop renewal. Request Jog Cancel even without a tracked jog. |
 
 The application must call `jogCancel()` on release, focus loss or interruption
 of the input that owns motion. An explicit continuous request has no pulse
@@ -73,9 +73,16 @@ cannot inherit a prior timer.
 
 Observe `jogging.failure` for `ControllerActionException` with reason
 `NOT_SENT`, `REJECTED` or `UNCONFIRMED`. An accepted request clears
-the previous failure. Repeated stops share the current cancellation.
-`Controller.sendRealtime(JOG_CANCEL)` routes to the active jog and returns
-`Unavailable` when no jog owns the reservation.
+the previous failure. Both `jogging.jogCancel()` and
+`Controller.sendRealtime(JOG_CANCEL)` stop an active jog, including one
+waiting for its first dispatch. Concurrent stops of that jog share its
+cancellation. Without an active operation, requests go directly to the
+connected session, even if the latest report is Idle.
+
+A different operation holds exclusive access to its outstanding line.
+The Controller returns `Unavailable` in that case because
+[Jog Cancel can discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
+Jog Cancel targets jog motion only. It cannot replace a physical emergency stop.
 
 The [session cancellation result](grbl-session.md#jogging-and-cancellation)
 is independent of ordinary reply correlation. Admission checks still apply

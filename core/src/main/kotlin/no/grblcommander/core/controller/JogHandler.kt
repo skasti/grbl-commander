@@ -23,6 +23,6 @@ interface JogHandler {
     /** One tick, either +1 or -1. */
     fun pulse(direction: Int)
 
-    /** Stop owned motion and discard pulse history. Repeated calls are harmless. */
+    /** Clear pulse history and request Jog Cancel even without a tracked jog. */
     fun jogCancel()
 }
