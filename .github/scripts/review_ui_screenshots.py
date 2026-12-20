@@ -19,6 +19,11 @@ def images(directory):
     return {p.relative_to(directory).as_posix(): p for p in directory.glob("*/*.png")}
 
 
+def volatile_preview_path(image):
+    """Keep diagnostic PNGs outside the scenario image glob."""
+    return image.parent / "volatile" / image.name
+
+
 def volatile_bounds(image, size):
     """Return valid half-open pixel rectangles, or no masks for legacy/invalid metadata."""
     try:
@@ -82,13 +87,19 @@ def render(current, baseline, changed_paths, repository, commit, pr, run):
     if not selected:
         lines += ["No visual differences or captures from modified tests.", ""]
     root = f"https://raw.githubusercontent.com/{repository}/{commit}/{pr}"
+    if any(current.glob("*/volatile/*.png")):
+        lines += [f"[Browse all captures and volatile-region previews](https://github.com/{repository}/tree/{commit}/{pr}). "
+                  "Previews show all recorded regions, not just those matching the baseline.", ""]
     for scenario, entry in selected.items():
         label = html.escape(scenario)
         lines += [f"### {label} — {', '.join(sorted(entry['reasons']))}", ""]
         sizes = entry["sizes"]
         default = "1024x720.png" if "1024x720.png" in sizes else sizes[0]
         def embed(size):
-            return f"![{label} {size.removesuffix('.png')}]({root}/{quote(scenario)}/{quote(size)})"
+            result = f"![{label} {size.removesuffix('.png')}]({root}/{quote(scenario)}/{quote(size)})"
+            if volatile_preview_path(current / scenario / size).is_file():
+                result += f"\n\n[View volatile regions]({root}/{quote(scenario)}/volatile/{quote(size)})"
+            return result
         lines += [embed(default), ""]
         others = [size for size in sizes if size != default]
         if others:

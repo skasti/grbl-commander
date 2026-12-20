@@ -57,9 +57,13 @@ class PublisherTests(unittest.TestCase):
         sidecar = self.source / 'scenario/test.comparison.json'
         masks = '{"volatileBounds":[[0,0,1,1]]}\n'
         sidecar.write_text(masks)
+        preview = self.source / 'scenario/volatile/test.png'
+        preview.parent.mkdir()
+        preview.write_text('diagnostic copy')
         self.finish(self.command('main', 10))
         self.assertEqual(self.read('main/scenario/test.comparison.json'), masks)
         self.assertEqual(self.read('main/scenario/test.png'), 'fixture image; publisher copies bytes')
+        self.assertEqual(self.read('main/scenario/volatile/test.png'), 'diagnostic copy')
         sidecar.unlink()
         self.finish(self.command('36', 11))
         files = subprocess.check_output(

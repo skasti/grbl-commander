@@ -177,6 +177,16 @@ source changed. A clean comparison produces a short no-differences comment. If
 in artifacts and on `pr-assets`, independently of comment selection. Comment
 image URLs use the asset commit SHA to avoid stale GitHub image caches.
 
+For captures with recorded volatile regions, publication also generates a
+diagnostic copy at `<scenario>/volatile/<width>x<height>.png` showing the
+regions as translucent red rectangles with red outlines. The ordinary capture
+remains unchanged. Each embedded capture with a preview has a **View volatile
+regions** link, and the comment links to all published captures and previews
+even when no scenario is selected. The preview shows all valid recorded
+regions of that capture, whether or not they match the baseline; captures
+without regions (including opt-out) have no preview. Diagnostic copies live
+outside the capture glob and cannot affect review selection.
+
 ### Volatile content
 
 Mark content whose displayed value can vary between otherwise equivalent
@@ -243,6 +253,16 @@ For local selection/publisher regression tests (Python 3 and Pillow):
 python -m pip install Pillow==12.0.0
 python -m unittest discover -s .github/scripts -p 'test_*screenshots.py'
 ```
+
+To generate the diagnostic previews locally from existing captures:
+
+```bash
+python .github/scripts/render_volatile_screenshots.py app-desktop/build/ui-screenshots
+```
+
+CI generates these copies before publishing complete captures to `pr-assets`.
+The original capture artifacts, including partial captures and fork PR
+artifacts, retain their ordinary PNGs and comparison metadata.
 
 To preview a comment without a token, check out a `pr-assets` commit into an
 `assets` directory, and save a JSON array of modified test paths as `changed.json`:
