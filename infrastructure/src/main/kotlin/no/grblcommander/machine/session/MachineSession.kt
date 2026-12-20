@@ -1,13 +1,14 @@
 package no.grblcommander.machine.session
 
+import java.io.Closeable
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.transport.TransportLease
-import java.io.Closeable
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
 interface MachineSession : Closeable {
@@ -54,8 +55,11 @@ interface MachineSession : Closeable {
     suspend fun jog(request: JogRequest, expectedEpoch: Long = normalCommandEpoch): CommandAcknowledgment =
         throw UnsupportedOperationException("Jog is unavailable for this session")
 
-    /** Cancel session-owned jog motion without resetting or waiting for its line acknowledgment. */
-    suspend fun jogCancel(expectedEpoch: Long = normalCommandEpoch): RealtimeOutcome =
+    /** Cancel without waiting for a line acknowledgment. [confirmationTimeout] covers status confirmation after the write. */
+    suspend fun jogCancel(
+        expectedEpoch: Long = normalCommandEpoch,
+        confirmationTimeout: Duration = 600.milliseconds,
+    ): RealtimeOutcome =
         RealtimeOutcome.Unavailable("Jog Cancel is unavailable for this session")
 
     /** Request Feed Hold and report the transport write outcome. */

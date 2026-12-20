@@ -1,21 +1,44 @@
 package no.grblcommander.machine.session
 
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class GrblMachineSessionJogTest {
+    @Test fun `custom confirmation window accepts Idle beyond the default timeout`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = GrblMachineSession(transport, this)
+            try {
+                identify(session, transport)
+                transport.autoStatus = false
+                transport.emit("<Jog|MPos:0,0,0>\n")
+                session.state.first { it.status?.executionState == "Jog" }
+                val cancel = async { session.jogCancel(confirmationTimeout = 2.seconds) }
+                assertEquals(RealtimeCommand.JOG_CANCEL.encodeAsString(), transport.writes.receive())
+                assertEquals("?", transport.writes.receive())
+                delay(750.milliseconds)
+                transport.emit("<Idle|MPos:0,0,0>\n")
+                assertEquals("Idle", assertIs<RealtimeOutcome.Success>(cancel.await()).status?.executionState)
+            } finally {
+                session.close()
+                session.awaitClosed()
+            }
+        }
+    }
+
     @Test fun `writes one signed move and owns its ordinary acknowledgment`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()

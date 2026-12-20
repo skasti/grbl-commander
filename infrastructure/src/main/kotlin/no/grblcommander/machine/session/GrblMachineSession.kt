@@ -1,5 +1,12 @@
 package no.grblcommander.machine.session
 
+import java.io.IOException
+import java.time.Instant
+import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,13 +20,6 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.ExclusiveTransportLease
 import no.grblcommander.machine.transport.MachineTransport
 import no.grblcommander.machine.transport.TransportLease
-import java.io.IOException
-import java.time.Instant
-import java.util.*
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 
@@ -267,7 +267,7 @@ class GrblMachineSession(
         }
     }
 
-    override suspend fun jogCancel(expectedEpoch: Long): RealtimeOutcome {
+    override suspend fun jogCancel(expectedEpoch: Long, confirmationTimeout: Duration): RealtimeOutcome {
         val beforeState = synchronized(gate) {
             if (expectedEpoch != commandEpoch) {
                 return RealtimeOutcome.Unavailable("Jog Cancel rejected due to epoch mismatch")
@@ -288,9 +288,7 @@ class GrblMachineSession(
         // If write was unsuccessful, return the result immediately without waiting for a new status report
         if (writeResult !is RealtimeOutcome.Success) return writeResult
 
-        // Wait for the controller to exit JOG state before returning, but don't wait longer than 500ms.
-        // If the controller does not exit JOG state, return an Unconfirmed outcome
-        return withTimeoutOrNull(500.milliseconds) {
+        return withTimeoutOrNull(confirmationTimeout) {
             writeRealtime(RealtimeCommand.STATUS_QUERY)
             state.first { it.reportSequence > writeResult.reportSequence && !it.inState(ControllerStateType.JOG) }
         }?.realtimeSuccess() ?: run {
