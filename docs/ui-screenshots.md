@@ -11,7 +11,8 @@ gradle :app-desktop:test -PuiScreenshots \
   --tests 'no.grblcommander.desktop.mode.mdi.MdiModeTest' \
   --tests 'no.grblcommander.desktop.ui.components.controls.DigitalReadoutTest' \
   --tests 'no.grblcommander.desktop.mode.utils.terminal.TerminalTest' \
-  --tests 'no.grblcommander.desktop.mode.utils.connection.*'
+  --tests 'no.grblcommander.desktop.mode.utils.connection.*' \
+  --tests 'no.grblcommander.desktop.ui.UiScreenshotsTest'
 ```
 
 The opt-in test task uses up to two parallel test JVMs and writes PNGs to
@@ -154,6 +155,8 @@ closed PR's screenshot directory is removed.
 
 Review selection compares decoded RGBA pixels and dimensions against the main
 baseline in the published asset snapshot; PNG metadata/compression do not count.
+By default, matching [volatile content](#volatile-content) regions are ignored
+during pixel comparison.
 A scenario is included if any size is **new** or **changed**, or if its recorded
 capture-test source is new/modified in the PR diff (**test-modified**), even with
 identical pixels. `runAtScreenshotSizes` resolves the calling Kotlin test source
@@ -173,6 +176,59 @@ source changed. A clean comparison produces a short no-differences comment. If
 `main/` is unavailable, captures are explicitly labelled new. All captured PNGs remain
 in artifacts and on `pr-assets`, independently of comment selection. Comment
 image URLs use the asset commit SHA to avoid stale GitHub image caches.
+
+### Volatile content
+
+Mark content whose displayed value can vary between otherwise equivalent
+executions, such as a live elapsed time or an incidental diagnostic handoff
+number. Do not mark an ordinary state-dependent label, coordinate or progress
+indicator merely because its value can change. Prefer deterministic fixture
+values where practical (for example a native file's modification timestamp).
+
+Use `Modifier.volatileContent()` on the smallest meaningful element. When a
+volatile value is part of one text element, annotate just that part without
+changing the visible text or its accessibility/selection behavior:
+
+```kotlin
+val status = buildAnnotatedString {
+    append("Running · Executing line 3 · ")
+    appendVolatileContent("~0.055 s")
+    append(" · Line 5 sent")
+}
+Text(status, Modifier.volatileContent(status))
+```
+
+Use stable-width formatting where natural so a volatile value does not shift
+nearby status text.
+
+The capture helper reads the unmerged semantics tree and collects clipped
+pixel bounds at the actual rendered resolution. It saves optional comparison
+metadata as `<scenario>/<width>x<height>.comparison.json` next to each PNG.
+`volatileBounds` contains half-open rectangles `[left, top, right, bottom]`
+in image pixels. Inline ranges are collected per rendered line. Original PNGs
+remain unchanged, including all volatile values.
+
+Comparison ignores only identical rectangles present in both captures; a
+missing or invalid sidecar falls back to ordinary pixel comparison. If a
+marked element is added, removed, moved or changes width enough to shift
+adjacent content, its changed pixels can still select the capture for review.
+Image dimensions and pixels outside the matching rectangles are always
+compared. This deliberately favors reporting a layout difference over masking
+unrelated content.
+
+For a checkpoint that deliberately exercises predictable volatile values,
+disable masking for that capture only:
+
+```kotlin
+screenshot("mdi-running")
+screenshot("mdi-synthetic", maskVolatileContent = false)
+```
+
+Opt-out writes an empty rectangle list so the entire image is compared even
+when the baseline has masks. Capture-source ownership, new/removed captures
+and test-modified selection are independent of masking. Older published
+captures without comparison metadata remain usable and compare normally until
+both captures contain matching metadata.
 
 ## Local screenshot tooling
 

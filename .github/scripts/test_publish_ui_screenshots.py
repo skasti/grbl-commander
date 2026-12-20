@@ -53,6 +53,21 @@ class PublisherTests(unittest.TestCase):
         self.finish(self.command('36', 11, GITHUB_OUTPUT=str(output)))
         self.assertTrue(output.read_text().endswith('published=false\n'))
 
+    def test_comparison_metadata_is_published_with_original_png(self):
+        sidecar = self.source / 'scenario/test.comparison.json'
+        masks = '{"volatileBounds":[[0,0,1,1]]}\n'
+        sidecar.write_text(masks)
+        self.finish(self.command('main', 10))
+        self.assertEqual(self.read('main/scenario/test.comparison.json'), masks)
+        self.assertEqual(self.read('main/scenario/test.png'), 'fixture image; publisher copies bytes')
+        sidecar.unlink()
+        self.finish(self.command('36', 11))
+        files = subprocess.check_output(
+            ['git', '--git-dir', str(self.remote), 'ls-tree', '-r', '--name-only', 'pr-assets'], text=True,
+        )
+        self.assertNotIn('36/scenario/test.comparison.json', files)
+        self.assertIn('main/scenario/test.comparison.json', files)
+
     def test_concurrent_push_retries_and_preserves_both_targets(self):
         # Pause each process's first push until both have read the same branch tip.
         self.finish(self.command('main', 1))
