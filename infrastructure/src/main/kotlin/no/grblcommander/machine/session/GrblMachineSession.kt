@@ -232,9 +232,9 @@ class GrblMachineSession(
             }
         }
 
-    var jogGeneration = 0L
-    var pendingJog: Deferred<CommandAcknowledgment>? = null
-    var jogs = Mutex()
+    private var jogGeneration = 0L
+    private var pendingJog: Deferred<CommandAcknowledgment>? = null
+    private val jogs = Mutex()
     override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment {
         val generation = synchronized(gate) {
             jogGeneration
