@@ -97,8 +97,12 @@ internal class ManualMode(
         // Firmware metadata can arrive independently of a state update.
         rememberCurrentTime()
         val reportedAxes = controller.firmwareInfo.axes
+        // Routine status reports can arrive before Compose collects them. Only a change
+        // of session, connection or command epoch invalidates the axis metadata here.
+        val latest = controller.state.value
         val axes = if (session != null && snapshot.connection == Connection.CONNECTED &&
-            controller.sessionIdentity.value == session && controller.state.value === snapshot
+            controller.sessionIdentity.value == session && latest.connection == Connection.CONNECTED &&
+            latest.commandEpoch == snapshot.commandEpoch
         ) {
             reportedAxes.filter(initialLinearAxes::contains)
         } else {

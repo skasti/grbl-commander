@@ -29,7 +29,9 @@ cancellation, or if it is disabled or removed. Visual rotation follows emitted
 ticks rather than the pointer's angle. Manual uses this lifecycle to request
 [exclusive pointer input](screen-stack.md#exclusive-pointer-input) and keeps its
 axis and increment fixed for the gesture. Session or command-epoch changes
-invalidate the gesture. Controller dispatch is a separate responsibility.
+invalidate the gesture. Routine status reports within the same session and
+command epoch leave the drag and wheel position intact while the selected
+axis remains available. Controller dispatch is a separate responsibility.
 
 ## Record a pointer trace
 

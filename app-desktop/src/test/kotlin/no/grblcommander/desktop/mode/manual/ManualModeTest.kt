@@ -238,6 +238,19 @@ class ManualModeTest {
                     runOnIdle { assertTrue(ticks > before) }
                 }
 
+                val beforeReports = start()
+                val sequence = fixture.owner.state.value.reportSequence
+                runBlocking {
+                    repeat(30) { fixture.transport.emit("<Idle|MPos:$it,5,3|WCO:2,1,0>\n") }
+                }
+                waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.reportSequence >= sequence + 30 }
+                runOnIdle { assertNotNull(manual.exclusivePointer) }
+                wheel.performTouchInput {
+                    moveTo(center + Offset(60f, 100f))
+                    up()
+                }
+                runOnIdle { assertTrue(ticks > beforeReports) }
+
                 val beforeSwitch = start()
                 runOnIdle { active = otherStack }
                 runOnIdle { assertNull(manual.exclusivePointer) }
