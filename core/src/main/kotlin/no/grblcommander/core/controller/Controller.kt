@@ -24,6 +24,7 @@ interface Controller {
     val sessionIdentity: StateFlow<SessionIdentity?>
     fun statusIsFresh(): Boolean
 
+    val jogging: JogHandler
     val home: ControllerAction
     val unlock: ControllerAction
     val feedHold: ControllerAction

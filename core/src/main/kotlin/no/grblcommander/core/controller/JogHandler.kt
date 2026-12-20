@@ -1,9 +1,13 @@
 package no.grblcommander.core.controller
 
+import kotlinx.coroutines.flow.StateFlow
 import no.grblcommander.machine.session.JogRequest
 
 /** Manual motion inputs. Distances are millimetres and feed is millimetres per minute. */
 interface JogHandler {
+    /** Last admission or execution failure. A new accepted request clears it. */
+    val failure: StateFlow<ControllerActionException?>
+
     var stepLength: Float
     var axis: JogRequest.Axis
     var feedRate: Float

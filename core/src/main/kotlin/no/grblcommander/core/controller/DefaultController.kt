@@ -247,6 +247,8 @@ class DefaultController(
         }
     }
 
+    override val jogging: JogHandler = DefaultJogHandler(this, gate, now)
+
     override val home = manualAction("\$H") { manualReady(it) && !it.inState(ControllerStateType.CHECK) }
     override val unlock = manualAction("\$X", ::manualReady)
 
