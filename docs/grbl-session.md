@@ -325,7 +325,8 @@ command synchronization. The report must be [fresh](#status-freshness) and
 show completed Hold:0, Idle or Tool. An alarm or unresolved Stop or Reset blocks
 Cycle Start.
 
-`sendRealtime()`, `feedHold()`, `cycleStart()`, `reset()` and `stop()` return
+`sendRealtime()`, `feedHold()`, `cycleStart()`, [`jogCancel()`](#jogging-and-cancellation),
+`reset()` and `stop()` return
 `RealtimeOutcome`. `Success(status, reportSequence, epoch)` carries one
 session observation at the command's completion point. Feed Hold, Cycle Start
 and realtime status requests complete after the transport write. Reset and Stop complete at their
@@ -350,6 +351,43 @@ diagnostic request because ordinary responses have no request IDs. Unsolicited
 acknowledgments with no owner require explicit reset. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
+
+## Jogging and cancellation
+
+`jog(JogRequest(...))` submits one relative X, Y or Z move in millimetres
+with a positive feed in mm/min, for example `$J=G91 G21 X-0.25 F100`.
+The ordinary line acknowledgment reports acceptance or rejection. Motion can
+continue after `ok`. The caller owns input policy, exclusive use of the
+session for the gesture and the decision to request another bounded move.
+
+`jogCancel()` and `sendRealtime(JOG_CANCEL)` share one path. The session
+rejects a stale expected epoch or unavailable transport before invalidating
+queued jogs and cancelling the pending jog request. It sends a single
+`0x85` through the shared writer without waiting for the jog line's reply.
+The byte has no ordinary acknowledgment. Callers should only cancel their
+own jogging because firmware can [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
+
+An unsuccessful cancel write returns its realtime outcome directly. After
+a successful write the session requests status once and waits up to 500 ms,
+including that request. Regular polling can supply subsequent reports.
+
+| Observation | Result |
+| --- | --- |
+| A report newer than the cancel write snapshot shows a state other than Jog | `Success` with that observation |
+| At timeout the report sequence is unchanged since entry and the initial state was outside Jog | `Success` with the initial snapshot |
+| The wait expires in any other case | `Unconfirmed` |
+
+**Cancellation and ordinary command correlation are independent.** For
+example, Idle can satisfy the cancel wait while a transmitted jog still
+owes a reply. In that case `normalCommandsSynchronized` remains false.
+A late `ok` or `error` can clear the pending slot without another status
+report. If the reply never arrives, the existing [explicit reset](#reset-and-recovery)
+is available. The session sends no recovery probe and never resets or
+replays motion automatically.
+
+`Success` alone cannot establish physical standstill or eligibility for a
+new move. Check current machine state and [command correlation](#alarms-and-command-correlation)
+when admitting work. For example, Alarm is outside Jog but blocks motion.
 
 ## Manual tool changes
 
