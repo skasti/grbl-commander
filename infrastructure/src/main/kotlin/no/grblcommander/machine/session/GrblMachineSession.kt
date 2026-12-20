@@ -292,7 +292,7 @@ class GrblMachineSession(
         // If the controller does not exit JOG state, return an Unconfirmed outcome
         return withTimeoutOrNull(500.milliseconds) {
             writeRealtime(RealtimeCommand.STATUS_QUERY)
-            state.first { it.reportSequence > beforeState.reportSequence && !it.inState(ControllerStateType.JOG) }
+            state.first { it.reportSequence > writeResult.reportSequence && !it.inState(ControllerStateType.JOG) }
         }?.realtimeSuccess() ?: run {
             if (state.value.reportSequence == beforeState.reportSequence &&
                 !beforeState.inState(ControllerStateType.JOG)
