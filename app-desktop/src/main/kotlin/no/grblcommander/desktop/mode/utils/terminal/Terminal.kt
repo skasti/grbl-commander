@@ -28,8 +28,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -52,9 +54,11 @@ import no.grblcommander.core.connection.description
 import no.grblcommander.desktop.DesktopConnectionSettings
 import no.grblcommander.desktop.mode.utils.connection.ControllerConnectionSettings
 import no.grblcommander.desktop.ui.ComposableController
+import no.grblcommander.desktop.ui.appendVolatileContent
 import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.desktop.ui.volatileContent
 import no.grblcommander.machine.protocol.GrblProtocol
 import no.grblcommander.machine.session.CommunicationEvent
 
@@ -254,8 +258,8 @@ internal class Terminal(
                                     }
                                     BasicTextField(value, onValueChange = {
                                         value = it
-                                        if (!it.selection.collapsed) selectedText = text.substring(it.selection.min, it.selection.max)
-                                    }, readOnly = true, textStyle = consoleStyle.copy(color = color), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp))
+                                        if (!it.selection.collapsed) selectedText = text.text.substring(it.selection.min, it.selection.max)
+                                    }, readOnly = true, textStyle = consoleStyle.copy(color = color), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).volatileContent(text))
                                 }
                             }
                             BasicTextField(
@@ -326,16 +330,28 @@ internal class Terminal(
         }.build()
         val consoleStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp)
         val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneId.systemDefault())
-        fun render(event: CommunicationEvent, time: Boolean): String = buildString {
-            if (time) append(timeFormat.format(event.timestamp)).append(' ')
-            append(event.direction).append(' ').append(event.category).append("  ")
+        fun render(event: CommunicationEvent, time: Boolean): AnnotatedString = buildAnnotatedString {
+            if (time) {
+                appendVolatileContent(timeFormat.format(event.timestamp))
+                append(' ')
+            }
+            append(event.direction.toString())
+            append(' ')
+            append(event.category.toString())
+            append("  ")
             if (event.outcome == CommunicationEvent.Outcome.UNCERTAIN || event.outcome == CommunicationEvent.Outcome.LOCAL_REJECTION) {
-                append("[${event.outcome} for handoff #${event.attemptSequence}: ${event.detail.orEmpty()}]")
+                append("[${event.outcome} for handoff #")
+                event.attemptSequence?.let { appendVolatileContent(it.toString()) } ?: append("null")
+                append(": ${event.detail.orEmpty()}]")
             } else {
                 event.text.trimEnd('\r', '\n').forEach { ch ->
                     if (ch.isISOControl()) append("\\x%02X".format(ch.code)) else append(ch)
                 }
-                if (event.outcome == CommunicationEvent.Outcome.ATTEMPTED) append(" [handoff #${event.sequence}]")
+                if (event.outcome == CommunicationEvent.Outcome.ATTEMPTED) {
+                    append(" [handoff #")
+                    appendVolatileContent(event.sequence.toString())
+                    append("]")
+                }
             }
         }
     }

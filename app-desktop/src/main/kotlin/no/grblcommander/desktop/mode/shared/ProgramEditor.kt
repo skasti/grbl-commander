@@ -6,6 +6,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +17,7 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.ui.ComposableController
+import no.grblcommander.desktop.ui.appendVolatileContent
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
@@ -23,6 +28,7 @@ import no.grblcommander.desktop.ui.components.controls.editor.Render
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.*
 import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.desktop.ui.volatileContent
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -140,7 +146,8 @@ internal abstract class ProgramEditor(
         ) {
             header()
             progress?.let {
-                Text(operationStatus(it, executingLine, time), Modifier.testTag("$tag-operation-status"),
+                val status = operationStatus(it, executingLine, time)
+                Text(status, Modifier.testTag("$tag-operation-status").volatileContent(status),
                     style = MaterialTheme.typography.bodySmall)
             }
             if (commandSource != null && !editingLocked && !currentConnection.inState(ControllerStateType.HOLD)) {
@@ -152,32 +159,41 @@ internal abstract class ProgramEditor(
         }
     }
 
-    private fun operationStatus(progress: GCodeOperation.Progress, executingLine: Int?, now: Instant): String {
-        val position = executingLine?.let { line ->
-            val elapsed = progress.executingLineChangedAt?.let {
-                val millis = java.time.Duration.between(it, now).toMillis().coerceAtLeast(0)
-                " · ~${millis / 1000.0} s"
-            }.orEmpty()
-            "Executing line $line$elapsed"
-        } ?: "Active line unknown"
-        val dispatch = progress.sent?.let { line ->
-            if (line == progress.acknowledged) " · Line $line accepted" else " · Line $line sent"
-        }.orEmpty()
-        return when (progress.phase) {
-            GCodeOperation.Phase.READY -> "Starting"
-            GCodeOperation.Phase.RUNNING -> {
-                val label = if (connectionState.inState(ControllerStateType.HOLD)) "Held" else "Running"
-                "$label · $position$dispatch"
-            }
-            GCodeOperation.Phase.COMPLETED -> "Completed"
-            GCodeOperation.Phase.FAILED -> "Line ${progress.failedLine} rejected (${progress.error})"
-            GCodeOperation.Phase.INTERRUPTED -> buildString {
-                append("Interrupted · completion unknown")
-                progress.uncertainWrite?.let { append(" · write uncertain at line $it") }
-                progress.error?.let { append(" · $it") }
+    private fun operationStatus(progress: GCodeOperation.Progress, executingLine: Int?, now: Instant): AnnotatedString =
+        buildAnnotatedString {
+            when (progress.phase) {
+                GCodeOperation.Phase.READY -> append("Starting")
+                GCodeOperation.Phase.RUNNING -> {
+                    append(if (connectionState.inState(ControllerStateType.HOLD)) "Held" else "Running")
+                    append(" · ")
+                    if (executingLine == null) {
+                        append("Active line unknown")
+                    } else {
+                        append("Executing line $executingLine")
+                        progress.executingLineChangedAt?.let {
+                            val millis = java.time.Duration.between(it, now).toMillis().coerceAtLeast(0)
+                            // Fixed millisecond precision avoids shifting the following status text
+                            // when trailing fractional digits happen to be zero.
+                            val seconds = "${millis / 1000}.${(millis % 1000).toString().padStart(3, '0')}"
+                            append(" · ")
+                            withStyle(SpanStyle(fontFeatureSettings = "tnum")) {
+                                appendVolatileContent("~$seconds s")
+                            }
+                        }
+                    }
+                    progress.sent?.let { line ->
+                        append(if (line == progress.acknowledged) " · Line $line accepted" else " · Line $line sent")
+                    }
+                }
+                GCodeOperation.Phase.COMPLETED -> append("Completed")
+                GCodeOperation.Phase.FAILED -> append("Line ${progress.failedLine} rejected (${progress.error})")
+                GCodeOperation.Phase.INTERRUPTED -> {
+                    append("Interrupted · completion unknown")
+                    progress.uncertainWrite?.let { append(" · write uncertain at line $it") }
+                    progress.error?.let { append(" · $it") }
+                }
             }
         }
-    }
 }
 
 @Composable
