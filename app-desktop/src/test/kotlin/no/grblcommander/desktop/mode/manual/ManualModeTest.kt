@@ -48,6 +48,42 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 @OptIn(ExperimentalTestApi::class)
 class ManualModeTest {
     @Test
+    fun simultaneousPulsesMixWithoutExtendingPlayback() {
+        val audio = MpgTickAudio()
+        val log = MpgPulseLog(audio::pulse)
+        fun audible() = audio.nextBlock().any { it != 0.toByte() }
+        assertTrue(!audible())
+        log.record(1)
+        val single = audio.nextBlock().copyOf()
+        repeat(2) { audio.nextBlock() }
+        assertTrue(!audible())
+        log.record(-12)
+        val burst = audio.nextBlock().copyOf()
+        assertTrue(!burst.contentEquals(single))
+        assertTrue(burst.any { it != 0.toByte() })
+        repeat(2) { audio.nextBlock() }
+        assertTrue(!audible())
+        assertEquals(13, log.lines.size)
+    }
+
+    @Test
+    fun pulseDuringDecayOverlapsThePreviousTick() {
+        val audio = MpgTickAudio()
+        audio.pulse()
+        val attack = audio.nextBlock().copyOf()
+        val decay = audio.nextBlock().copyOf()
+        audio.nextBlock()
+        audio.pulse()
+        audio.nextBlock()
+        audio.pulse()
+        val overlap = audio.nextBlock()
+        assertTrue(!overlap.contentEquals(attack))
+        assertTrue(!overlap.contentEquals(decay))
+        repeat(2) { audio.nextBlock() }
+        assertTrue(audio.nextBlock().all { it == 0.toByte() })
+    }
+
+    @Test
     fun pulseLogNumbersIndividualTicksAcrossDirectionChanges() {
         val log = MpgPulseLog()
         listOf(3, 0, -1, 1).forEach(log::record)

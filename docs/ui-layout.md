@@ -61,7 +61,11 @@ Manual shows the shared [digital readout](machine-operations.md#digital-readout-
 in its upper-right workspace. The MPG debug console sits between Jog setup
 and the readout, leaving the lower-left workspace free. It shows the latest 500 emitted pulses,
 numbered from 0001 per session. Each line marks clockwise travel with
-`>` and counterclockwise travel with `<`. The [virtual MPG wheel](virtual-mpg.md) sits below the readout. It
+`>` and counterclockwise travel with `<`. Manual plays a short synthesized
+click for each pulse in either direction. Audio runs independently of input.
+Overlapping clicks mix into the same output stream with a peak limit. Pulses
+in the same 2 ms audio block can sound like one click, with no queued replay.
+The [virtual MPG wheel](virtual-mpg.md) sits below the readout. It
 requires a confirmed linear axis and remains disconnected from machine motion. The screen exposes the shared Home (F5), Unlock (F6) and
 Soft Reset (F7) actions. Jog setup offers only X/Y/Z axes reported by the
 current connected controller. The axis choice belongs to that session; the

@@ -43,7 +43,7 @@ private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
 
 private data class MpgSelection(val axis: String, val incrementMm: Double)
 
-internal class MpgPulseLog {
+internal class MpgPulseLog(private val onPulse: () -> Unit = {}) {
     private var count = 0L
     private val history = mutableStateListOf<String>()
     val lines: List<String> get() = history
@@ -54,6 +54,7 @@ internal class MpgPulseLog {
             count++
             if (history.size == 500) history.removeAt(0)
             history.add(count.toString().padStart(4, '0') + " " + direction)
+            onPulse()
         }
     }
 }
@@ -116,7 +117,9 @@ internal class ManualMode(
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
         var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
-        val pulseLog = remember(session) { MpgPulseLog() }
+        val tickAudio = remember(session) { MpgTickAudio() }
+        val pulseLog = remember(tickAudio) { MpgPulseLog(tickAudio::pulse) }
+        LaunchedEffect(tickAudio) { tickAudio.play() }
 
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
