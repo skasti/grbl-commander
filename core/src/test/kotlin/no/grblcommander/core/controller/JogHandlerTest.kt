@@ -273,8 +273,16 @@ class JogHandlerTest {
         assertEquals(2, s.moves.size)
     }
 
-    @Test fun `generic cancel stops renewal once and cannot cancel unrelated work`() = scenario { c, s, _ ->
-        assertIs<RealtimeOutcome.Unavailable>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+    @Test fun `explicit cancel reaches the session without a tracked jog or a Jog report`() = scenario { c, s, _ ->
+        c.jogging.jogCancel()
+        runCurrent()
+        assertEquals(1, s.cancels)
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+        assertEquals(2, s.cancels)
+        assertTrue(s.moves.isEmpty())
+    }
+
+    @Test fun `generic cancel stops renewal once`() = scenario { c, s, _ ->
         c.jogging.step(continuous = true)
         runCurrent()
         assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
@@ -284,12 +292,12 @@ class JogHandlerTest {
         assertEquals(1, s.cancels)
     }
 
-    @Test fun `cancellation before initial dispatch sends nothing`() = scenario { c, s, jog ->
+    @Test fun `cancellation before initial dispatch sends cancel but no move`() = scenario { c, s, jog ->
         jog.step(continuous = true)
         jog.jogCancel()
         runCurrent()
         assertTrue(s.moves.isEmpty())
-        assertEquals(0, s.cancels)
+        assertEquals(1, s.cancels)
         assertNull(c.activeOperation.value)
     }
 
