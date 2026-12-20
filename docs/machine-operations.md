@@ -64,6 +64,19 @@ or bound braking distance.
 
 ### Pulse cadence
 
+One worker sends incremental pulses in order, waiting for each session
+reply before submitting the next step. A bounded channel holds up to five
+waiting pulses. A full channel drops the incoming incremental tick. The
+worker discards ticks aged 200 ms or more before handing them to the
+session. These limits apply only to the handler's queue. They do not
+bound travel or work already submitted to the session.
+
+Changing direction, axis, step length or feed on the next tick discards
+pending steps. Explicit steps, entry into continuous jogging, cancellation,
+session replacement and a failed incremental request also discard them.
+Pulses cannot carry over to another command epoch. Queue pressure alone
+never starts continuous jogging.
+
 For one direction and settings, keep the last second of monotonic arrival
 times. With at least two ticks, enter continuous mode when the mean interval
 is at most `60 × stepLength / feedRate` seconds. In continuous pulse mode,

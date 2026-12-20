@@ -23,7 +23,7 @@ interface JogHandler {
         continuous: Boolean = false,
     )
 
-    /** One tick, either +1 or -1. */
+    /** One tick, either +1 or -1. Incremental ticks may be dropped on overflow or expiry. */
     fun pulse(direction: Int)
 
     /** Clear pulse history and request Jog Cancel even without a tracked jog. */

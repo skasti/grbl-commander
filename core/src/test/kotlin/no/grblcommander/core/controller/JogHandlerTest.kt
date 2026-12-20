@@ -9,6 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -99,7 +100,7 @@ class JogHandlerTest {
         val session = Session()
         try {
             controller.connect(session)
-            val handler = DefaultJogHandler(this, Any(), { session }, testScheduler.timeSource)
+            val handler = DefaultJogHandler(backgroundScope, Any(), { session }, testScheduler.timeSource)
             block(controller, session, handler)
         } finally {
             controller.close()
@@ -182,6 +183,80 @@ class JogHandlerTest {
         c.jogging.step(length = -1f)
         runCurrent()
         assertEquals(listOf(2.0, -1.0), s.moves.map { it.distanceMm })
+    }
+
+    @Test fun `slow replies allow one active and at most five waiting incremental pulses`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        repeat(20) {
+            jog.pulse(1)
+            advanceTimeBy(5.milliseconds)
+        }
+        assertEquals(1, s.moves.size)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(List(6) { 0.01 }, s.moves.map { it.distanceMm })
+        assertEquals(0, s.cancels)
+    }
+
+    @Test fun `old pulses expire while recent pulses still run`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        jog.pulse(1)
+        advanceTimeBy(200.milliseconds)
+        jog.pulse(1)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(2, s.moves.size)
+    }
+
+    @Test fun `direction change discards buffered steps and serializes the new direction`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        jog.pulse(1)
+        jog.pulse(-1)
+        assertEquals(1, s.moves.size)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(0.01, -0.01), s.moves.map { it.distanceMm })
+    }
+
+    @Test fun `cancel and reset discard buffered pulses`() = scenario { _, s, jog ->
+        for (reset in listOf(false, true)) {
+            val reply = CompletableDeferred<Unit>()
+            s.reply = reply
+            val before = s.moves.size
+            jog.pulse(1)
+            runCurrent()
+            advanceTimeBy(10.milliseconds)
+            jog.pulse(1)
+            if (reset) s.reset() else jog.jogCancel()
+            reply.complete(Unit)
+            runCurrent()
+            assertEquals(before + 1, s.moves.size)
+        }
+    }
+
+    @Test fun `rejection discards pending pulses and a new tick can start again`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        s.errorCode = 20
+        jog.pulse(1)
+        advanceTimeBy(10.milliseconds)
+        jog.pulse(1)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(1, s.moves.size)
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+        s.errorCode = null
+        jog.pulse(1)
+        runCurrent()
+        assertEquals(listOf(0.01, 0.01), s.moves.map { it.distanceMm })
+        assertNull(jog.failure.value)
     }
 
     @Test fun `deadline expires without another pulse even during a slow reply`() = scenario { _, s, jog ->

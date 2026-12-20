@@ -54,6 +54,22 @@ class JogHandlerSimulatorTest {
         assertEquals(start.drop(1), end.drop(1))
     }
 
+    @Test fun `incremental wheel pulses move one step per tick`() = scenario {
+        val start = assertNotNull(queryStatus().machinePosition)
+        jogging.stepLength = 0.1f
+        repeat(3) {
+            jogging.pulse(1)
+            delay(pulseInterval)
+        }
+        while (sent().count { it.startsWith("\$J=") } < 3) delay(pulseInterval)
+        val sequence = state.value.reportSequence
+        val end = state.first {
+            it.reportSequence > sequence && it.status?.executionState == "Idle" && it.normalCommandsSynchronized
+        }
+        assertEquals(0.3, assertNotNull(end.status?.machinePosition).first() - start.first(), 0.001)
+        assertEquals(3, sent().count { it.startsWith("\$J=") })
+    }
+
     @Test fun `continuous steps renew until explicit cancel`() = scenario {
         jogging.step(feedRate = cancelTestFeed, continuous = true)
         state.first { it.status?.executionState == "Jog" }

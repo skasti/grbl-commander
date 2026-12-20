@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +23,8 @@ import no.grblcommander.machine.session.RealtimeOutcome
 
 private val segmentDuration = 200.milliseconds
 private val cancelConfirmationTimeout = 1.seconds
+private val maxPulseAge = 200.milliseconds
+private const val MAX_PENDING_PULSES = 5
 
 internal class DefaultJogHandler(
     private val scope: CoroutineScope,
@@ -29,9 +32,14 @@ internal class DefaultJogHandler(
     private val session: () -> MachineSession?,
     clock: TimeSource = TimeSource.Monotonic,
 ) : JogHandler {
+    private class PulseSeries(val target: MachineSession, val epoch: Long, val request: JogRequest)
+    private data class Pulse(val series: PulseSeries, val arrival: Duration)
+
     private val origin = clock.markNow()
     private val pulses = PulseWindow()
-    private var previous: JogRequest? = null
+    private val pending = Channel<Pulse>(MAX_PENDING_PULSES)
+    private var series: PulseSeries? = null
+    private var worker: Job? = null
     private var renewal: Job? = null
     private var timeout: Job? = null
     private val error = MutableStateFlow<ControllerActionException?>(null)
@@ -69,16 +77,57 @@ internal class DefaultJogHandler(
         synchronized(gate) {
             val target = inputSession() ?: return
             val request = request(direction * stepLength, axis, feedRate)
-            if (previous != request) {
-                if (timeout != null) return jogCancel()
+            val epoch = target.normalCommandEpoch
+            val current = series?.takeIf { it.target === target && it.epoch == epoch }
+            val source = if (current?.request == request) current else {
+                if (timeout != null && current != null) return jogCancel()
                 stopInput()
-                previous = request
+                PulseSeries(target, epoch, request).also { series = it }
             }
             val interval = PulseWindow.interval(stepLength, feedRate)
             val fast = pulses.record(origin.elapsedNow(), interval)
             if (timeout != null) return
-            dispatch(target, request, continuous = fast)
-            if (fast) timeout = monitorPulses(PulseWindow.timeout(interval))
+            if (fast) {
+                discardPending()
+                dispatch(target, request, continuous = true, epoch = epoch)
+                timeout = monitorPulses(PulseWindow.timeout(interval))
+            } else {
+                // Keep the existing FIFO when full. Never suspend the input caller.
+                if (pending.trySend(Pulse(source, pulses.lastPulse)).isFailure) return
+                if (worker?.isActive != true) {
+                    worker = scope.launch(start = CoroutineStart.UNDISPATCHED) { consumePulses() }
+                }
+            }
+        }
+    }
+
+    private suspend fun consumePulses() {
+        for ((source, arrival) in pending) {
+            val admitted = synchronized(gate) {
+                if (series !== source || timeout != null || origin.elapsedNow() - arrival >= maxPulseAge) {
+                    return@synchronized false
+                }
+                if (!enabled || source.target.normalCommandEpoch != source.epoch) {
+                    stopInput()
+                    return@synchronized false
+                }
+                error.value = null
+                true
+            }
+            if (!admitted) continue
+            val failure = sendMove(source.target, source.request, source.epoch) ?: continue
+            synchronized(gate) {
+                if (series === source) {
+                    stopInput()
+                    error.value = failure
+                }
+            }
+        }
+    }
+
+    private fun discardPending() {
+        while (pending.tryReceive().isSuccess) {
+            // Drop each unsent pulse without closing the shared channel.
         }
     }
 
@@ -107,28 +156,35 @@ internal class DefaultJogHandler(
         return null
     }
 
-    private fun dispatch(target: MachineSession, request: JogRequest, continuous: Boolean) {
-        val epoch = target.normalCommandEpoch
+    private suspend fun sendMove(target: MachineSession, move: JogRequest, epoch: Long): ControllerActionException? =
+        try {
+            val reply = target.jog(move, expectedEpoch = epoch)
+            if (reply.accepted) null else ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            ControllerActionException(Reason.UNCONFIRMED, failure.message ?: "Jog interrupted", failure)
+        }
+
+    private fun dispatch(
+        target: MachineSession,
+        request: JogRequest,
+        continuous: Boolean,
+        epoch: Long = target.normalCommandEpoch,
+    ) {
         error.value = null
         val move = if (continuous) {
             val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
             request.copy(distanceMm = distance.withSign(request.distanceMm))
         } else request
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                do {
-                    val reply = target.jog(move, expectedEpoch = epoch)
-                    if (!reply.accepted) {
-                        error.value = ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
-                        return@launch
-                    }
-                    if (continuous) delay(segmentDuration)
-                } while (continuous && enabled && target.normalCommandEpoch == epoch)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                error.value = ControllerActionException(Reason.UNCONFIRMED, failure.message ?: "Jog interrupted", failure)
-            }
+            do {
+                sendMove(target, move, epoch)?.let {
+                    error.value = it
+                    return@launch
+                }
+                if (continuous) delay(segmentDuration)
+            } while (continuous && enabled && target.normalCommandEpoch == epoch)
         }
         if (continuous) renewal = job
     }
@@ -141,6 +197,8 @@ internal class DefaultJogHandler(
 
     suspend fun cancel(): RealtimeOutcome {
         val target = synchronized(gate) {
+            worker?.cancel()
+            worker = null
             stopInput()
             session()
         }
@@ -153,7 +211,8 @@ internal class DefaultJogHandler(
         timeout = null
         renewal?.cancel()
         renewal = null
-        previous = null
+        series = null
+        discardPending()
         pulses.clear()
     }
 }
