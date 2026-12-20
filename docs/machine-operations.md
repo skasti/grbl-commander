@@ -76,7 +76,8 @@ segment renewal and clear the pulse history.
 Observe `jogging.failure` for `ControllerActionException` with reason
 `NOT_SENT`, `REJECTED` or `UNCONFIRMED`. Both `jogging.jogCancel()` and
 `Controller.sendRealtime(JOG_CANCEL)` stop renewal and request cancellation
-from the session, including when no local jog is tracked.
+from the session, including when no local jog is tracked. Both paths allow
+one second for confirmation to accommodate deceleration and status polling.
 Use Jog Cancel only for jogging because firmware can
 [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 

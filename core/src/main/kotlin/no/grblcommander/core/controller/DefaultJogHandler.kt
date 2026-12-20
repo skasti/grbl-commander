@@ -3,6 +3,7 @@ package no.grblcommander.core.controller
 import kotlin.math.withSign
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.RealtimeOutcome
 
 private val segmentDuration = 200.milliseconds
+private val cancelConfirmationTimeout = 1.seconds
 
 internal class DefaultJogHandler(
     private val scope: CoroutineScope,
@@ -141,7 +143,8 @@ internal class DefaultJogHandler(
             stopInput()
             session()
         }
-        return target?.jogCancel() ?: RealtimeOutcome.Unavailable("No controller connected")
+        return target?.jogCancel(confirmationTimeout = cancelConfirmationTimeout)
+            ?: RealtimeOutcome.Unavailable("No controller connected")
     }
 
     fun stopInput() {
