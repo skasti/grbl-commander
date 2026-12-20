@@ -492,6 +492,7 @@ class MdiModeTest {
             val sequence = fixture.owner.state.value.reportSequence
             fixture.report("<Alarm:11|MPos:0,0,0>")
             waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.reportSequence > sequence }
+            waitUntilExactlyOneExists(hasTestTag("softkey-F6") and isEnabled(), timeoutMillis = 5_000)
             onNodeWithTag("softkey-F6").assertIsEnabled().performClick()
             assertEquals("\$X\n", fixture.nextCommand())
             fixture.receive("error:9")
