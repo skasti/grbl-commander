@@ -1,5 +1,6 @@
 package no.grblcommander.core.controller
 
+import kotlin.math.withSign
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -108,7 +109,7 @@ internal class DefaultJogHandler(
         error.value = null
         val move = if (continuous) {
             val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
-            request.copy(distanceMm = Math.copySign(distance, request.distanceMm))
+            request.copy(distanceMm = distance.withSign(request.distanceMm))
         } else request
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
