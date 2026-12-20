@@ -92,8 +92,11 @@ $env:GRBLHAL_SIMULATOR = 'C:\path\to\grblHal_sim.exe'
 The core tests exercise single-axis displacement, continuous jogging with
 explicit cancellation and automatic cancellation on pulse inactivity through
 `Controller.jogging`. The cancellation scenarios request 600 mm/min.
-Local builds can differ from the pinned
-Linux build in timing and enabled features.
+Local builds can differ from the pinned Linux build in timing and enabled
+features. The [hard-limit recovery test](grbl-alarms.md#verification-coverage)
+runs only on Linux. It toggles the simulated X limit through piped stdin.
+The [Windows simulator](https://github.com/grblHAL/Simulator/blob/bfbb08fea98f0131db5a5e33287330638d3d6c92/src/platform_windows.c#L126-L132)
+reads console keystrokes instead.
 
 The opt-in `simulatorTest` tasks run separately from `test`/`check` and require
 the simulator binary. Each test process gets an isolated working directory/EEPROM,
