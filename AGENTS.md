@@ -165,6 +165,13 @@ requirements. Report incomplete testing and unverified behavior explicitly.
 ### Screenshot coverage for UI changes
 
 For visible UI changes, follow the [Compose screenshot coverage requirements](docs/ui-screenshots.md#screenshot-coverage-for-ui-changes).
+Mark UI content whose displayed value may vary between otherwise equivalent
+executions with `Modifier.volatileContent()`. Apply the marker to the smallest
+meaningful element. Ordinary state-dependent content does not qualify solely
+because it can change. When a screenshot deliberately exercises predictable
+values in marked content, use `maskVolatileContent = false` for that checkpoint.
+See [volatile content](docs/ui-screenshots.md#volatile-content) for inline text
+and comparison behavior.
 
 ## 8. Keep implementations focused
 

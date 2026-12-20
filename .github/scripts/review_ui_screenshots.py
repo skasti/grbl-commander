@@ -1,6 +1,7 @@
 """Select review captures and maintain one PR comment. Differences never gate builds."""
 
 import argparse
+from functools import reduce
 import html
 import json
 import os
@@ -9,7 +10,7 @@ import re
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 MARKER = "<!-- grbl-commander-ui-screenshots -->"
 RUN_MARKER = re.compile(r"<!-- capture-run: (\d+) (\d+) -->")
@@ -19,9 +20,51 @@ def images(directory):
     return {p.relative_to(directory).as_posix(): p for p in directory.glob("*/*.png")}
 
 
-def same_pixels(left, right):
-    with Image.open(left) as a, Image.open(right) as b:
-        return a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+def volatile_preview_path(image):
+    """Keep diagnostic PNGs outside the scenario image glob."""
+    return image.parent / "volatile" / image.name
+
+
+def changed_preview_path(image):
+    return image.parent / "changed" / image.name
+
+
+def volatile_bounds(image, size):
+    """Return valid half-open pixel rectangles, or no masks for legacy/invalid metadata."""
+    try:
+        bounds = json.loads(image.with_suffix(".comparison.json").read_text())["volatileBounds"]
+        if not isinstance(bounds, list):
+            return set()
+        result = set()
+        for rect in bounds:
+            if (not isinstance(rect, list) or len(rect) != 4
+                    or any(type(value) is not int for value in rect)):
+                return set()
+            left, top, right, bottom = rect
+            if not (0 <= left < right <= size[0] and 0 <= top < bottom <= size[1]):
+                return set()
+            result.add(tuple(rect))
+        return result
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def pixel_difference(current, baseline):
+    """Compare RGBA pixels using the current capture's masks, or return None for different sizes."""
+    with Image.open(current) as a, Image.open(baseline) as b:
+        if a.size != b.size:
+            return None
+        a, b = a.convert("RGBA"), b.convert("RGBA")
+        # The current capture defines which regions to ignore in both images.
+        for rect in volatile_bounds(current, a.size):
+            a.paste((0, 0, 0, 0), rect)
+            b.paste((0, 0, 0, 0), rect)
+        return reduce(ImageChops.lighter, ImageChops.difference(a, b).split())
+
+
+def same_pixels(current, baseline):
+    difference = pixel_difference(current, baseline)
+    return difference is not None and difference.getbbox() is None
 
 
 def select(current, baseline, changed_paths):
@@ -54,13 +97,25 @@ def render(current, baseline, changed_paths, repository, commit, pr, run):
     if not selected:
         lines += ["No visual differences or captures from modified tests.", ""]
     root = f"https://raw.githubusercontent.com/{repository}/{commit}/{pr}"
+    if any(current.glob("*/volatile/*.png")) or any(current.glob("*/changed/*.png")):
+        lines += [f"[Browse all captures and region previews](https://github.com/{repository}/tree/{commit}/{pr}). "
+                  "Volatile previews show all recorded regions; changed previews show differences after masking.", ""]
     for scenario, entry in selected.items():
         label = html.escape(scenario)
         lines += [f"### {label} — {', '.join(sorted(entry['reasons']))}", ""]
         sizes = entry["sizes"]
         default = "1024x720.png" if "1024x720.png" in sizes else sizes[0]
         def embed(size):
-            return f"![{label} {size.removesuffix('.png')}]({root}/{quote(scenario)}/{quote(size)})"
+            result = f"![{label} {size.removesuffix('.png')}]({root}/{quote(scenario)}/{quote(size)})"
+            links = []
+            image = current / scenario / size
+            for label_text, preview in [
+                ("View volatile regions", volatile_preview_path(image)),
+                ("View changed regions", changed_preview_path(image)),
+            ]:
+                if preview.is_file():
+                    links.append(f"[{label_text}]({root}/{quote(scenario)}/{quote(preview.parent.name)}/{quote(size)})")
+            return result + ("\n\n" + " · ".join(links) if links else "")
         lines += [embed(default), ""]
         others = [size for size in sizes if size != default]
         if others:

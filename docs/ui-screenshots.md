@@ -11,7 +11,8 @@ gradle :app-desktop:test -PuiScreenshots \
   --tests 'no.grblcommander.desktop.mode.mdi.MdiModeTest' \
   --tests 'no.grblcommander.desktop.ui.components.controls.DigitalReadoutTest' \
   --tests 'no.grblcommander.desktop.mode.utils.terminal.TerminalTest' \
-  --tests 'no.grblcommander.desktop.mode.utils.connection.*'
+  --tests 'no.grblcommander.desktop.mode.utils.connection.*' \
+  --tests 'no.grblcommander.desktop.ui.UiScreenshotsTest'
 ```
 
 The opt-in test task uses up to two parallel test JVMs and writes PNGs to
@@ -51,13 +52,13 @@ when changing visible UI.
 | `terminal-acknowledged` | Command acknowledged while simulated execution is Run |
 | `terminal-idle-first-letter` | Idle following Run and the first post-command keypress |
 | `mdi` | New-line draft and saved MDI line with live work and machine readings, selected G55 and first keypad pages |
-| `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings and clearing readings on disconnect |
+| `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings with a stale header, and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
 | `mdi-running-display-on`, `mdi-running-display-off` | Running MDI program with all four display toggles on and off |
 | `mdi-cycle-start-unavailable`, `mdi-cycle-start-paused-running`, `mdi-cycle-start-paused-idle` | Cycle Start rejection during Hold:1 and paused dispatch during Run and Idle |
 | `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
-| `mdi-rejected` | Controller rejection identifying the failed MDI line |
+| `mdi-rejected` | Controller rejection identifying the failed MDI line, with Cycle Start available for retry |
 | `mdi-start-blocked` | Idle controller with Cycle Start blocked by a required reset |
 | `dro-live`, `dro-stale`, `dro-disconnected`, `dro-unavailable` | Standalone DRO above the MDI keypads, including square WCS tiles, six axes, retained stale readings, missing values and unavailable states |
 | `connection-serial-defaults`, `connection-tcp-draft` | Serial defaults and retained TCP form |
@@ -70,7 +71,7 @@ when changing visible UI.
 | `connection-post-connect-all-*`, `connection-post-connect-extended` | Grouped all-off/all-on choices and extended firmware query |
 | `connection-*-validation`, `connection-restore-confirmation`, `connection-reset-confirmation` | Serial/TCP validation, draft restoration and explicit reset consent |
 | `connection-active`, `connection-connecting`, `connection-disconnecting`, `connection-interruption-confirmation` | Live/pending lifecycle and interruption confirmation |
-| `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning |
+| `connection-disconnected-observation`, `connection-failed`, `connection-stale` | Neutral retained observations, unexpected failure and live-but-stale warning with a stale header |
 | `connection-saving`, `connection-saved` | Save admission/progress and successful persistence feedback |
 | `connection-post-connect-pending` | Connection form while post-connect queries are pending |
 | `connection-post-connect-unsynchronized` | Connection form after a post-connect alarm |
@@ -132,7 +133,10 @@ write-enabled publication/comment job is skipped. No upstream write token is
 passed to fork code. These rules also apply within a contributor's own fork.
 
 Publication replaces only its target directory. Non-force Git pushes retry from
-the latest tip, preserving other directories. Per-target workflow run/attempt
+the latest tip, preserving other directories. Each PR publication attempt
+generates its changed-region metadata and previews against that checkout's
+main baseline, so a retry against a newer main also recomputes its differences.
+Per-target workflow run/attempt
 markers prevent older runs and reruns from replacing newer assets. One job-level
 concurrency group covers publication and comment updates for each PR (and a
 separate group for main); the comment also checks run/attempt ordering and that
@@ -154,6 +158,8 @@ closed PR's screenshot directory is removed.
 
 Review selection compares decoded RGBA pixels and dimensions against the main
 baseline in the published asset snapshot; PNG metadata/compression do not count.
+By default, [volatile content](#volatile-content) regions recorded by the PR
+capture are ignored during pixel comparison.
 A scenario is included if any size is **new** or **changed**, or if its recorded
 capture-test source is new/modified in the PR diff (**test-modified**), even with
 identical pixels. `runAtScreenshotSizes` resolves the calling Kotlin test source
@@ -174,6 +180,102 @@ source changed. A clean comparison produces a short no-differences comment. If
 in artifacts and on `pr-assets`, independently of comment selection. Comment
 image URLs use the asset commit SHA to avoid stale GitHub image caches.
 
+For captures with recorded volatile regions, publication also generates a
+diagnostic copy at `<scenario>/volatile/<width>x<height>.png` showing the
+regions as translucent red rectangles with red outlines. The ordinary capture
+remains unchanged. Each embedded capture with a preview has a **View volatile
+regions** link, and the comment links to all published captures and previews
+even when no scenario is selected. The preview shows all valid recorded
+regions of that capture; captures without regions (including opt-out) have no
+preview. Diagnostic copies live
+outside the capture glob and cannot affect review selection.
+
+### Changed regions
+
+For each published PR capture, `<scenario>/<width>x<height>.changes.json`
+records a `status` of `new`, `unchanged`, `changed` or
+`dimensions-changed` and a list of half-open `changedBounds` rectangles in
+image pixels. It uses the same decoded RGBA comparison and current-capture
+volatile masks as review selection, against the main baseline in that
+published asset snapshot. Connected 8×8-pixel tiles containing differing
+pixels are grouped into tight bounding rectangles for inspection; a
+rectangle can enclose unchanged pixels. A size change records the entire
+current image as changed. New and unchanged captures have empty bounds and no preview.
+
+If the capture has changed regions, its **View changed regions** link opens
+a single comparison PNG at `<scenario>/changed/<width>x<height>.png`, with
+**Before (main)** above **After (PR)**. Each screenshot retains its original
+pixel dimensions, with identical red rectangles on both for same-size
+captures. Outlines have four pixels of padding, clipped to the image edges,
+so the differing pixels remain visible wherever possible; the recorded bounds
+remain tight. If image dimensions differ, both full images are outlined without
+rescaling; the metadata still records current-image coordinates. The link
+uses the same immutable asset commit as the ordinary image. A selected
+scenario can have links for one resolution but not another. Diagnostic links
+are included wherever the respective preview exists, including scenarios
+selected because their capture test was modified. A test-modified capture
+with no pixel differences outside its masks has no changed-region preview.
+These copies and the changes metadata are diagnostics only, not comparison inputs.
+
+### Volatile content
+
+Mark content whose displayed value can vary between otherwise equivalent
+executions, such as a live elapsed time or an incidental diagnostic handoff
+number. Do not mark an ordinary state-dependent label, coordinate or progress
+indicator merely because its value can change. Prefer deterministic fixture
+values where practical (for example a native file's modification timestamp).
+
+Use `Modifier.volatileContent()` on the smallest meaningful element. When a
+volatile value is part of one text element, annotate just that part without
+changing the visible text or its accessibility/selection behavior:
+
+```kotlin
+val status = buildAnnotatedString {
+    append("Running · Executing line 3 · ")
+    appendVolatileContent("~0.055 s")
+    append(" · Line 5 sent")
+}
+Text(status, Modifier.volatileContent(status))
+```
+
+Use stable-width formatting where natural so a volatile value does not shift
+nearby status text. Program/MDI elapsed time has three fractional digits.
+Terminal marks timestamps and handoff numbers, not commands, categories,
+outcomes or error details.
+
+The capture helper reads the unmerged semantics tree and collects clipped
+pixel bounds at the actual rendered resolution. Inactive stacks and entries
+behind the top entry are excluded. When a global dialog dims the drawn top
+screen, masks from its background are only eligible outside the dialog panel;
+unknown covered layers and masks intersecting the panel are excluded. It saves optional comparison
+metadata as `<scenario>/<width>x<height>.comparison.json` next to each PNG.
+`volatileBounds` contains half-open rectangles `[left, top, right, bottom]`
+in image pixels. Inline ranges are collected per rendered line. Original PNGs
+remain unchanged, including all volatile values.
+
+The current PR capture defines the rectangles ignored in both images.
+Baseline mask metadata is not used. New or moved masks take effect
+immediately, and areas no longer covered by a current mask are compared
+normally. A missing or invalid current sidecar falls back to ordinary pixel
+comparison. Image dimensions and pixels outside the current rectangles
+are always compared. A moved or enlarged mask may hide a layout change
+inside its new bounds; marking the smallest meaningful region limits that
+effect.
+
+For a checkpoint that deliberately exercises predictable volatile values,
+disable masking for that capture only:
+
+```kotlin
+screenshot("mdi-running")
+screenshot("mdi-synthetic", maskVolatileContent = false)
+```
+
+Opt-out writes an empty rectangle list so the entire image is compared even
+when the baseline has masks. Capture-source ownership, new/removed captures
+and test-modified selection are independent of masking. Older published
+baseline captures without comparison metadata can be compared using the
+current capture's masks.
+
 ## Local screenshot tooling
 
 For local selection/publisher regression tests (Python 3 and Pillow):
@@ -182,6 +284,25 @@ For local selection/publisher regression tests (Python 3 and Pillow):
 python -m pip install Pillow==12.0.0
 python -m unittest discover -s .github/scripts -p 'test_*screenshots.py'
 ```
+
+To generate the diagnostic previews locally from existing captures:
+
+```bash
+python .github/scripts/render_volatile_screenshots.py app-desktop/build/ui-screenshots
+```
+
+CI generates these copies before publishing complete captures to `pr-assets`.
+The original capture artifacts, including partial captures and fork PR
+artifacts, retain their ordinary PNGs and comparison metadata.
+
+To generate changed-region diagnostics against a local main baseline:
+
+```bash
+python .github/scripts/render_changed_screenshots.py assets/PR_NUMBER assets/main
+```
+
+The publisher generates [changed-region metadata and previews](#changed-regions)
+while preparing the PR asset snapshot, not when capturing screenshots.
 
 To preview a comment without a token, check out a `pr-assets` commit into an
 `assets` directory, and save a JSON array of modified test paths as `changed.json`:

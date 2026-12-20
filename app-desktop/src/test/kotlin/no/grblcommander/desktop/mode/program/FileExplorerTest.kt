@@ -616,7 +616,8 @@ class FileExplorerTest {
     @Test
     fun firstSaveCancelsRetriesWithoutOverwriteAndBindsTheCreatedFile() = runAtScreenshotSizes { screenshot ->
         val directory = Files.createTempDirectory(directories, "jobs")
-        Files.writeString(directory.resolve("existing.nc"), "M30")
+        val existing = Files.writeString(directory.resolve("existing.nc"), "M30")
+        Files.setLastModifiedTime(existing, FileTime.from(java.time.Instant.parse("2026-12-01T12:34:00Z")))
         val destination = directory.resolve("part.nc")
         ControllerFixture().use { fixture ->
             val stack = ScreenStack(Welcome(
