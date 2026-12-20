@@ -66,7 +66,7 @@ class JogHandlerTest {
         }
 
         override suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome {
-            check(command == RealtimeCommand.STATUS_QUERY)
+            check(command == RealtimeCommand.STATUS_QUERY || command == RealtimeCommand.FEED_HOLD)
             return RealtimeOutcome.Success(null, state.value.reportSequence, normalCommandEpoch)
         }
 
@@ -230,6 +230,47 @@ class JogHandlerTest {
         jog.jogCancel()
         runCurrent()
         assertEquals(Reason.UNCONFIRMED, jog.failure.value?.reason)
+    }
+
+    @Test fun `saturated pulses change cadence without queuing steps or double counting the transition`() =
+        scenario { _, s, jog ->
+            jog.axis = Axis.Y
+            jog.stepLength = 0.1f
+            jog.feedRate = 300f
+            jog.pulse(-1)
+            runCurrent()
+            advanceTimeBy(20)
+            jog.pulse(-1)
+            repeat(50) { jog.pulse(-1) }
+            runCurrent()
+            assertEquals(JogRequest(Axis.Y, -0.1, 300.0), s.moves.single())
+            s.report()
+            runCurrent()
+            assertEquals(listOf(-0.1, -1.0), s.moves.map { it.distanceMm })
+            advanceTimeBy(51)
+            s.report()
+            runCurrent()
+            assertEquals(1, s.cancels)
+            assertEquals(2, s.moves.size)
+        }
+
+    @Test fun `Feed Hold ends renewal and disconnect retires an unanswered jog`() = scenario { c, s, _ ->
+        c.jogging.step(continuous = true)
+        runCurrent()
+        c.sendRealtime(RealtimeCommand.FEED_HOLD)
+        runCurrent()
+        assertEquals(1, s.cancels)
+        s.report()
+        runCurrent()
+        assertEquals(1, s.moves.size)
+        s.reply = CompletableDeferred()
+        c.jogging.step(continuous = true)
+        runCurrent()
+        assertEquals(2, s.moves.size)
+        c.disconnect()
+        assertNull(c.activeOperation.value)
+        advanceTimeBy(500)
+        assertEquals(2, s.moves.size)
     }
 
     @Test fun `generic cancel stops renewal once and cannot cancel unrelated work`() = scenario { c, s, _ ->
