@@ -218,7 +218,7 @@ class ManualModeTest {
     }
 
     @Test
-    fun `Manual freezes axis and increment during a wheel gesture without requesting motion`() = runAtScreenshotSizes(capture = false) { _ ->
+    fun `Manual forwards signed wheel ticks with the axis and increment captured on press`() = runAtScreenshotSizes(capture = false) { _ ->
         ControllerFixture().use { fixture ->
             val samples = mutableListOf<Triple<String, Double, Int>>()
             val stack = ScreenStack(ManualMode(fixture.controller) { axis, incrementMm, ticks ->
@@ -242,17 +242,21 @@ class ManualModeTest {
             wheel.performTouchInput { down(0, center + Offset(60f, 0f)) }
             y.assertIsNotEnabled()
             step.assertIsNotEnabled()
+            runOnIdle { assertTrue(samples.isEmpty()) }
             wheel.performTouchInput {
                 down(1, yPosition)
                 up(1)
                 down(2, stepPosition)
                 up(2)
-                moveTo(0, center + Offset(60f, 48f))
+                moveTo(0, center + Offset(60f, 80f))
                 up(0)
             }
             runOnIdle {
-                assertTrue(samples.sumOf { it.third } > 0)
-                assertTrue(samples.all { it.first == "X" && it.second == 0.001 })
+                assertEquals(1, samples.size)
+                val (axis, incrementMm, ticks) = samples.single()
+                assertEquals("X", axis)
+                assertEquals(0.001, incrementMm)
+                assertTrue(ticks > 1)
             }
             y.assertIsEnabled().assertIsNotSelected()
             step.assertIsEnabled().assertIsNotSelected()
@@ -261,12 +265,15 @@ class ManualModeTest {
             runOnIdle { samples.clear() }
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
-                moveTo(center + Offset(60f, 48f))
+                moveTo(center + Offset(60f, -80f))
                 up()
             }
             runOnIdle {
-                assertTrue(samples.isNotEmpty())
-                assertEquals(setOf("Y" to 0.01), samples.map { it.first to it.second }.toSet())
+                assertEquals(1, samples.size)
+                val (axis, incrementMm, ticks) = samples.single()
+                assertEquals("Y", axis)
+                assertEquals(0.01, incrementMm)
+                assertTrue(ticks < -1)
             }
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
         }
