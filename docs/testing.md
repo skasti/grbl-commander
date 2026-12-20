@@ -15,6 +15,15 @@ Run the same module builds that GitHub Actions runs on Linux and Windows.
 gradle :infrastructure:build :core:build :app-desktop:build
 ```
 
+Gradle gives each JUnit Jupiter test method or repeated invocation a default
+timeout of 60 seconds, including simulator tests. Keep shorter timeouts around
+individual waits so failures identify the operation that stalled.
+
+GitHub Actions logs each test start and result. If a test ignores interruption,
+the Linux and Windows build step has a 15-minute limit. Look for tests with a
+start but no result in that step's log. Linux screenshot tests can run in two
+parallel workers, so check both before identifying the stalled test.
+
 Build and test core without configuring or compiling the Compose desktop module.
 
 ```bash

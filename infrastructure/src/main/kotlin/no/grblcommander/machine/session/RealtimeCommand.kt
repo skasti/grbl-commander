@@ -9,4 +9,7 @@ enum class RealtimeCommand(internal val byte: Byte) {
     CYCLE_START('~'.code.toByte()),
     /** Explicit reset and bounded re-handshake through MachineSession.reset(). */
     SOFT_RESET(0x18),
+    JOG_CANCEL(0x85.toByte())
 }
+
+fun RealtimeCommand.encodeAsString(): String = byteArrayOf(byte).decodeToString()
