@@ -60,7 +60,7 @@ internal fun VirtualMpg(
                     if ((down.position - center).getDistance() > radius) return@awaitEachGesture
                     val gesture = MpgGesture(
                         start = down.position.relativeTo(center),
-                        distancePerTick = 12.dp.toPx().toDouble(),
+                        distancePerTick = 2 * kotlin.math.PI * (handleOffset * radius).getDistance() / TICKS_PER_TURN,
                         directionGuardRadius = radius * 0.18,
                     )
                     down.consume()
@@ -113,7 +113,7 @@ internal fun VirtualMpg(
             drawCircle(
                 color = colors.surface,
                 radius = radius * 0.15f,
-                center = center + Offset(radius * 0.47f, radius * 0.32f),
+                center = center + handleOffset * radius,
             )
         }
 
@@ -125,3 +125,4 @@ private fun Offset.relativeTo(center: Offset) =
     WheelPoint((x - center.x).toDouble(), (y - center.y).toDouble())
 
 private const val TICKS_PER_TURN = 40
+private val handleOffset = Offset(0.47f, 0.32f)

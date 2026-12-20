@@ -8,7 +8,9 @@ Clockwise movement produces positive ticks; counter-clockwise movement
 produces negative ticks. Pressing the wheel alone does nothing. The tangential
 part of the pointer movement establishes direction. Total distance travelled
 along successive pointer segments determines tick count once direction is
-established; it is not scaled by radius or pointer speed. The wheel retains
+established. Each tick covers 1/40 of the circumference traced by the centre
+of the black handle, using the wheel size at press time. The pointer's own
+radius and speed do not change this distance. The wheel retains
 fractional travel between samples in the same gesture.
 
 Radial or ambiguous travel retains the established direction. Clear opposite
