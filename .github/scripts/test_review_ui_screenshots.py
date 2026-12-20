@@ -59,7 +59,7 @@ class SelectionTests(unittest.TestCase):
         updated.putpixel(pos, (0, 0, 255, 255))
         updated.save(image)
 
-    def test_matching_masks_ignore_only_volatile_pixels_at_each_size(self):
+    def test_current_masks_ignore_only_volatile_pixels_at_each_size_without_baseline_metadata(self):
         for size, dimensions, bounds in [
             ('1024x720.png', (1024, 720), [5, 6, 8, 9]),
             ('1680x1050.png', (1680, 1050), [15, 16, 19, 20]),
@@ -67,29 +67,31 @@ class SelectionTests(unittest.TestCase):
             current = self.image(self.current, size=size, dimensions=dimensions)
             baseline = self.image(self.baseline, size=size, dimensions=dimensions)
             self.mask(current, [bounds])
-            self.mask(baseline, [bounds])
             self.changed_pixel(current, tuple(bounds[:2]))
         self.assertEqual(select(self.current, self.baseline, set()), ({}, []))
         self.changed_pixel(current, (bounds[2], bounds[1]))
         self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
 
-    def test_opt_out_legacy_and_moved_masks_compare_unmasked_pixels(self):
+    def test_missing_invalid_and_opt_out_current_metadata_ignore_baseline_masks(self):
         bounds = [0, 0, 1, 1]
         baseline = self.image(self.baseline)
         self.mask(baseline, [bounds])
         current = self.image(self.current)
         self.changed_pixel(current, (0, 0))
-        for new_bounds in [None, [], [[1, 0, 2, 1]], [[0, 0, 2, 1]], [[0, 0, 20, 20]]]:
+        for new_bounds in [None, [], [[1, 0, 2, 1]], [[0, 0, 20, 20]]]:
             with self.subTest(bounds=new_bounds):
                 if new_bounds is None:
                     current.with_suffix('.comparison.json').unlink(missing_ok=True)
                 else:
                     self.mask(current, new_bounds)
                 self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
-        # A legacy baseline also compares normally.
+        # A current mask can also differ from the baseline mask.
+        self.mask(current, [[0, 0, 2, 1]])
+        self.assertEqual(select(self.current, self.baseline, set()), ({}, []))
+        baseline.with_suffix('.comparison.json').write_text('invalid metadata')
+        self.assertEqual(select(self.current, self.baseline, set()), ({}, []))
         baseline.with_suffix('.comparison.json').unlink()
-        self.mask(current, [bounds])
-        self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
+        self.assertEqual(select(self.current, self.baseline, set()), ({}, []))
 
     def test_masking_is_per_checkpoint_and_preserves_ownership_and_original_images(self):
         for scenario in ['default', 'opt-out']:
@@ -152,14 +154,13 @@ class SelectionTests(unittest.TestCase):
             self.assertIn(f']({original})\n\n[View volatile regions]({preview})', body)
         self.assertNotIn('/plain/volatile/', body)
 
-    def test_changed_previews_group_nearby_pixels_and_ignore_matching_volatile_masks(self):
+    def test_changed_previews_group_nearby_pixels_and_ignore_current_volatile_masks(self):
         for size, dimensions in [
             ('1024x720.png', (1024, 720)), ('1680x1050.png', (1680, 1050)),
         ]:
             current = self.image(self.current, size=size, dimensions=dimensions, color='white')
             baseline = self.image(self.baseline, size=size, dimensions=dimensions, color='white')
             self.mask(current, [[10, 10, 20, 20]])
-            self.mask(baseline, [[10, 10, 20, 20]])
             for point in [(12, 13), (100, 100), (109, 105), (500, 300)]:
                 self.changed_pixel(current, point)
             content = current.read_bytes()
@@ -231,18 +232,30 @@ class SelectionTests(unittest.TestCase):
         baseline = self.image(self.baseline, color='white')
         self.mask(baseline, [[0, 0, 1, 1]])
         self.changed_pixel(current, (0, 0))
-        for bounds in [None, [], [[1, 0, 2, 1]], [[0, 0, 1, 1]]]:
+        for bounds in [None, [], [[1, 0, 2, 1]], [[0, 0, 1, 1]], [[0, 0, 2, 1]], [[0, 0, 20, 20]]]:
             with self.subTest(bounds=bounds):
                 if bounds is None:
                     current.with_suffix('.comparison.json').unlink(missing_ok=True)
                 else:
                     self.mask(current, bounds)
                 render_changed_previews(self.current, self.baseline)
-                expected = [] if bounds == [[0, 0, 1, 1]] else [[0, 0, 1, 1]]
+                expected = [] if bounds in ([[0, 0, 1, 1]], [[0, 0, 2, 1]]) else [[0, 0, 1, 1]]
                 metadata = json.loads(current.with_suffix('.changes.json').read_text())
                 self.assertEqual(metadata['changedBounds'], expected)
                 self.assertEqual(changed_preview_path(current).exists(), bool(expected))
                 self.assertEqual(bool(select(self.current, self.baseline, set())[0]), bool(expected))
+
+    def test_moved_mask_ignores_new_region_but_reports_old_region(self):
+        current = self.image(self.current, dimensions=(32, 32), color='white')
+        baseline = self.image(self.baseline, dimensions=(32, 32), color='white')
+        self.mask(baseline, [[0, 0, 2, 2]])
+        self.mask(current, [[20, 20, 23, 23]])
+        self.changed_pixel(current, (0, 0))
+        self.changed_pixel(current, (21, 21))
+        render_changed_previews(self.current, self.baseline)
+        self.assertEqual(json.loads(current.with_suffix('.changes.json').read_text()),
+                         {'status': 'changed', 'changedBounds': [[0, 0, 1, 1]]})
+        self.assertEqual(select(self.current, self.baseline, set())[0]['scenario']['reasons'], {'changed'})
 
     def test_changed_preview_links_only_for_resolutions_with_pixel_differences(self):
         for size in ['1024x720.png', '1680x1050.png']:

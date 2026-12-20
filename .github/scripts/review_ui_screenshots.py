@@ -49,22 +49,21 @@ def volatile_bounds(image, size):
         return set()
 
 
-def pixel_difference(left, right):
-    """Return a per-pixel difference across all RGBA channels, or None for different sizes."""
-    with Image.open(left) as a, Image.open(right) as b:
+def pixel_difference(current, baseline):
+    """Compare RGBA pixels using the current capture's masks, or return None for different sizes."""
+    with Image.open(current) as a, Image.open(baseline) as b:
         if a.size != b.size:
             return None
         a, b = a.convert("RGBA"), b.convert("RGBA")
-        # Only mask identical regions present in both captures. An absent
-        # sidecar, opt-out, or changed bounds must not hide layout changes.
-        for rect in volatile_bounds(left, a.size) & volatile_bounds(right, b.size):
+        # The current capture defines which regions to ignore in both images.
+        for rect in volatile_bounds(current, a.size):
             a.paste((0, 0, 0, 0), rect)
             b.paste((0, 0, 0, 0), rect)
         return reduce(ImageChops.lighter, ImageChops.difference(a, b).split())
 
 
-def same_pixels(left, right):
-    difference = pixel_difference(left, right)
+def same_pixels(current, baseline):
+    difference = pixel_difference(current, baseline)
     return difference is not None and difference.getbbox() is None
 
 

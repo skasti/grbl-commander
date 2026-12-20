@@ -158,8 +158,8 @@ closed PR's screenshot directory is removed.
 
 Review selection compares decoded RGBA pixels and dimensions against the main
 baseline in the published asset snapshot; PNG metadata/compression do not count.
-By default, matching [volatile content](#volatile-content) regions are ignored
-during pixel comparison.
+By default, [volatile content](#volatile-content) regions recorded by the PR
+capture are ignored during pixel comparison.
 A scenario is included if any size is **new** or **changed**, or if its recorded
 capture-test source is new/modified in the PR diff (**test-modified**), even with
 identical pixels. `runAtScreenshotSizes` resolves the calling Kotlin test source
@@ -186,8 +186,8 @@ regions as translucent red rectangles with red outlines. The ordinary capture
 remains unchanged. Each embedded capture with a preview has a **View volatile
 regions** link, and the comment links to all published captures and previews
 even when no scenario is selected. The preview shows all valid recorded
-regions of that capture, whether or not they match the baseline; captures
-without regions (including opt-out) have no preview. Diagnostic copies live
+regions of that capture; captures without regions (including opt-out) have no
+preview. Diagnostic copies live
 outside the capture glob and cannot affect review selection.
 
 ### Changed regions
@@ -195,7 +195,7 @@ outside the capture glob and cannot affect review selection.
 For each published PR capture, `<scenario>/<width>x<height>.changes.json`
 records a `status` of `new`, `unchanged`, `changed` or
 `dimensions-changed` and a list of half-open `changedBounds` rectangles in
-image pixels. It uses the same decoded RGBA comparison and matching
+image pixels. It uses the same decoded RGBA comparison and current-capture
 volatile masks as review selection, against the main baseline in that
 published asset snapshot. Connected 8×8-pixel tiles containing differing
 pixels are grouped into tight bounding rectangles for inspection; a
@@ -248,13 +248,14 @@ metadata as `<scenario>/<width>x<height>.comparison.json` next to each PNG.
 in image pixels. Inline ranges are collected per rendered line. Original PNGs
 remain unchanged, including all volatile values.
 
-Comparison ignores only identical rectangles present in both captures; a
-missing or invalid sidecar falls back to ordinary pixel comparison. If a
-marked element is added, removed, moved or changes width enough to shift
-adjacent content, its changed pixels can still select the capture for review.
-Image dimensions and pixels outside the matching rectangles are always
-compared. This deliberately favors reporting a layout difference over masking
-unrelated content.
+The current PR capture defines the rectangles ignored in both images.
+Baseline mask metadata is not used. New or moved masks take effect
+immediately, and areas no longer covered by a current mask are compared
+normally. A missing or invalid current sidecar falls back to ordinary pixel
+comparison. Image dimensions and pixels outside the current rectangles
+are always compared. A moved or enlarged mask may hide a layout change
+inside its new bounds; marking the smallest meaningful region limits that
+effect.
 
 For a checkpoint that deliberately exercises predictable volatile values,
 disable masking for that capture only:
@@ -267,8 +268,8 @@ screenshot("mdi-synthetic", maskVolatileContent = false)
 Opt-out writes an empty rectangle list so the entire image is compared even
 when the baseline has masks. Capture-source ownership, new/removed captures
 and test-modified selection are independent of masking. Older published
-captures without comparison metadata remain usable and compare normally until
-both captures contain matching metadata.
+baseline captures without comparison metadata can be compared using the
+current capture's masks.
 
 ## Local screenshot tooling
 
