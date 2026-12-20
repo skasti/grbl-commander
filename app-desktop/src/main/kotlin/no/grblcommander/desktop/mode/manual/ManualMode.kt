@@ -157,8 +157,8 @@ internal class ManualMode(
                             }
                         }
                         Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        MpgConsole(pulseLog, Modifier.weight(1f).fillMaxSize())
                     }
+                    MpgConsole(pulseLog, Modifier.size(156.dp, droHeight).testTag("manual-mpg-console"))
                     Column(
                         Modifier.fillMaxHeight(),
                         horizontalAlignment = Alignment.End,

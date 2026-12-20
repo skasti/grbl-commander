@@ -79,7 +79,11 @@ class ManualModeTest {
             fixture.connect()
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasText("10.000"), timeoutMillis = 5_000)
-            onNodeWithTag("manual-dro").assertIsDisplayed()
+            val dro = onNodeWithTag("manual-dro").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val console = onNodeWithTag("manual-mpg-console").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val lastStep = onNodeWithTag("manual-increment-10.0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(lastStep.right <= console.left && console.right <= dro.left)
+            assertTrue(console.bottom <= dro.bottom)
             onNodeWithTag("manual-axis-X").assertIsSelected()
             onNodeWithTag("manual-axis-A").assertDoesNotExist()
             fixture.transport.drainWrites()
