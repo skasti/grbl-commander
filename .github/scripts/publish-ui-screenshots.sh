@@ -7,6 +7,7 @@ source_dir=$(cd "${3:?expected screenshot directory}" && pwd)
 run_number=${GITHUB_RUN_NUMBER:?expected workflow run number}
 run_attempt=${GITHUB_RUN_ATTEMPT:?expected workflow run attempt}
 branch=refs/heads/pr-assets
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 is_number() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
 [[ $target == main ]] || is_number "$target" || { echo "Invalid screenshot target" >&2; exit 1; }
@@ -52,6 +53,11 @@ for attempt in {1..6}; do
         rm -rf -- "$target"
         mkdir -- "$target"
         cp -R -- "$source_dir/." "$target/"
+        # Generate comparisons against the same main snapshot as the review
+        # comment, including after a rejected push and retry.
+        if [[ $target != main ]]; then
+            python "$script_dir/render_changed_screenshots.py" "$target" main
+        fi
         printf '%s %s\n' "$run_number" "$run_attempt" > "$marker"
         git add -- "$target"
         if git diff --cached --quiet; then

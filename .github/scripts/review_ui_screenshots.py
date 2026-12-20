@@ -98,9 +98,9 @@ def render(current, baseline, changed_paths, repository, commit, pr, run):
     if not selected:
         lines += ["No visual differences or captures from modified tests.", ""]
     root = f"https://raw.githubusercontent.com/{repository}/{commit}/{pr}"
-    if any(current.glob("*/volatile/*.png")):
-        lines += [f"[Browse all captures and volatile-region previews](https://github.com/{repository}/tree/{commit}/{pr}). "
-                  "Previews show all recorded regions, not just those matching the baseline.", ""]
+    if any(current.glob("*/volatile/*.png")) or any(current.glob("*/changed/*.png")):
+        lines += [f"[Browse all captures and region previews](https://github.com/{repository}/tree/{commit}/{pr}). "
+                  "Volatile previews show all recorded regions; changed previews show differences after masking.", ""]
     for scenario, entry in selected.items():
         label = html.escape(scenario)
         lines += [f"### {label} — {', '.join(sorted(entry['reasons']))}", ""]
@@ -108,9 +108,15 @@ def render(current, baseline, changed_paths, repository, commit, pr, run):
         default = "1024x720.png" if "1024x720.png" in sizes else sizes[0]
         def embed(size):
             result = f"![{label} {size.removesuffix('.png')}]({root}/{quote(scenario)}/{quote(size)})"
-            if volatile_preview_path(current / scenario / size).is_file():
-                result += f"\n\n[View volatile regions]({root}/{quote(scenario)}/volatile/{quote(size)})"
-            return result
+            links = []
+            image = current / scenario / size
+            for label_text, preview in [
+                ("View volatile regions", volatile_preview_path(image)),
+                ("View changed regions", changed_preview_path(image)),
+            ]:
+                if preview.is_file():
+                    links.append(f"[{label_text}]({root}/{quote(scenario)}/{quote(preview.parent.name)}/{quote(size)})")
+            return result + ("\n\n" + " · ".join(links) if links else "")
         lines += [embed(default), ""]
         others = [size for size in sizes if size != default]
         if others:

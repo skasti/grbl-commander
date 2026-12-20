@@ -133,7 +133,10 @@ write-enabled publication/comment job is skipped. No upstream write token is
 passed to fork code. These rules also apply within a contributor's own fork.
 
 Publication replaces only its target directory. Non-force Git pushes retry from
-the latest tip, preserving other directories. Per-target workflow run/attempt
+the latest tip, preserving other directories. Each PR publication attempt
+generates its changed-region metadata and previews against that checkout's
+main baseline, so a retry against a newer main also recomputes its differences.
+Per-target workflow run/attempt
 markers prevent older runs and reruns from replacing newer assets. One job-level
 concurrency group covers publication and comment updates for each PR (and a
 separate group for main); the comment also checks run/attempt ordering and that
@@ -186,6 +189,24 @@ even when no scenario is selected. The preview shows all valid recorded
 regions of that capture, whether or not they match the baseline; captures
 without regions (including opt-out) have no preview. Diagnostic copies live
 outside the capture glob and cannot affect review selection.
+
+### Changed regions
+
+For each published PR capture, `<scenario>/<width>x<height>.changes.json`
+records a `status` of `new`, `unchanged`, `changed` or
+`dimensions-changed` and a list of half-open `changedBounds` rectangles in
+image pixels. It uses the same decoded RGBA comparison and matching
+volatile masks as review selection, against the main baseline in that
+published asset snapshot. Connected 8×8-pixel tiles containing differing
+pixels are grouped into tight bounding rectangles for inspection; a
+rectangle can enclose unchanged pixels. A size change outlines the entire
+current image. New and unchanged captures have empty bounds and no preview.
+
+If the capture has changed regions, its **View changed regions** link opens
+the red-outline copy at `<scenario>/changed/<width>x<height>.png`, using
+the same immutable asset commit as the ordinary image. A selected scenario
+can have links for one resolution but not another. These copies and the
+changes metadata are diagnostics only, not comparison inputs.
 
 ### Volatile content
 
@@ -270,16 +291,8 @@ To generate changed-region diagnostics against a local main baseline:
 python .github/scripts/render_changed_screenshots.py assets/PR_NUMBER assets/main
 ```
 
-The generator writes `<scenario>/<width>x<height>.changes.json` for every
-current capture, with a `status` of `new`, `unchanged`, `changed` or
-`dimensions-changed` and a list of half-open `changedBounds` rectangles.
-It uses the same decoded RGBA comparison and matching volatile masks as review
-selection. Connected 8×8-pixel tiles of differing pixels are grouped into
-tight bounding rectangles for inspection; a rectangle can enclose unchanged
-pixels. A size change outlines the entire current image. New and unchanged
-captures have empty bounds and no diagnostic copy. Changed captures have
-a red-outline preview at `<scenario>/changed/<width>x<height>.png`. These are
-diagnostics only, not comparison inputs.
+The publisher generates [changed-region metadata and previews](#changed-regions)
+while preparing the PR asset snapshot, not when capturing screenshots.
 
 To preview a comment without a token, check out a `pr-assets` commit into an
 `assets` directory, and save a JSON array of modified test paths as `changed.json`:

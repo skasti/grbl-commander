@@ -129,7 +129,7 @@ class SelectionTests(unittest.TestCase):
                     for point in [(left - 1, top), (right, top), (left, top - 1), (left, bottom)]:
                         self.assertEqual(preview.getpixel(point), (255, 255, 255, 255))
         self.assertEqual(select(self.current, self.baseline, set()), ({}, []))
-        self.assertIn('Browse all captures and volatile-region previews',
+        self.assertIn('Browse all captures and region previews',
                       render(self.current, self.baseline, set(), 'o/r', 'sha', 36, (1, 1)))
         # Newly recorded bounds are visible even when no baseline masks exist.
         body = render(self.current, self.baseline, set(), 'o/r', 'sha', 36, (1, 1))
@@ -218,6 +218,26 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(metadata['changedBounds'], expected)
                 self.assertEqual(changed_preview_path(current).exists(), bool(expected))
                 self.assertEqual(bool(select(self.current, self.baseline, set())[0]), bool(expected))
+
+    def test_changed_preview_links_only_for_resolutions_with_pixel_differences(self):
+        for size in ['1024x720.png', '1680x1050.png']:
+            current = self.image(self.current, size=size, color='white')
+            baseline = self.image(self.baseline, size=size, color='white')
+            self.mask(current, [[0, 0, 1, 1]])
+            self.mask(baseline, [[0, 0, 1, 1]])
+            self.changed_pixel(current, (0, 0))
+            if size == '1680x1050.png':
+                self.changed_pixel(current, (2, 1))
+        self.image(self.current, 'new')
+        render_volatile_previews(self.current)
+        render_changed_previews(self.current, self.baseline)
+        body = render(self.current, self.baseline, set(), 'o/r', 'asset-sha', 36, (1, 1))
+        expanded, collapsed = body.split('<details><summary>Other resolutions</summary>')
+        self.assertNotIn('View changed regions', expanded)
+        self.assertIn('[View volatile regions](https://raw.githubusercontent.com/o/r/asset-sha/36/scenario/volatile/1680x1050.png) · '
+                      '[View changed regions](https://raw.githubusercontent.com/o/r/asset-sha/36/scenario/changed/1680x1050.png)', collapsed)
+        self.assertEqual(body.count('View changed regions'), 1)
+        self.assertEqual(body.count('!['), 3)
 
     def test_missing_invalid_and_opt_out_metadata_do_not_create_previews(self):
         current = self.image(self.current)
