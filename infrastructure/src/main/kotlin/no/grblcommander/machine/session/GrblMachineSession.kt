@@ -213,7 +213,7 @@ class GrblMachineSession(
         RealtimeCommand.SOFT_RESET -> reset()
         RealtimeCommand.FEED_HOLD -> feedHold()
         RealtimeCommand.CYCLE_START -> cycleStart()
-        RealtimeCommand.JOG_CANCEL,
+        RealtimeCommand.JOG_CANCEL -> jogCancel()
         RealtimeCommand.TOOL_ACK,
         RealtimeCommand.STATUS_QUERY,
         RealtimeCommand.STATUS_QUERY_ALL -> writeRealtime(command)
