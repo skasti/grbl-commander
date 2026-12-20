@@ -205,6 +205,27 @@ class JogHandlerTest {
         assertEquals(2, s.moves.size)
     }
 
+    @Test fun `pulses keep jogging across multiple deadlines until the last pulse expires`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        jog.pulse(1)
+        advanceTimeBy(5)
+        jog.pulse(1)
+        repeat(6) {
+            advanceTimeBy(40)
+            jog.pulse(1)
+        }
+        advanceTimeBy(49)
+        runCurrent()
+        assertEquals(0, s.cancels)
+        assertEquals(listOf(0.1, 2.0, 2.0), s.moves.map { it.distanceMm })
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, s.cancels)
+        advanceTimeBy(500)
+        assertEquals(1, s.cancels)
+        assertEquals(3, s.moves.size)
+    }
+
     @Test fun `reversal stops without replay and a stale timer cannot stop the next motion`() = scenario { _, s, jog ->
         jog.stepLength = 0.1f
         repeat(20) { jog.pulse(1) }

@@ -64,9 +64,12 @@ or bound braking distance.
 For one direction and settings, keep the last second of monotonic arrival
 times. With at least two ticks, enter continuous mode when the mean interval
 is at most `60 × stepLength / feedRate` seconds. In continuous pulse mode,
-each tick renews a deadline of twice that nominal interval, clamped to
-50–200 ms. Expiry requests cancellation even if no further calls arrive.
-Reversal, cancellation and inactivity clear the history. Disconnecting stops renewal and clears pending timers.
+one coroutine monitors the time since the latest pulse. It waits until
+twice the nominal interval has elapsed, clamped to 50–200 ms. If another
+pulse arrives, the same coroutine waits the remaining time from that pulse
+before checking again. Expiry requests cancellation even during a pending
+jog reply. Reversal, cancellation and disconnect stop the monitor and
+segment renewal and clear the pulse history.
 
 ### Outcomes
 

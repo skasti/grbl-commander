@@ -7,6 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 /** Arrival times for one direction and one set of jog settings. No queued motion. */
 internal class PulseWindow {
     private val arrivals = ArrayDeque<Duration>()
+    val lastPulse: Duration get() = arrivals.last()
 
     fun clear() = arrivals.clear()
 

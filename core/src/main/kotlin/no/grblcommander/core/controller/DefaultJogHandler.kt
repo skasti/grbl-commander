@@ -1,5 +1,6 @@
 package no.grblcommander.core.controller
 
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -9,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.protocol.ControllerStateType
@@ -71,15 +73,24 @@ internal class DefaultJogHandler(
             }
             val interval = PulseWindow.interval(stepLength, feedRate)
             val fast = pulses.record(origin.elapsedNow(), interval)
-            if (!fast && timeout == null) return dispatch(target, request, continuous = false)
-            if (timeout == null) dispatch(target, request, continuous = true)
-            timeout?.cancel()
-            timeout = scope.launch {
-                delay(PulseWindow.timeout(interval))
-                synchronized(gate) {
-                    if (timeout === coroutineContext[Job]) jogCancel()
+            if (timeout != null) return
+            dispatch(target, request, continuous = fast)
+            if (fast) timeout = monitorPulses(PulseWindow.timeout(interval))
+        }
+    }
+
+    private fun monitorPulses(limit: Duration) = scope.launch {
+        while (true) {
+            val remaining = synchronized(gate) {
+                if (!isActive) return@launch
+                val elapsed = origin.elapsedNow() - pulses.lastPulse
+                if (elapsed >= limit) {
+                    jogCancel()
+                    return@launch
                 }
+                limit - elapsed
             }
+            delay(remaining)
         }
     }
 
