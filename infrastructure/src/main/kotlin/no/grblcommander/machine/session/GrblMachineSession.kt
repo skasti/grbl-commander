@@ -272,7 +272,7 @@ class GrblMachineSession(
             if (expectedEpoch != commandEpoch) {
                 return RealtimeOutcome.Unavailable("Jog Cancel rejected due to epoch mismatch")
             }
-            checkUsable()
+            unavailableReason()?.let { return RealtimeOutcome.Unavailable(it) }
 
             jogGeneration++
             if (pendingJog?.isActive == true) {
