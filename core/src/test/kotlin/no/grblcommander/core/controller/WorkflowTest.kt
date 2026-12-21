@@ -56,7 +56,7 @@ class WorkflowTest {
         traffic.onSubscription { diagnosticSnapshot().forEach { emit(it) } }
             .first { predicate(it.event) }.event
 
-    @Test fun manualReturnsTheCorrelatedReplyAndRequiresANewerReport() = scenario { controller, transport ->
+    @Test fun manualReleasesOwnershipAfterErrorAndSuccessWithoutAnotherReport() = scenario { controller, transport ->
         transport.autoStatus = false
         val command = async { controller.executeLine("G4 P0") }
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
@@ -65,17 +65,16 @@ class WorkflowTest {
         transport.emit("error:20\n")
         assertEquals(20, command.await().errorCode)
         assertNull(controller.activeOperation.value)
-        assertFailsWith<IllegalStateException> { controller.executeLine("G4 P0") }
-
-        val sequence = controller.state.value.reportSequence
-        transport.emit("<Check>\n")
-        controller.state.first { it.reportSequence > sequence }
-        val checkCommand = async { controller.executeLine("G4 P0") }
+        val retry = async { controller.executeLine("G4 P0") }
         assertEquals("\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertEquals("G4 P0\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
-        assertTrue(checkCommand.await().accepted)
+        assertTrue(retry.await().accepted)
+        controller.run(GCodeOperation(listOf("G4 P0"), CommandSource.MDI))
+        assertEquals("N1 G4 P0\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n<Idle>\n")
+        controller.activeOperation.first { it == null }
     }
 
     @Test fun listingWorkflowRetainsOwnershipThroughRestoringDirectory() = scenario { controller, transport ->

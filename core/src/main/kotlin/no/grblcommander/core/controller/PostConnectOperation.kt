@@ -10,7 +10,6 @@ internal fun postConnectOperation(
 ): WorkflowOperation<List<String>> = WorkflowOperation(
     admission = { false },
     allowsCycleStart = false,
-    needsFreshReportAfterRetirement = false,
 ) { session, epoch, publish ->
     val results = mutableListOf<String>()
     fun record(message: String) {

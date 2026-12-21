@@ -15,7 +15,6 @@ import no.grblcommander.machine.session.MachineSnapshot
 class WorkflowOperation<T> internal constructor(
     private val admission: (MachineSnapshot) -> Boolean = ::manualReady,
     private val allowsCycleStart: Boolean = true,
-    override val needsFreshReportAfterRetirement: Boolean = true,
     private val work: suspend CoroutineScope.(MachineSession, Long, (T) -> Unit) -> T,
 ) : Operation() {
     private val result = CompletableDeferred<T>()

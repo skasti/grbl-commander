@@ -235,10 +235,11 @@ the session admits commands.
 ### Manual commands and post-connect work
 
 `WorkflowOperation<T>` runs a sequential procedure and retains its result.
-Manual commands accept fresh synchronized Idle, Alarm or Check, subject to
-session protocol admission. The workflow completes on the correlated reply
-or an explicit failure. A newer report is required before subsequent admission.
-An acknowledgment can precede physical completion.
+By default, `Controller.executeLine` accepts fresh synchronized Idle, Alarm
+or Check, subject to session protocol admission. [Operator actions](controller.md#operator-actions)
+use their own state criteria. The workflow completes on the correlated reply
+or an explicit failure. An acknowledgment can precede physical completion.
+The next request can therefore see a fresh Idle report from before motion began.
 
 Post-connect runs firmware, parameter and parser-state queries in configured
 order. Like other normal lines, these queries wait for a reply without a

@@ -32,7 +32,11 @@ interface Controller {
     val reset: ControllerAction
 
     fun run(operation: Operation)
-    suspend fun executeLine(command: String): CommandAcknowledgment
+    /** A custom [admission] replaces the default manual command predicate. */
+    suspend fun executeLine(
+        command: String,
+        admission: (MachineSnapshot) -> Boolean = ::manualReady,
+    ): CommandAcknowledgment
     suspend fun sendRealtime(command: RealtimeCommand): RealtimeOutcome
     suspend fun queryStatus(): ControllerStatus
     suspend fun stop(operation: Operation? = null): RealtimeOutcome

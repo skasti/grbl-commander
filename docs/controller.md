@@ -44,7 +44,12 @@ completion policies. `run(operation)` verifies a fresh report and exclusive
 ownership before it starts the supplied operation under the session lifetime.
 [Manual jogging](machine-operations.md#jogging) uses the session directly and leaves
 `activeOperation` unchanged.
-`executeLine(command)` uses a single-command workflow. See
+`executeLine(command, admission = ::manualReady)` uses a single-command workflow.
+A supplied predicate replaces the default and must include the required
+protocol and machine state checks. The controller still enforces exclusive
+ownership and status freshness. Once an operation releases its reservation,
+the next request may use the same fresh report, even if it predates the last
+command. Operations that need a later observation wait for it before finishing. See
 [operation behavior](machine-operations.md#source-owned-controller-operations).
 
 `connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
@@ -69,7 +74,9 @@ winning admission and leaves an admitted handshake running.
 ### Operator actions
 
 The `ControllerAction` interface exposes read-only availability and a
-suspending call. `DefaultController` evaluates availability on demand. The
+suspending call. `CommandAction` uses the `Controller` interface for fixed command lines.
+It evaluates availability on demand from the published machine state,
+status freshness and active operation. The
 [desktop wrapper](screen-stack.md#screen-owned-softkey-contract) exposes an
 observable presentation of that value through the same interface. For example,
 `controller.home.enabled` reads current availability and `controller.home()`
@@ -77,7 +84,7 @@ suspends for a reply. Reading availability reserves nothing. Invocation checks
 admission again against the current session before sending.
 
 - `home` and `unlock` use [manual command admission](machine-operations.md#manual-commands-and-post-connect-work),
-  including exclusive ownership and the report boundary after retirement.
+  including exclusive ownership.
   Home excludes Check. Both actions wait for the correlated firmware reply.
   Acknowledgment alone does not establish physical completion.
 - `feedHold` and `reset` are available after handshake, including during

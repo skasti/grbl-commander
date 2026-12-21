@@ -1,5 +1,6 @@
 package no.grblcommander.core.controller
 
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -9,7 +10,6 @@ import kotlinx.coroutines.launch
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
-import java.util.concurrent.atomic.AtomicReference
 
 /** A single-use reservation of the Controller's ordinary command stream. */
 abstract class Operation internal constructor() {
@@ -19,7 +19,6 @@ abstract class Operation internal constructor() {
     internal val interruptionReason: String? get() = interruption.get()
 
     internal abstract fun canStart(snapshot: MachineSnapshot): Boolean
-    internal abstract val needsFreshReportAfterRetirement: Boolean
     internal open fun requestHold(sequence: Long) {}
 
     /** Validate Cycle Start for this operation and return its reaction to a successful write. */
