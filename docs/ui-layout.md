@@ -75,7 +75,9 @@ During a wheel gesture, the axis and increment stay fixed and the
 isolates the rest of the UI, including Reset. Releasing or interrupting a
 gesture that submitted pulses requests Jog Cancel. Ordinary input resumes
 immediately while cancellation is processed. The latest jog failure appears
-below the setup controls and stays visible until the next wheel gesture.
+below the setup controls and debug console and stays visible until the next
+wheel gesture. Long messages wrap within this area so the readout and wheel
+keep their size and position.
 
 The MPG debug console sits between Jog setup and the readout, leaving the
 lower-left workspace free. It shows the latest 500 emitted pulses, numbered

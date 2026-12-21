@@ -345,6 +345,11 @@ class ManualModeTest {
             waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
 
             val wheel = onNodeWithTag("manual-mpg").assertIsEnabled()
+            val dro = onNodeWithTag("manual-dro")
+            val console = onNodeWithTag("manual-mpg-console")
+            val initialDro = dro.fetchSemanticsNode().boundsInRoot
+            val initialWheel = wheel.fetchSemanticsNode().boundsInRoot
+            val initialConsole = console.fetchSemanticsNode().boundsInRoot
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
@@ -384,7 +389,11 @@ class ManualModeTest {
             val unconfirmedMessage =
                 "The command outcome could not be confirmed. Timed out waiting for controller to exit JOG state"
             waitUntilExactlyOneExists(hasText(unconfirmedMessage), timeoutMillis = 5_000)
-            onNodeWithText(unconfirmedMessage).assertIsDisplayed()
+            val error = onNodeWithText(unconfirmedMessage).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(error.right <= initialDro.left)
+            assertEquals(initialDro, dro.fetchSemanticsNode().boundsInRoot)
+            assertEquals(initialWheel, wheel.fetchSemanticsNode().boundsInRoot)
+            assertEquals(initialConsole, console.fetchSemanticsNode().boundsInRoot)
             wheel.assertIsEnabled()
             onNodeWithText("Program").assertIsEnabled()
             screenshot("manual-jog-cancel-unconfirmed")
