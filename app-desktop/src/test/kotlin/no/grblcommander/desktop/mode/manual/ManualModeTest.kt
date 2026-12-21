@@ -310,6 +310,60 @@ class ManualModeTest {
     }
 
     @Test
+    fun `Jog failures stay visible beside the controls and allow another gesture`() = runAtScreenshotSizes { screenshot ->
+        ManualJogFixture().use { fixture ->
+            val jogging = fixture.jogging
+            setContent { CommanderApp(fixture.connection, fixture.settings) { emptyList() } }
+            onNodeWithText("Manual").performClick()
+            fixture.connect()
+            fixture.transport.emit("[AXS:3:XYZ]\n")
+            waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
+
+            val wheel = onNodeWithTag("manual-mpg").assertIsEnabled()
+            wheel.performTouchInput {
+                down(center + Offset(60f, 0f))
+                moveTo(center + Offset(60f, 48f))
+            }
+            val pulsesBeforeFailure = runOnIdle {
+                assertTrue(jogging.pulses.isNotEmpty())
+                jogging.failure.value = ControllerActionException(ControllerActionException.Reason.REJECTED, "error:15")
+                jogging.pulses.size
+            }
+            val rejected = onNodeWithText("Jogging rejected (error:15)").assertIsDisplayed()
+            screenshot("manual-jog-rejected")
+            wheel.performTouchInput {
+                moveTo(center + Offset(60f, 100f))
+                up()
+            }
+            runOnIdle {
+                assertTrue(jogging.pulses.size > pulsesBeforeFailure)
+                jogging.failure.value = null
+            }
+            rejected.assertIsDisplayed()
+            onNodeWithText("Program").assertIsEnabled()
+
+            wheel.performTouchInput { down(center + Offset(60f, 0f)) }
+            rejected.assertDoesNotExist()
+            wheel.performTouchInput {
+                moveTo(center + Offset(60f, -48f))
+                up()
+            }
+            runOnIdle {
+                assertEquals(2, jogging.cancels)
+                jogging.failure.value = ControllerActionException(
+                    ControllerActionException.Reason.UNCONFIRMED, "Timed out waiting for controller to exit JOG state",
+                )
+            }
+            onNodeWithText(
+                "The command outcome could not be confirmed. Timed out waiting for controller to exit JOG state",
+            ).assertIsDisplayed()
+            wheel.assertIsEnabled()
+            onNodeWithText("Program").assertIsEnabled()
+            screenshot("manual-jog-cancel-unconfirmed")
+        }
+    }
+
+    @Test
     fun `Forced deactivation focus loss and command epoch changes invalidate the held wheel`() =
         runAtScreenshotSizes(capture = false) { _ ->
             ManualJogFixture().use { fixture ->

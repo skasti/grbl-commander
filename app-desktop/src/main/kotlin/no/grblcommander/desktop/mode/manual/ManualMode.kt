@@ -33,9 +33,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withContext
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.mpg.VirtualMpg
+import no.grblcommander.desktop.ui.components.dialogs.ControllerActionFailure
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
@@ -114,6 +117,14 @@ internal class ManualMode(
     override fun Content() {
         val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
         val session by controller.sessionIdentity.collectAsState(context = Dispatchers.Main)
+        var lastJogError by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(jogging) {
+            withContext(Dispatchers.Main) {
+                jogging.failure.filterNotNull().collect { failure ->
+                    lastJogError = ControllerActionFailure("Jogging", failure).message
+                }
+            }
+        }
         // Firmware metadata can arrive independently of a state update.
         rememberCurrentTime()
         val reportedAxes = controller.firmwareInfo.axes
@@ -193,6 +204,9 @@ internal class ManualMode(
                         if (!jogAvailable) {
                             Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        lastJogError?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                     MpgConsole(pulseLog, Modifier.size(156.dp, droHeight).testTag("manual-mpg-console"))
                     Column(
@@ -214,6 +228,7 @@ internal class ManualMode(
                                     if (pointer == null) {
                                         endMpgGesture()
                                     } else if (selectedAxis != null) {
+                                        lastJogError = null
                                         exclusivePointer = pointer
                                     }
                                 },
