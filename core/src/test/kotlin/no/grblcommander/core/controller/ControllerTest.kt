@@ -34,6 +34,18 @@ class ControllerTest {
         }
     }
 
+    @Test fun executeLineUsesManualAdmissionUnlessOverridden() = scenario { actual, transport ->
+        val controller: Controller = actual
+        transport.autoStatus = false
+        assertFailsWith<IllegalStateException> { controller.executeLine("G55") { false } }
+        report(controller, transport, "Tool")
+        assertFailsWith<IllegalStateException> { controller.executeLine("G55") }
+        val reply = async { controller.executeLine("G55") { it.usable() && it.status?.executionState == "Tool" } }
+        assertEquals("G55\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertTrue(reply.await().accepted)
+    }
+
     @Test fun manualActionsDistinguishAdmissionFromFirmwareRejection() = scenario { controller, transport ->
         transport.autoStatus = false
         val home = controller.home

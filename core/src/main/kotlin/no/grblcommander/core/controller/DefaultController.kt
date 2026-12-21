@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import no.grblcommander.core.STATUS_POLL_INTERVAL
-import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.PostConnectActions
 import no.grblcommander.core.connection.controllerSession
@@ -248,39 +247,17 @@ class DefaultController(
     private val jogHandler = DefaultJogHandler(scope, gate, session = { connection?.session })
     override val jogging: JogHandler get() = jogHandler
 
-    override val home = manualAction("\$H") { manualReady(it) && !it.inState(ControllerStateType.CHECK) }
-    override val unlock = manualAction("\$X", ::manualReady)
-
-    private fun manualAction(command: String, admission: (MachineSnapshot) -> Boolean): ControllerAction =
-        DefaultControllerAction(
-            available = {
-                synchronized(gate) {
-                    val entry = connection
-                    entry != null && entry.isReady() && active.value == null && entry.readyFor(admission)
-                }
-            },
-            request = {
-                val reply = try {
-                    executeLine(command, admission)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    // CommandBuffer marks an attempted or completed handoff without a correlated reply.
-                    val reason = if (failure is CommandOutcomeUnknownException) Reason.UNCONFIRMED else Reason.NOT_SENT
-                    throw ControllerActionException(reason, failure.message ?: "Manual command failed", failure)
-                }
-                if (!reply.accepted) throw ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
-            },
-        )
+    override val home: ControllerAction = CommandAction(this, "\$H") {
+        manualReady(it) && !it.inState(ControllerStateType.CHECK)
+    }
+    override val unlock: ControllerAction = CommandAction(this, "\$X")
 
     private fun Connection.readyFor(admission: (MachineSnapshot) -> Boolean): Boolean {
         val snapshot = session.state.value
         return snapshot.isFresh(now) && admission(snapshot)
     }
 
-    override suspend fun executeLine(command: String): CommandAcknowledgment = executeLine(command, ::manualReady)
-
-    private suspend fun executeLine(
+    override suspend fun executeLine(
         command: String,
         admission: (MachineSnapshot) -> Boolean,
     ): CommandAcknowledgment {

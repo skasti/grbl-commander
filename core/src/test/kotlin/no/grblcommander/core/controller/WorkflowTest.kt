@@ -28,7 +28,6 @@ import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.firmware.FirmwareOption
 import no.grblcommander.machine.firmware.FirmwarePlugin
 import no.grblcommander.machine.firmware.OptionKey
-import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSession
