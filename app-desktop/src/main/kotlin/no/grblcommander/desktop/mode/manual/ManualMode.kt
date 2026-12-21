@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
@@ -38,12 +39,15 @@ import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.machine.session.JogRequest.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
 private val initialLinearAxes = setOf("X", "Y", "Z")
 private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
 
-private data class MpgSelection(val axis: String, val incrementMm: Double)
+private class MpgSelection(val axis: Axis, val incrementMm: Float) {
+    var submittedPulse = false
+}
 
 internal class MpgPulseLog(private val onPulse: () -> Unit = {}) {
     private var count = 0L
@@ -52,7 +56,7 @@ internal class MpgPulseLog(private val onPulse: () -> Unit = {}) {
 
     fun record(ticks: Int) {
         val direction = if (ticks > 0) '>' else '<'
-        repeat(kotlin.math.abs(ticks)) {
+        repeat(abs(ticks)) {
             count++
             if (history.size == 500) history.removeAt(0)
             history.add(count.toString().padStart(4, '0') + " " + direction)
@@ -78,7 +82,6 @@ private fun MpgConsole(log: MpgPulseLog, modifier: Modifier) {
 internal class ManualMode(
     private val controller: ComposableController,
     private val playAudio: suspend (MpgTickAudio) -> Unit = { it.play() },
-    private val onMpgTicks: (axis: String, incrementMm: Double, ticks: Int) -> Unit = { _, _, _ -> },
 ) : Screen<Unit>(Unit) {
     override val bottomKeys = mapOf(
         BottomSoftKeySlot.F5 to controller.home.softKey(),
@@ -86,12 +89,29 @@ internal class ManualMode(
         BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
 
+    private val jogging = controller.jogging
     private var gestureSelection by mutableStateOf<MpgSelection?>(null)
     private var gestureCancellation by mutableIntStateOf(0)
 
     override fun onExclusiveInputCancelled() {
-        gestureSelection = null
+        endMpgGesture()
         gestureCancellation++
+    }
+
+    private fun submitMpgTicks(ticks: Int) {
+        val selection = gestureSelection ?: return
+        jogging.axis = selection.axis
+        jogging.stepLength = selection.incrementMm
+        selection.submittedPulse = true
+        val direction = if (ticks > 0) 1 else -1
+        repeat(abs(ticks)) { jogging.pulse(direction) }
+    }
+
+    private fun endMpgGesture() {
+        val selection = gestureSelection
+        gestureSelection = null
+        exclusivePointer = null
+        if (selection?.submittedPulse == true) jogging.jogCancel()
     }
 
     @Composable
@@ -115,6 +135,7 @@ internal class ManualMode(
 
         var requestedAxis by remember(session) { mutableStateOf<String?>(null) }
         val selectedAxis = requestedAxis?.takeIf(axes::contains) ?: axes.firstOrNull()
+        val jogAvailable = selectedAxis != null && jogging.enabled
         // Do not carry a previous choice across a confirmed change in supported axes.
         LaunchedEffect(axes) {
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
@@ -165,7 +186,9 @@ internal class ManualMode(
                                 )
                             }
                         }
-                        Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!jogAvailable) {
+                            Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     MpgConsole(pulseLog, Modifier.size(156.dp, droHeight).testTag("manual-mpg-console"))
                     Column(
@@ -179,15 +202,17 @@ internal class ManualMode(
                             VirtualMpg(
                                 onTicks = { ticks ->
                                     pulseLog.record(ticks)
-                                    gestureSelection?.let { onMpgTicks(it.axis, it.incrementMm, ticks) }
+                                    submitMpgTicks(ticks)
                                 },
                                 modifier = Modifier.size(droWidth).testTag("manual-mpg"),
-                                enabled = selectedAxis != null,
+                                enabled = jogAvailable,
                                 onGestureOwnerChanged = { pointer ->
-                                    gestureSelection = if (pointer != null && selectedAxis != null) {
-                                        MpgSelection(selectedAxis, incrementMm)
-                                    } else null
-                                    exclusivePointer = pointer
+                                    if (pointer == null) {
+                                        endMpgGesture()
+                                    } else if (selectedAxis != null) {
+                                        gestureSelection = MpgSelection(Axis.valueOf(selectedAxis), incrementMm.toFloat())
+                                        exclusivePointer = pointer
+                                    }
                                 },
                             )
                         }

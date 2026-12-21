@@ -32,11 +32,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.noPostConnectActions
+import no.grblcommander.core.controller.Controller
+import no.grblcommander.core.controller.ControllerActionException
+import no.grblcommander.core.controller.JogHandler
 import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.desktop.mode.utils.connection.ConnectionSettingsFixture
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.layout.AppShell
@@ -45,6 +53,7 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.machine.session.JogRequest.Axis
 
 @OptIn(ExperimentalTestApi::class)
 class ManualModeTest {
@@ -140,9 +149,9 @@ class ManualModeTest {
 
     @Test
     fun `Manual shows the live DRO and shared operator actions`() = runAtScreenshotSizes { screenshot ->
-        ControllerFixture().use { fixture ->
+        ManualJogFixture().use { fixture ->
             fixture.transport.statusReport = "<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G55>"
-            setContent { CommanderApp(fixture.owner, fixture.settings) { emptyList() } }
+            setContent { CommanderApp(fixture.connection, fixture.settings) { emptyList() } }
 
             onNodeWithText("Manual").performClick()
             onNodeWithTag("manual-workspace").assertIsDisplayed()
@@ -219,13 +228,11 @@ class ManualModeTest {
 
     @Test
     fun `Manual forwards signed wheel ticks with the axis and increment captured on press`() = runAtScreenshotSizes(capture = false) { _ ->
-        ControllerFixture().use { fixture ->
-            val samples = mutableListOf<Triple<String, Double, Int>>()
-            val stack = ScreenStack(ManualMode(fixture.controller) { axis, incrementMm, ticks ->
-                samples += Triple(axis, incrementMm, ticks)
-            })
+        ManualJogFixture().use { fixture ->
+            val jogging = fixture.jogging
+            val stack = ScreenStack(ManualMode(fixture.windowController))
             setContent {
-                fixture.controller.observeState()
+                fixture.windowController.observeState()
                 AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) }
             }
             fixture.connect()
@@ -239,10 +246,27 @@ class ManualModeTest {
             val yPosition = y.fetchSemanticsNode().boundsInRoot.center - origin
             val stepPosition = step.fetchSemanticsNode().boundsInRoot.center - origin
 
+            runOnIdle { jogging.enabled = false }
+            wheel.assertIsNotEnabled()
+            wheel.performTouchInput {
+                down(center + Offset(60f, 0f))
+                moveTo(center + Offset(60f, 80f))
+                up()
+            }
+            runOnIdle { jogging.enabled = true }
+            wheel.assertIsEnabled().performTouchInput {
+                down(center + Offset(60f, 0f))
+                up()
+            }
+            runOnIdle {
+                assertTrue(jogging.pulses.isEmpty())
+                assertEquals(0, jogging.cancels)
+            }
+
             wheel.performTouchInput { down(0, center + Offset(60f, 0f)) }
             y.assertIsNotEnabled()
             step.assertIsNotEnabled()
-            runOnIdle { assertTrue(samples.isEmpty()) }
+            runOnIdle { assertTrue(jogging.pulses.isEmpty()) }
             wheel.performTouchInput {
                 down(1, yPosition)
                 up(1)
@@ -252,28 +276,28 @@ class ManualModeTest {
                 up(0)
             }
             runOnIdle {
-                assertEquals(1, samples.size)
-                val (axis, incrementMm, ticks) = samples.single()
-                assertEquals("X", axis)
-                assertEquals(0.001, incrementMm)
-                assertTrue(ticks > 1)
+                assertTrue(jogging.pulses.size > 1)
+                assertEquals(setOf(Triple(Axis.X, 0.001f, 1)), jogging.pulses.toSet())
+                assertEquals(1, jogging.cancels)
+                jogging.pulses.clear()
             }
             y.assertIsEnabled().assertIsNotSelected()
             step.assertIsEnabled().assertIsNotSelected()
             y.performClick().assertIsSelected()
             step.performClick().assertIsSelected()
-            runOnIdle { samples.clear() }
+            runOnIdle {
+                assertTrue(jogging.pulses.isEmpty())
+                assertEquals(1, jogging.cancels)
+            }
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, -80f))
                 up()
             }
             runOnIdle {
-                assertEquals(1, samples.size)
-                val (axis, incrementMm, ticks) = samples.single()
-                assertEquals("Y", axis)
-                assertEquals(0.01, incrementMm)
-                assertTrue(ticks < -1)
+                assertTrue(jogging.pulses.size > 1)
+                assertEquals(setOf(Triple(Axis.Y, 0.01f, -1)), jogging.pulses.toSet())
+                assertEquals(2, jogging.cancels)
             }
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
         }
@@ -282,9 +306,9 @@ class ManualModeTest {
     @Test
     fun `Forced deactivation focus loss and command epoch changes invalidate the held wheel`() =
         runAtScreenshotSizes(capture = false) { _ ->
-            ControllerFixture().use { fixture ->
-                var ticks = 0
-                val manual = ManualMode(fixture.controller) { _, _, count -> ticks += count }
+            ManualJogFixture().use { fixture ->
+                val jogging = fixture.jogging
+                val manual = ManualMode(fixture.windowController)
                 val manualStack = ScreenStack(manual)
                 val otherStack = ScreenStack(object : Screen<Unit>(Unit) {
                     @Composable override fun Content() {}
@@ -312,7 +336,7 @@ class ManualModeTest {
                     }
                     return runOnIdle {
                         assertNotNull(manual.exclusivePointer)
-                        ticks
+                        jogging.pulses.size
                     }
                 }
                 fun finishInvalidated(before: Int) {
@@ -321,13 +345,13 @@ class ManualModeTest {
                         moveTo(center + Offset(60f, 100f))
                         up()
                     }
-                    runOnIdle { assertEquals(before, ticks) }
+                    runOnIdle { assertEquals(before, jogging.pulses.size) }
                     wheel.performTouchInput {
                         down(center + Offset(60f, 0f))
                         moveTo(center + Offset(60f, 48f))
                         up()
                     }
-                    runOnIdle { assertTrue(ticks > before) }
+                    runOnIdle { assertTrue(jogging.pulses.size > before) }
                 }
 
                 val beforeReports = start()
@@ -341,17 +365,28 @@ class ManualModeTest {
                     moveTo(center + Offset(60f, 100f))
                     up()
                 }
-                runOnIdle { assertTrue(ticks > beforeReports) }
+                runOnIdle {
+                    assertTrue(jogging.pulses.size > beforeReports)
+                    assertEquals(1, jogging.cancels)
+                }
 
                 val beforeSwitch = start()
+                val cancelsBeforeSwitch = runOnIdle { jogging.cancels }
                 runOnIdle { active = otherStack }
-                runOnIdle { assertNull(manual.exclusivePointer) }
+                runOnIdle {
+                    assertNull(manual.exclusivePointer)
+                    assertEquals(cancelsBeforeSwitch + 1, jogging.cancels)
+                }
                 runOnIdle { active = manualStack }
                 finishInvalidated(beforeSwitch)
 
                 val beforeFocus = start()
+                val cancelsBeforeFocus = runOnIdle { jogging.cancels }
                 runOnIdle { windowFocused = false }
-                runOnIdle { assertNull(manual.exclusivePointer) }
+                runOnIdle {
+                    assertNull(manual.exclusivePointer)
+                    assertEquals(cancelsBeforeFocus + 1, jogging.cancels)
+                }
                 runOnIdle { windowFocused = true }
                 finishInvalidated(beforeFocus)
 
@@ -364,7 +399,7 @@ class ManualModeTest {
                 // Firmware metadata can be cleared on reset. Only assert that the held
                 // gesture cannot survive; recovery has its own session tests.
                 wheel.performTouchInput { up() }
-                runOnIdle { assertEquals(beforeReset, ticks) }
+                runOnIdle { assertEquals(beforeReset, jogging.pulses.size) }
             }
         }
 
@@ -395,5 +430,42 @@ class ManualModeTest {
             onNodeWithTag("manual-axis-A").assertDoesNotExist()
             onNodeWithTag("manual-axis-X").assertIsSelected()
         }
+    }
+}
+
+private class ManualJogFixture : ControllerFixture() {
+    private val windowScope = CoroutineScope(Dispatchers.Main)
+    val jogging = RecordingJogHandler()
+    val connection: Controller = object : Controller by owner {
+        override val jogging: JogHandler = this@ManualJogFixture.jogging
+    }
+    val windowController by lazy { connection.forTestWindow(windowScope) }
+
+    override fun close() {
+        windowScope.cancel()
+        super.close()
+    }
+}
+
+private class RecordingJogHandler : JogHandler {
+    override var enabled by mutableStateOf(true)
+    override val failure = MutableStateFlow<ControllerActionException?>(null)
+    override var axis = Axis.X
+    override var stepLength = 0.01f
+    override var feedRate = 600f
+
+    val pulses = mutableListOf<Triple<Axis, Float, Int>>()
+    var cancels = 0
+        private set
+
+    override fun pulse(direction: Int) {
+        pulses += Triple(axis, stepLength, direction)
+    }
+
+    override fun step(length: Float, axis: Axis, feedRate: Float, continuous: Boolean) =
+        error("The wheel must submit pulses")
+
+    override fun jogCancel() {
+        cancels++
     }
 }
