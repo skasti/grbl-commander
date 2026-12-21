@@ -5,6 +5,7 @@ import no.grblcommander.machine.protocol.ControllerState
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.protocol.GCodeParserState
+import no.grblcommander.machine.protocol.WorkCoordinateOffset
 import java.time.Duration
 import java.time.Instant
 
@@ -32,10 +33,20 @@ data class MachineSnapshot(
     val commandEpoch: Long = 0,
     val executingLineChangedAt: Instant? = null,
     val parserState: GCodeParserState = GCodeParserState(),
+    /** Last reported offsets per system, separate from the effective WCO in status. */
+    val wco: List<WorkCoordinateOffset> = emptyList(),
 ) {
     val alarm: ControllerAlarm? get() = alarmCode?.let { ControllerAlarm.fromCode(it, alarmDescription) }
 
     enum class Connection { DISCONNECTED, CONNECTING, CONNECTED, FAILED, CLOSED }
+
+    internal fun withWorkCoordinateOffset(offset: WorkCoordinateOffset): MachineSnapshot {
+        val index = wco.indexOfFirst { it.system == offset.system }
+        return copy(wco = buildList {
+            addAll(wco)
+            if (index < 0) add(offset) else set(index, offset)
+        })
+    }
 
     /** Checks whether [reportedAt] is within the last three seconds, including both endpoints. */
     fun isFresh(now: () -> Instant = { Instant.now() }): Boolean {

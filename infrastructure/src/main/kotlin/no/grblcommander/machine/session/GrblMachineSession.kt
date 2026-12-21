@@ -828,7 +828,12 @@ class GrblMachineSession(
     }
 
     private fun collectInformation(line: String) {
-        mutableState.value = state.value.copy(lastMessage = line)
+        val snapshot = state.value.copy(lastMessage = line)
+        val offset = WorkCoordinateOffset.parse(line)
+        mutableState.value = if (offset == null) snapshot else {
+            currentFirmwareInfo.registerWCS(offset.name)
+            snapshot.withWorkCoordinateOffset(offset)
+        }
         pending?.takeUnless { it.abandoned }?.lines?.add(line)
     }
 
@@ -930,6 +935,7 @@ class GrblMachineSession(
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             currentFirmwareInfo.clear()
             mutableState.value = state.value.copy(
+                wco = emptyList(),
                 parserState = GCodeParserState(),
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,

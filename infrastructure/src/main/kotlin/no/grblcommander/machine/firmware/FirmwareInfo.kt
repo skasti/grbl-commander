@@ -8,6 +8,8 @@ sealed interface FirmwareInfo {
     val version: String?
     val options: Set<FirmwareOption<*>>
     val plugins: List<FirmwarePlugin>?
+    /** WCS codes observed in offset records, in first-seen order. */
+    val supportedWCOs: List<String>?
     val axes: List<String>
     val auxIO: AuxIO?
 
@@ -19,6 +21,7 @@ sealed interface FirmwareInfo {
         override val version: String? = null
         override val options: Set<FirmwareOption<*>> = emptySet()
         override val plugins: List<FirmwarePlugin>? = null
+        override val supportedWCOs: List<String>? = null
         override val axes: List<String> = emptyList()
         override val auxIO: AuxIO? = null
     }
@@ -31,6 +34,7 @@ sealed interface FirmwareInfo {
         override val plugins: List<FirmwarePlugin>?,
         override val axes: List<String> = emptyList(),
         override val auxIO: AuxIO? = null,
+        override val supportedWCOs: List<String>? = null,
     ) : FirmwareInfo
 }
 
@@ -48,6 +52,11 @@ internal class MutableFirmwareInfo {
     private var axes: List<String> = emptyList()
     private var auxIO: AuxIO? = null
     private val plugins = linkedMapOf<String, FirmwarePlugin>()
+    private val supportedWCOs = linkedSetOf<String>()
+
+    fun registerWCS(code: String) {
+        supportedWCOs.add(code)
+    }
 
     fun accept(line: String) {
         if (!line.endsWith(']')) return
@@ -110,7 +119,9 @@ internal class MutableFirmwareInfo {
         options ?: linkedMapOf<OptionKey, FirmwareOption<*>>().also { options = it }
 
     fun snapshot(): FirmwareInfo {
-        if (name == null && version == null && options == null && plugins.isEmpty() && axes.isEmpty() && auxIO == null) {
+        if (name == null && version == null && options == null && plugins.isEmpty() &&
+            axes.isEmpty() && auxIO == null && supportedWCOs.isEmpty()
+        ) {
             return FirmwareInfo.NotQueried
         }
         return FirmwareInfo.Report(
@@ -118,6 +129,7 @@ internal class MutableFirmwareInfo {
             version = version,
             options = Collections.unmodifiableSet(options?.values.orEmpty().toSet()),
             plugins = if (plugins.isEmpty()) null else Collections.unmodifiableList(plugins.values.toList()),
+            supportedWCOs = if (supportedWCOs.isEmpty()) null else Collections.unmodifiableList(supportedWCOs.toList()),
             axes = axes,
             auxIO = auxIO,
         )
@@ -130,6 +142,7 @@ internal class MutableFirmwareInfo {
         axes = emptyList()
         auxIO = null
         plugins.clear()
+        supportedWCOs.clear()
     }
 }
 

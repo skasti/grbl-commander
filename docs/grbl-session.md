@@ -462,6 +462,24 @@ until a usable entry arrives.
 The session retains these observations through soft reset and startup banners.
 Session termination clears them.
 
+The session also observes work coordinate records from the ordinary `$#`
+parameter query or unsolicited information lines. Each valid record from
+`[G54:...]` through `[G59.3:...]` replaces only that system's entry in
+`MachineSnapshot.wco`. This list contains one `WorkCoordinateOffset` per observed system in
+first-seen order. Each entry exposes its `system`, the corresponding G-code
+as `name`, and `offsets` in the reported axis
+order and units. An optional rotation angle is separate from the axis values
+and is ignored. Empty, malformed or non-finite values leave observations intact.
+
+The session registers only the system code with the firmware information
+collector. `FirmwareInfo.supportedWCOs` is null until the first valid record.
+It lists distinct observed codes in first-seen order and may be
+incomplete. Both observations survive soft reset and clear on session termination.
+
+These stored offsets do not select a WCS or update positions. Effective
+`WCO` in realtime status also accounts for G92 and tool length compensation,
+so even a later record for the active system cannot replace or restore it.
+
 `options` is a set of `FirmwareOption` values. An `OptionKey` identifies an
 option by its source tag and the applicable field index or code. An
 `OptFlag` uses the flag code in field 0 of `OPT`, an `OptField` uses its

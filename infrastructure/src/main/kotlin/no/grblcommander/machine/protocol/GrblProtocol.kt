@@ -33,6 +33,11 @@ object GrblProtocol {
         return GrblMessage.Information(line)
     }
 
+    internal fun parsePosition(value: String): List<Double>? {
+        val numbers = value.split(',').map { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null }
+        return Collections.unmodifiableList(numbers)
+    }
+
     private fun parseStatus(line: String): ControllerStatus? {
         val parts = line.substring(1, line.length - 1).split('|')
         if (parts[0].isBlank()) return null
@@ -43,11 +48,7 @@ object GrblProtocol {
             val key = part.substring(0, separator)
             if (fields.put(key, part.substring(separator + 1)) != null) return null
         }
-        fun position(key: String): List<Double>? {
-            val value = fields[key] ?: return null
-            val numbers = value.split(',').map { it.toDoubleOrNull() ?: Double.NaN }
-            return if (numbers.all { it.isFinite() }) Collections.unmodifiableList(numbers) else null
-        }
+        fun position(key: String): List<Double>? = fields[key]?.let(::parsePosition)
         val machine = position("MPos")
         val work = position("WPos")
         val offset = position("WCO")
