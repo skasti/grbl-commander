@@ -20,6 +20,16 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 class MdiModeTest {
     @Test fun `DRO selects standard and reported extended systems only after confirmation`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
+            // Keep Compose processing events while the window dispatches the selection.
+            fun expectSelection(code: String) {
+                val writes = mutableListOf<String>()
+                waitUntil(timeoutMillis = 5_000) {
+                    writes.addAll(fixture.transport.drainWrites().filterNot { it == "?" })
+                    writes.isNotEmpty()
+                }
+                assertEquals(listOf("$code\n"), writes)
+            }
+
             openMdi(fixture)
             fixture.report("<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G54>")
             val menu = onNodeWithContentDescription("Extended work coordinate systems")
@@ -46,8 +56,10 @@ class MdiModeTest {
             assertEquals(gap, last.left - first.right)
             assertEquals(gap, first.top - bounds.last().bottom)
             screenshot("dro-wcs-menu")
-            onNode(readoutText("G59.3")).performClick()
-            assertEquals("G59.3\n", fixture.nextCommand())
+            fixture.report("<Idle|MPos:13,5,3|WCO:2,1,0|WCS:G54>")
+            waitUntilExactlyOneExists(readoutText("11.000"), timeoutMillis = 5_000)
+            onNode(readoutText("G59.3")).assertIsEnabled().performClick()
+            expectSelection("G59.3")
             onNode(readoutText("G54")).assertIsSelected()
             onNode(readoutText("G55")).assertIsNotEnabled()
             fixture.receive("ok")
@@ -58,7 +70,7 @@ class MdiModeTest {
             menu.assertIsSelected()
             screenshot("dro-wcs-extended")
             onNode(readoutText("G55")).performClick()
-            assertEquals("G55\n", fixture.nextCommand())
+            expectSelection("G55")
             fixture.receive("ok")
             fixture.report("<Run|WCS:G55>")
             waitUntilExactlyOneExists(readoutText("G55") and isSelected(), timeoutMillis = 5_000)
@@ -67,7 +79,7 @@ class MdiModeTest {
             fixture.report("<Idle|WCS:G55>")
             waitUntilExactlyOneExists(readoutText("G54") and isEnabled(), timeoutMillis = 5_000)
             onNode(readoutText("G54")).performClick()
-            assertEquals("G54\n", fixture.nextCommand())
+            expectSelection("G54")
             fixture.receive("error:20")
             waitUntilExactlyOneExists(hasText("Select G54 rejected (error:20)"), timeoutMillis = 5_000)
             screenshot("dro-wcs-rejected")

@@ -69,11 +69,13 @@ internal fun DigitalReadout(
     modifier: Modifier = Modifier,
     inputEnabled: Boolean = true,
 ) {
-    val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
+    controller.state.collectAsState(context = Dispatchers.Main).value
     val session = controller.sessionIdentity.collectAsState(context = Dispatchers.Main).value
     controller.activeOperation.collectAsState(context = Dispatchers.Main).value
     rememberCurrentTime()
-    val firmware = controller.firmwareInfo.takeIf { controller.state.value === snapshot }
+    // Read the latest report and metadata for the same session. A newer poll must not close the menu.
+    val snapshot = controller.state.value
+    val firmware = controller.firmwareInfo.takeIf { controller.sessionIdentity.value == session }
     val state = snapshot.digitalReadoutState(
         firmware?.axes.orEmpty(), controller.statusIsFresh(), firmware?.supportedWCOs,
     )
