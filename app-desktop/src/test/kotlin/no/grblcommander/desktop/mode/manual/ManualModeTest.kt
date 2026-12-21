@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -329,7 +330,9 @@ class ManualModeTest {
                 jogging.failure.value = ControllerActionException(ControllerActionException.Reason.REJECTED, "error:15")
                 jogging.pulses.size
             }
-            val rejected = onNodeWithText("Jogging rejected (error:15)").assertIsDisplayed()
+            val rejectedMessage = "Jogging rejected (error:15)"
+            waitUntilExactlyOneExists(hasText(rejectedMessage), timeoutMillis = 5_000)
+            val rejected = onNodeWithText(rejectedMessage).assertIsDisplayed()
             screenshot("manual-jog-rejected")
             wheel.performTouchInput {
                 moveTo(center + Offset(60f, 100f))
@@ -343,7 +346,7 @@ class ManualModeTest {
             onNodeWithText("Program").assertIsEnabled()
 
             wheel.performTouchInput { down(center + Offset(60f, 0f)) }
-            rejected.assertDoesNotExist()
+            waitUntilDoesNotExist(hasText(rejectedMessage), timeoutMillis = 5_000)
             wheel.performTouchInput {
                 moveTo(center + Offset(60f, -48f))
                 up()
@@ -354,9 +357,10 @@ class ManualModeTest {
                     ControllerActionException.Reason.UNCONFIRMED, "Timed out waiting for controller to exit JOG state",
                 )
             }
-            onNodeWithText(
-                "The command outcome could not be confirmed. Timed out waiting for controller to exit JOG state",
-            ).assertIsDisplayed()
+            val unconfirmedMessage =
+                "The command outcome could not be confirmed. Timed out waiting for controller to exit JOG state"
+            waitUntilExactlyOneExists(hasText(unconfirmedMessage), timeoutMillis = 5_000)
+            onNodeWithText(unconfirmedMessage).assertIsDisplayed()
             wheel.assertIsEnabled()
             onNodeWithText("Program").assertIsEnabled()
             screenshot("manual-jog-cancel-unconfirmed")
