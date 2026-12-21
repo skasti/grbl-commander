@@ -1,5 +1,6 @@
 package no.grblcommander.core.controller
 
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -17,7 +18,6 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
-import java.time.Instant
 
 class GCodeOperation internal constructor(
     lines: List<String>,
@@ -94,8 +94,6 @@ class GCodeOperation internal constructor(
             }
         }
     }
-
-    override val needsFreshReportAfterRetirement get() = progress.value.phase != Phase.COMPLETED
 
     override fun canStart(snapshot: MachineSnapshot) =
         snapshot.usable() && snapshot.inState(ControllerStateType.IDLE)

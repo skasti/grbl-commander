@@ -44,7 +44,9 @@ completion policies. `run(operation)` verifies a fresh report and exclusive
 ownership before it starts the supplied operation under the session lifetime.
 [Manual jogging](machine-operations.md#jogging) uses the session directly and leaves
 `activeOperation` unchanged.
-`executeLine(command)` uses a single-command workflow. See
+`executeLine(command)` uses a single-command workflow. Once an operation releases its reservation,
+the next request may use the same fresh report, even if it predates the last
+command. Operations that need a later observation wait for it before finishing. See
 [operation behavior](machine-operations.md#source-owned-controller-operations).
 
 `connect(endpoint, intent, resetConfirmed)` uses the endpoint's saved
@@ -77,7 +79,7 @@ suspends for a reply. Reading availability reserves nothing. Invocation checks
 admission again against the current session before sending.
 
 - `home` and `unlock` use [manual command admission](machine-operations.md#manual-commands-and-post-connect-work),
-  including exclusive ownership and the report boundary after retirement.
+  including exclusive ownership.
   Home excludes Check. Both actions wait for the correlated firmware reply.
   Acknowledgment alone does not establish physical completion.
 - `feedHold` and `reset` are available after handshake, including during

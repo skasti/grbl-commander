@@ -51,7 +51,7 @@ class ControllerTest {
         val rejection = unlock.await()
         assertEquals(Reason.REJECTED, rejection.reason)
         assertEquals("error:9", rejection.message)
-        assertFalse(controller.unlock.enabled)
+        assertTrue(controller.unlock.enabled)
         report(controller, transport, "Idle")
         assertTrue(home.enabled)
         val reply = async { home() }

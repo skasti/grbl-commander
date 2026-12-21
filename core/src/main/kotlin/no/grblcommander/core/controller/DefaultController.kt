@@ -57,7 +57,6 @@ class DefaultController(
     private class Connection(val session: MachineSession, val traffic: ControllerTrafficHistory.Source) {
         var fileSystem: Result<GrblFileSystem>? = null
         var phase = ConnectionPhase.HANDSHAKE
-        var readyAfter = -1L
         lateinit var handshake: Deferred<Unit>
         lateinit var observer: Job
         var statusPoller: Job? = null
@@ -239,7 +238,6 @@ class DefaultController(
         operation.start {
             synchronized(gate) {
                 if (active.value === operation) {
-                    if (operation.needsFreshReportAfterRetirement) entry.readyAfter = entry.session.state.value.reportSequence
                     if (entry.phase == ConnectionPhase.POST_CONNECT) publishConnection(entry)
                     active.value = null
                 }
@@ -277,7 +275,7 @@ class DefaultController(
 
     private fun Connection.readyFor(admission: (MachineSnapshot) -> Boolean): Boolean {
         val snapshot = session.state.value
-        return snapshot.isFresh(now) && snapshot.reportSequence > readyAfter && admission(snapshot)
+        return snapshot.isFresh(now) && admission(snapshot)
     }
 
     override suspend fun executeLine(command: String): CommandAcknowledgment = executeLine(command, ::manualReady)
