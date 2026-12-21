@@ -209,6 +209,7 @@ class ManualModeTest {
             onNodeWithTag("manual-increment-0.01").assertIsNotEnabled()
             plus.assertIsNotEnabled()
             minus.assertIsNotEnabled()
+            onNodeWithText("G54").assertIsNotEnabled()
             val program = onNodeWithText("Program").assertIsNotEnabled()
             val reset = onNodeWithTag("softkey-F7").assertIsNotEnabled()
             onNodeWithTag("softkey-F5").assertIsNotEnabled()

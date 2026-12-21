@@ -131,10 +131,10 @@ Screens pass the shared Controller and a layout modifier to
 `DigitalReadout(controller, modifier)` in `ui.components.controls`. The control
 observes Controller state and rechecks freshness and firmware axes even when
 reports stop. Its internal `DigitalReadoutPanel` renders the mapped
-`DigitalReadoutState` without a Controller dependency. The read-only panel
-shows available work coordinate systems as square, one-grid-unit tiles. The active system uses
-the selected softkey style. The tiles carry selection semantics and are display
-only.
+`DigitalReadoutState` without a Controller dependency. Manual, MDI and Program
+share the same WCS controls. The active system uses the selected softkey
+style. The tiles are one grid unit high and narrow to fit the extended
+selector when needed.
 
 Axes appear in firmware order, two to a row when space permits. Each group
 contains an axis label, a prominent work coordinate, and its machine coordinate
@@ -161,8 +161,18 @@ While connecting, waiting for a report or missing axis metadata, the panel
 shows unavailable data. A failed or closed connection counts as disconnected.
 No axis labels are inferred from position counts or carried across sessions.
 
-The row offers G54–G59 and includes an extended system when confirmed active.
-Only the reported active system is selected. Report units are unknown to the
+G54–G59 are direct choices. When firmware reports an extended system in
+`supportedWCOs` or as active, an arrow to the right of G59 opens a second row
+of the observed G59.1–G59.3 choices. The arrow tile shows the active extended
+code. Tap the arrow again to collapse the row. A selection, a session change
+or losing availability also closes it.
+
+A live DRO delegates selection to [Controller.changeWCS](controller.md#operator-actions).
+The MPG gesture lock disables the controls. Choosing the active system sends
+nothing. Acknowledgment alone leaves the highlight unchanged. The window
+reports command failures through its shared operator feedback.
+
+Report units are unknown to the
 desktop, so the readout uses its three-place default. Modal G20/G21 cannot
 establish report precision. Feed, spindle and override readouts are planned.
 

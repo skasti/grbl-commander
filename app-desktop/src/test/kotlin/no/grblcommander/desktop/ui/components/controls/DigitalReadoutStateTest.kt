@@ -31,7 +31,7 @@ class DigitalReadoutStateTest {
             listOf(ReadoutAxis("Z", -3.0, 12.0), ReadoutAxis("X", null, 4.0), ReadoutAxis("A", null, null)),
             live.axes,
         )
-        assertEquals(listOf("G54", "G55", "G56", "G57", "G58", "G59"), live.availableWorkCoordinateSystems)
+        assertEquals(listOf("G54", "G55", "G56", "G57", "G58", "G59"), live.availableWorkCoordinateSystems.map { it.code })
         assertEquals("G55", live.activeWorkCoordinateSystem)
         assertFalse(live.inchCoordinates)
         val stale = connected.digitalReadoutState(axes, fresh = false)
@@ -47,7 +47,7 @@ class DigitalReadoutStateTest {
         val extended = connected.copy(parserState = GCodeParserState(activeWorkCoordinateSystem = WorkCoordinateSystem.G59_2))
         val live = extended.digitalReadoutState(axes, fresh = true)
         assertEquals("G59.2", live.activeWorkCoordinateSystem)
-        assertTrue("G59.2" in live.availableWorkCoordinateSystems)
+        assertTrue(WorkCoordinateSystem.G59_2 in live.availableWorkCoordinateSystems)
     }
 
     @Test fun hidesRetainedReportsOutsideTheConnection() {

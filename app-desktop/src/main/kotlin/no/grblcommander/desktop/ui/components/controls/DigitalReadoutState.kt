@@ -7,7 +7,7 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 internal data class DigitalReadoutState(
     val axes: List<ReadoutAxis>,
     val availability: ReadoutAvailability,
-    val availableWorkCoordinateSystems: List<String> = emptyList(),
+    val availableWorkCoordinateSystems: List<WorkCoordinateSystem> = emptyList(),
     val activeWorkCoordinateSystem: String? = null,
     val inchCoordinates: Boolean = false,
 )
@@ -20,7 +20,11 @@ internal enum class ReadoutAvailability {
 
 private val standardSystems = WorkCoordinateSystem.entries.takeWhile { it <= WorkCoordinateSystem.G59 }
 
-internal fun MachineSnapshot.digitalReadoutState(axes: List<String>, fresh: Boolean): DigitalReadoutState {
+internal fun MachineSnapshot.digitalReadoutState(
+    axes: List<String>,
+    fresh: Boolean,
+    supportedWCOs: List<String>? = null,
+): DigitalReadoutState {
     val observation = status.takeIf { connection == Connection.CONNECTED }
     val availability = when {
         connection == Connection.DISCONNECTED || connection == Connection.FAILED || connection == Connection.CLOSED ->
@@ -31,13 +35,15 @@ internal fun MachineSnapshot.digitalReadoutState(axes: List<String>, fresh: Bool
         else -> ReadoutAvailability.Live
     }
     val active = parserState.activeWorkCoordinateSystem.takeIf { observation != null }
-    val systems = if (active != null && active !in standardSystems) standardSystems + active else standardSystems
+    val systems = WorkCoordinateSystem.entries.filter {
+        it in standardSystems || it == active || supportedWCOs?.contains(it.code) == true
+    }
     return DigitalReadoutState(
         axes = axes.mapIndexed { index, label ->
             ReadoutAxis(label, observation?.workPosition?.getOrNull(index), observation?.machinePosition?.getOrNull(index))
         },
         availability = availability,
-        availableWorkCoordinateSystems = systems.map { it.code },
+        availableWorkCoordinateSystems = systems,
         activeWorkCoordinateSystem = active?.code,
     )
 }

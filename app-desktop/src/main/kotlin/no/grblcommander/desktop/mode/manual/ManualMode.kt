@@ -285,7 +285,11 @@ internal class ManualMode(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("manual-dro"))
+                        DigitalReadout(
+                            controller,
+                            Modifier.size(droWidth, droHeight).testTag("manual-dro"),
+                            inputEnabled = exclusivePointer == null,
+                        )
                         // A session or supported-axis change ends the current wheel gesture.
                         key(session, selectedAxis, snapshot.commandEpoch, gestureCancellation) {
                             VirtualMpg(

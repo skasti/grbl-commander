@@ -18,6 +18,53 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
+    @Test fun `DRO selects standard and reported extended systems only after confirmation`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.report("<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G54>")
+            val menu = onNodeWithContentDescription("Extended work coordinate systems")
+            waitUntilExactlyOneExists(readoutText("10.000"), timeoutMillis = 5_000)
+            menu.assertDoesNotExist()
+            fixture.receive("[G59.1:1,2,3]")
+            fixture.receive("[G59.3:4,5,6]")
+            waitUntilExactlyOneExists(hasContentDescription("Extended work coordinate systems"), timeoutMillis = 5_000)
+            val panel = onNodeWithTag("mdi-dro").fetchSemanticsNode().boundsInRoot
+            assertTrue(onNode(readoutText("G54")).fetchSemanticsNode().boundsInRoot.left >= panel.left)
+            assertTrue(menu.fetchSemanticsNode().boundsInRoot.right <= panel.right)
+            menu.assertIsDisplayed().performClick()
+            onNode(readoutText("G59.2")).assertDoesNotExist()
+            onNode(readoutText("G59.1")).assertIsDisplayed()
+            screenshot("dro-wcs-menu")
+            onNode(readoutText("G59.3")).performClick()
+            assertEquals("G59.3\n", fixture.nextCommand())
+            onNode(readoutText("G54")).assertIsSelected()
+            onNode(readoutText("G55")).assertIsNotEnabled()
+            fixture.receive("ok")
+            waitUntilExactlyOneExists(readoutText("G55") and isEnabled(), timeoutMillis = 5_000)
+            onNode(readoutText("G54")).assertIsSelected()
+            fixture.report("<Idle|MPos:12,5,3|WCO:4,5,6|WCS:G59.3>")
+            waitUntilExactlyOneExists(readoutText("G59.3"), timeoutMillis = 5_000)
+            menu.assertIsSelected()
+            screenshot("dro-wcs-extended")
+            onNode(readoutText("G55")).performClick()
+            assertEquals("G55\n", fixture.nextCommand())
+            fixture.receive("ok")
+            fixture.report("<Run|WCS:G55>")
+            waitUntilExactlyOneExists(readoutText("G55") and isSelected(), timeoutMillis = 5_000)
+            menu.assertIsNotEnabled()
+            onNode(readoutText("G54")).assertIsNotEnabled()
+            fixture.report("<Idle|WCS:G55>")
+            waitUntilExactlyOneExists(readoutText("G54") and isEnabled(), timeoutMillis = 5_000)
+            onNode(readoutText("G54")).performClick()
+            assertEquals("G54\n", fixture.nextCommand())
+            fixture.receive("error:20")
+            waitUntilExactlyOneExists(hasText("Select G54 rejected (error:20)"), timeoutMillis = 5_000)
+            screenshot("dro-wcs-rejected")
+            onNodeWithText("OK").performClick()
+            onNode(readoutText("G55")).assertIsSelected()
+        }
+    }
+
     @Test fun `MDI workspace places its editor, DRO and keypad pages`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             fixture.connect()

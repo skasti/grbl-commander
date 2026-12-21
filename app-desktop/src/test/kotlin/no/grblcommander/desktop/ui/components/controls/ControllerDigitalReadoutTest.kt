@@ -10,7 +10,7 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 class ControllerDigitalReadoutTest {
     @Test fun updatesWithoutAnObservingParent() = runAtScreenshotSizes(capture = false) {
         ControllerFixture().use { fixture ->
-            setContent { DigitalReadout(fixture.owner) }
+            setContent { DigitalReadout(fixture.controller) }
             onNodeWithText("DISCONNECTED").assertIsDisplayed()
 
             fixture.connect()
@@ -20,8 +20,10 @@ class ControllerDigitalReadoutTest {
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasText("10.000"), timeoutMillis = 5_000)
             onNodeWithText("G55").assertIsSelected()
+            onNodeWithText("G54").assertIsEnabled()
             waitUntilExactlyOneExists(hasText("STALE"), timeoutMillis = 6_000)
             onNodeWithText("10.000").assertIsDisplayed()
+            onNodeWithText("G54").assertIsNotEnabled()
         }
     }
 }

@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.core.commands.CommandSource
-import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.appendVolatileContent
@@ -199,7 +198,7 @@ internal abstract class ProgramEditor(
 @Composable
 private fun Workspace(
     editor: GCodeEditor,
-    controller: Controller,
+    controller: ComposableController,
     tag: String,
     showKeypads: Boolean,
     decorations: GCodeLineDecorations,

@@ -2,6 +2,7 @@ package no.grblcommander.desktop.ui.components.controls
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,12 +15,19 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -31,36 +39,51 @@ import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlinx.coroutines.Dispatchers
-import no.grblcommander.core.controller.Controller
+import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.layout.softkeyFace
 import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 
 private const val missingReading = "—"
 
 @Composable
-fun DigitalReadout(controller: Controller, modifier: Modifier = Modifier) {
+internal fun DigitalReadout(
+    controller: ComposableController,
+    modifier: Modifier = Modifier,
+    inputEnabled: Boolean = true,
+) {
     val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
-    // Recheck freshness and late firmware metadata even when status reports stop.
+    val session = controller.sessionIdentity.collectAsState(context = Dispatchers.Main).value
+    controller.activeOperation.collectAsState(context = Dispatchers.Main).value
     rememberCurrentTime()
-    val axes = controller.firmwareInfo.axes
-    // A replacement session may already be ahead of the collected snapshot.
+    val firmware = controller.firmwareInfo.takeIf { controller.state.value === snapshot }
     val state = snapshot.digitalReadoutState(
-        axes.takeIf { controller.state.value === snapshot }.orEmpty(),
-        controller.statusIsFresh(),
+        firmware?.axes.orEmpty(), controller.statusIsFresh(), firmware?.supportedWCOs,
     )
-    DigitalReadoutPanel(state, modifier)
+    key(session) {
+        DigitalReadoutPanel(
+            state, modifier,
+            enabled = inputEnabled && session != null && controller.changeWCS.enabled,
+            onSelect = { system -> if (session != null) controller.requestWCS(system, session) },
+        )
+    }
 }
 
 @Composable
-internal fun DigitalReadoutPanel(state: DigitalReadoutState, modifier: Modifier = Modifier) {
+internal fun DigitalReadoutPanel(
+    state: DigitalReadoutState,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = false,
+    onSelect: ((WorkCoordinateSystem) -> Unit)? = null,
+) {
     val shape = RoundedCornerShape(6.dp)
     Column(
         modifier.clip(shape).background(ShellColors.frame).border(1.dp, ShellColors.outline, shape),
     ) {
         ReadoutWarning(state.availability)
-        ReadoutContent(state)
+        ReadoutContent(state, enabled && state.availability == ReadoutAvailability.Live, onSelect)
     }
 }
 
@@ -84,7 +107,11 @@ private fun ReadoutWarning(availability: ReadoutAvailability) {
 }
 
 @Composable
-private fun ReadoutContent(state: DigitalReadoutState) {
+private fun ReadoutContent(
+    state: DigitalReadoutState,
+    enabled: Boolean,
+    onSelect: ((WorkCoordinateSystem) -> Unit)?,
+) {
     val showReadings = state.availability == ReadoutAvailability.Live ||
         state.availability == ReadoutAvailability.Stale
     val workColor = if (state.availability == ReadoutAvailability.Live) ShellColors.text else ShellColors.muted
@@ -105,7 +132,7 @@ private fun ReadoutContent(state: DigitalReadoutState) {
                 CoordinateSystems(
                     state.availableWorkCoordinateSystems,
                     state.activeWorkCoordinateSystem.takeIf { showReadings },
-                    panelWidth,
+                    panelWidth, enabled, onSelect,
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -124,25 +151,29 @@ private fun ReadoutContent(state: DigitalReadoutState) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    state.axes.chunked(columns).forEach { row ->
-                        HorizontalDivider(color = ShellColors.outline)
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                            row.forEachIndexed { index, axis ->
-                                if (index > 0) {
-                                    VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
+                BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                    // Keep three axis rows visible when the extended selector is open.
+                    val height = (maxHeight / 3 - 1.dp).coerceIn(32.dp, rowHeight)
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        state.axes.chunked(columns).forEach { row ->
+                            HorizontalDivider(color = ShellColors.outline)
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                                row.forEachIndexed { index, axis ->
+                                    if (index > 0) {
+                                        VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
+                                    }
+                                    AxisCoordinates(
+                                        axis,
+                                        work = formatReading(axis.work.takeIf { showReadings }, decimals),
+                                        machine = "(${formatReading(axis.machine.takeIf { showReadings }, decimals)})",
+                                        workColor, workSize, machineSize,
+                                        Modifier.weight(1f).heightIn(min = height),
+                                    )
                                 }
-                                AxisCoordinates(
-                                    axis,
-                                    work = formatReading(axis.work.takeIf { showReadings }, decimals),
-                                    machine = "(${formatReading(axis.machine.takeIf { showReadings }, decimals)})",
-                                    workColor, workSize, machineSize,
-                                    Modifier.weight(1f).heightIn(min = rowHeight),
-                                )
-                            }
-                            if (row.size < columns) {
-                                VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
-                                Spacer(Modifier.weight(1f))
+                                if (row.size < columns) {
+                                    VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -153,31 +184,86 @@ private fun ReadoutContent(state: DigitalReadoutState) {
 }
 
 @Composable
-private fun CoordinateSystems(systems: List<String>, activeSystem: String?, width: Dp) {
+private fun CoordinateSystems(
+    systems: List<WorkCoordinateSystem>,
+    activeSystem: String?,
+    width: Dp,
+    enabled: Boolean,
+    onSelect: ((WorkCoordinateSystem) -> Unit)?,
+) {
     val size = LocalGridUnit.current
-    val gap = ((width - size * systems.size) / (systems.size - 1).coerceAtLeast(1))
-        .coerceIn(2.dp, size * .8f)
+    val (direct, extended) = systems.partition { it <= WorkCoordinateSystem.G59 }
+    val count = direct.size + if (extended.isEmpty()) 0 else 1
+    val gap = ((width - size * count) / (count - 1).coerceAtLeast(1)).coerceIn(2.dp, size * .8f)
+    val compact = extended.isNotEmpty() && size * count + gap * (count - 1) > width
+    var expanded by remember(enabled, extended, activeSystem) { mutableStateOf(false) }
+
+    @Composable
+    fun Choice(system: WorkCoordinateSystem, modifier: Modifier = Modifier) {
+        val active = system.code == activeSystem
+        CoordinateTile(system.code, active, enabled && !active, onSelect != null, modifier) {
+            expanded = false
+            onSelect?.invoke(system)
+        }
+    }
+
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).widthIn(min = width),
+        if (compact) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()).widthIn(min = width),
         horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
     ) {
-        systems.forEach { system ->
-            val active = system == activeSystem
-            Box(
-                Modifier.size(size)
-                    .softkeyFace(active)
-                    .semantics(mergeDescendants = true) { selected = active },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    system,
-                    color = if (active) ShellColors.text else ShellColors.muted,
-                    fontSize = (size.value * .35f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        val tile = if (compact) Modifier.weight(1f) else Modifier
+        direct.forEach { Choice(it, tile) }
+        if (extended.isNotEmpty()) {
+            val active = extended.firstOrNull { it.code == activeSystem }
+            CoordinateTile(active?.code.orEmpty(), active != null, enabled, onSelect != null, tile, expanded) {
+                expanded = !expanded
             }
+        }
+    }
+    if (expanded) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
+        ) {
+            extended.forEach { Choice(it) }
+        }
+    }
+}
+
+@Composable
+private fun CoordinateTile(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+    expanded: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    val size = LocalGridUnit.current
+    val action = if (interactive) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier
+    Box(
+        modifier.size(size).softkeyFace(active).then(action).semantics(mergeDescendants = true) {
+            selected = active
+            if (expanded != null) {
+                contentDescription = "Extended work coordinate systems"
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        val color = if (active || enabled) ShellColors.text else ShellColors.muted
+        Text(
+            label, color = color,
+            fontSize = (size.value * if (label.length > 3) .25f else .35f).sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (expanded != null) {
+            Text(
+                if (expanded) "\u25B2" else "\u25BC",
+                Modifier.align(if (active) Alignment.BottomCenter else Alignment.Center),
+                color = color, fontSize = (size.value * if (active) .20f else .32f).sp,
+            )
         }
     }
 }
