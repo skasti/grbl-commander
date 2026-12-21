@@ -11,6 +11,12 @@ interface ControllerAction {
     suspend operator fun invoke()
 }
 
+/** Availability is independent of the argument and rechecked on invocation. */
+interface ParameterizedControllerAction<in T> {
+    val enabled: Boolean
+    suspend operator fun invoke(value: T)
+}
+
 internal class CommandAction(
     private val controller: Controller,
     private val command: String,
@@ -18,6 +24,15 @@ internal class CommandAction(
 ) : ControllerAction {
     override val enabled: Boolean get() = commandEnabled(controller, admission)
     override suspend fun invoke() = executeCommand(controller, command, admission)
+}
+
+internal class ParameterizedCommandAction<T>(
+    private val controller: Controller,
+    private val command: (T) -> String,
+    private val admission: (MachineSnapshot) -> Boolean = ::manualReady,
+) : ParameterizedControllerAction<T> {
+    override val enabled: Boolean get() = commandEnabled(controller, admission)
+    override suspend fun invoke(value: T) = executeCommand(controller, command(value), admission)
 }
 
 private fun commandEnabled(controller: Controller, admission: (MachineSnapshot) -> Boolean): Boolean =

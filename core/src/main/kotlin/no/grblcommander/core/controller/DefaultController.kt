@@ -21,6 +21,7 @@ import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.firmware.OptionKey
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GrblProtocol
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.*
 
 /** Exclusive owner of one connection and at most one accepted execution. */
@@ -251,6 +252,10 @@ class DefaultController(
         manualReady(it) && !it.inState(ControllerStateType.CHECK)
     }
     override val unlock: ControllerAction = CommandAction(this, "\$X")
+    override val changeWCS: ParameterizedControllerAction<WorkCoordinateSystem> =
+        ParameterizedCommandAction(this, WorkCoordinateSystem::code) {
+            it.usable() && it.inState(ControllerStateType.IDLE, ControllerStateType.TOOL)
+        }
 
     private fun Connection.readyFor(admission: (MachineSnapshot) -> Boolean): Boolean {
         val snapshot = session.state.value
