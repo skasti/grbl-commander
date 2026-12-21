@@ -63,7 +63,10 @@ in its upper-right workspace and exposes Home (F5), Unlock (F6) and Soft Reset
 
 To jog, select a confirmed X, Y or Z axis and an increment in millimetres in
 **Jog setup**, then drag the wheel. The axis choice belongs to the controller
-session. The increment belongs to the Manual workspace. The wheel requires a
+session. The increment belongs to the Manual workspace. The five shortcuts
+select powers of ten from 0.001 to 10 mm. The read-only field shows the active
+increment. The − and + buttons step through 1, 2 and 5 per decade within
+those limits (for example, 0.01, 0.02, 0.05, 0.1 mm). The wheel requires a
 confirmed axis and an enabled [jog handler](machine-operations.md#jogging).
 Turning the wheel forwards signed ticks to the handler.
 

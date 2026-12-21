@@ -1,17 +1,24 @@
 package no.grblcommander.desktop.mode.manual
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,8 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +59,14 @@ import no.grblcommander.machine.session.JogRequest.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
 private val initialLinearAxes = setOf("X", "Y", "Z")
-private val jogIncrementsMm = listOf(0.001f, 0.01f, 0.1f, 1.0f, 10.0f)
+private val jogIncrementsMm = listOf(
+    0.001f, 0.002f, 0.005f,
+    0.01f, 0.02f, 0.05f,
+    0.1f, 0.2f, 0.5f,
+    1f, 2f, 5f,
+    10f,
+)
+private val shortcutIndices = jogIncrementsMm.indices step 3
 
 internal class MpgPulseLog(private val onPulse: () -> Unit = {}) {
     private var count = 0L
@@ -75,6 +94,26 @@ private fun MpgConsole(log: MpgPulseLog, modifier: Modifier) {
                     Text(log.lines[log.lines.lastIndex - index], fontFamily = FontFamily.Monospace)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun IncrementButton(increase: Boolean, onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier.size(64.dp, 48.dp).semantics {
+            contentDescription = if (increase) "Increase increment" else "Decrease increment"
+        },
+    ) {
+        val color = LocalContentColor.current
+        Canvas(Modifier.size(28.dp)) {
+            val horizontal = Offset(12.dp.toPx(), 0f)
+            val vertical = Offset(0f, horizontal.x)
+            drawLine(color, center - horizontal, center + horizontal, 4.dp.toPx(), StrokeCap.Round)
+            if (increase) drawLine(color, center - vertical, center + vertical, 4.dp.toPx(), StrokeCap.Round)
         }
     }
 }
@@ -147,7 +186,8 @@ internal class ManualMode(
         LaunchedEffect(axes) {
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
-        var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
+        var incrementIndex by remember { mutableIntStateOf(0) }
+        val incrementMm = jogIncrementsMm[incrementIndex]
         SideEffect {
             if (selectedAxis != null) {
                 val axis = Axis.valueOf(selectedAxis)
@@ -190,14 +230,45 @@ internal class ManualMode(
                             }
                         }
                         Text("Increment (mm)", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            jogIncrementsMm.forEach { step ->
-                                FilterChip(
-                                    selected = incrementMm == step,
-                                    onClick = { if (exclusivePointer == null) incrementMm = step },
+                        Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                shortcutIndices.forEach { index ->
+                                    val step = jogIncrementsMm[index]
+                                    FilterChip(
+                                        selected = incrementMm == step,
+                                        onClick = { if (exclusivePointer == null) incrementIndex = index },
+                                        enabled = exclusivePointer == null,
+                                        label = { Text(step.toString()) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
+                                    )
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IncrementButton(
+                                    increase = false,
+                                    onClick = { if (exclusivePointer == null && incrementIndex > 0) incrementIndex-- },
+                                    enabled = exclusivePointer == null && incrementIndex > 0,
+                                    modifier = Modifier.testTag("manual-increment-minus"),
+                                )
+                                OutlinedTextField(
+                                    value = incrementMm.toString(),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    singleLine = true,
                                     enabled = exclusivePointer == null,
-                                    label = { Text(step.toString()) },
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
+                                    textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center),
+                                    modifier = Modifier.weight(1f).width(120.dp).testTag("manual-increment-value"),
+                                )
+                                IncrementButton(
+                                    increase = true,
+                                    onClick = {
+                                        if (exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex) incrementIndex++
+                                    },
+                                    enabled = exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex,
+                                    modifier = Modifier.testTag("manual-increment-plus"),
                                 )
                             }
                         }

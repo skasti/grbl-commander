@@ -183,12 +183,32 @@ class ManualModeTest {
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
             val wheel = onNodeWithTag("manual-mpg").assertIsDisplayed().assertIsEnabled()
             screenshot("manual-connected")
+            val plus = onNodeWithTag("manual-increment-plus")
+            val minus = onNodeWithTag("manual-increment-minus")
+            val value = onNodeWithTag("manual-increment-value")
+            val firstStep = onNodeWithTag("manual-increment-0.001").fetchSemanticsNode().boundsInRoot
+            assertEquals(firstStep.left, minus.fetchSemanticsNode().boundsInRoot.left)
+            assertEquals(lastStep.right, plus.fetchSemanticsNode().boundsInRoot.right)
+            for (step in listOf("0.02", "0.05", "0.1", "0.2", "0.5")) {
+                plus.performClick()
+                value.assertTextContains(step)
+            }
+            minus.performClick()
+            value.assertTextContains("0.2")
+            screenshot("manual-increment")
+            onNodeWithTag("manual-increment-10.0").performClick()
+            plus.assertIsNotEnabled()
+            onNodeWithTag("manual-increment-0.001").performClick()
+            minus.assertIsNotEnabled()
+            onNodeWithTag("manual-increment-0.01").performClick()
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
             }
             onNodeWithTag("manual-axis-Y").assertIsNotEnabled()
             onNodeWithTag("manual-increment-0.01").assertIsNotEnabled()
+            plus.assertIsNotEnabled()
+            minus.assertIsNotEnabled()
             val program = onNodeWithText("Program").assertIsNotEnabled()
             val reset = onNodeWithTag("softkey-F7").assertIsNotEnabled()
             onNodeWithTag("softkey-F5").assertIsNotEnabled()
