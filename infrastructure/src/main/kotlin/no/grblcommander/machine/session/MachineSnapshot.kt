@@ -5,6 +5,7 @@ import no.grblcommander.machine.protocol.ControllerState
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.protocol.GCodeParserState
+import no.grblcommander.machine.protocol.WorkCoordinateOffset
 import java.time.Duration
 import java.time.Instant
 
@@ -32,6 +33,8 @@ data class MachineSnapshot(
     val commandEpoch: Long = 0,
     val executingLineChangedAt: Instant? = null,
     val parserState: GCodeParserState = GCodeParserState(),
+    /** Last reported offsets per system, separate from the effective WCO in status. */
+    val wco: List<WorkCoordinateOffset> = emptyList(),
 ) {
     val alarm: ControllerAlarm? get() = alarmCode?.let { ControllerAlarm.fromCode(it, alarmDescription) }
 

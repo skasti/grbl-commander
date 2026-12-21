@@ -828,7 +828,7 @@ class GrblMachineSession(
     }
 
     private fun collectInformation(line: String) {
-        mutableState.value = state.value.copy(lastMessage = line)
+        mutableState.value = state.value.copy(lastMessage = line, wco = currentFirmwareInfo.wco)
         pending?.takeUnless { it.abandoned }?.lines?.add(line)
     }
 
@@ -930,6 +930,7 @@ class GrblMachineSession(
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             currentFirmwareInfo.clear()
             mutableState.value = state.value.copy(
+                wco = currentFirmwareInfo.wco,
                 parserState = GCodeParserState(),
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,

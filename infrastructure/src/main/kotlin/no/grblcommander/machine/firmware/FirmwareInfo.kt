@@ -1,5 +1,6 @@
 package no.grblcommander.machine.firmware
 
+import no.grblcommander.machine.protocol.WorkCoordinateOffset
 import java.util.Collections
 
 /** A snapshot of build information observed on the current session. */
@@ -8,6 +9,8 @@ sealed interface FirmwareInfo {
     val version: String?
     val options: Set<FirmwareOption<*>>
     val plugins: List<FirmwarePlugin>?
+    /** WCS codes observed in offset records, in first-seen order. */
+    val supportedWCOs: List<String>?
     val axes: List<String>
     val auxIO: AuxIO?
 
@@ -19,6 +22,7 @@ sealed interface FirmwareInfo {
         override val version: String? = null
         override val options: Set<FirmwareOption<*>> = emptySet()
         override val plugins: List<FirmwarePlugin>? = null
+        override val supportedWCOs: List<String>? = null
         override val axes: List<String> = emptyList()
         override val auxIO: AuxIO? = null
     }
@@ -31,6 +35,7 @@ sealed interface FirmwareInfo {
         override val plugins: List<FirmwarePlugin>?,
         override val axes: List<String> = emptyList(),
         override val auxIO: AuxIO? = null,
+        override val supportedWCOs: List<String>? = null,
     ) : FirmwareInfo
 }
 
@@ -48,6 +53,8 @@ internal class MutableFirmwareInfo {
     private var axes: List<String> = emptyList()
     private var auxIO: AuxIO? = null
     private val plugins = linkedMapOf<String, FirmwarePlugin>()
+    var wco: List<WorkCoordinateOffset> = emptyList()
+        private set
 
     fun accept(line: String) {
         if (!line.endsWith(']')) return
@@ -103,6 +110,13 @@ internal class MutableFirmwareInfo {
             "[PLUGIN" -> pluginRecord.matchEntire(value)?.destructured?.let { (plugin, pluginVersion) ->
                 plugins[plugin] = FirmwarePlugin(plugin, pluginVersion)
             }
+            else -> WorkCoordinateOffset.parse(line)?.let { offset ->
+                val index = wco.indexOfFirst { it.system == offset.system }
+                wco = buildList {
+                    addAll(wco)
+                    if (index < 0) add(offset) else set(index, offset)
+                }
+            }
         }
     }
 
@@ -110,7 +124,9 @@ internal class MutableFirmwareInfo {
         options ?: linkedMapOf<OptionKey, FirmwareOption<*>>().also { options = it }
 
     fun snapshot(): FirmwareInfo {
-        if (name == null && version == null && options == null && plugins.isEmpty() && axes.isEmpty() && auxIO == null) {
+        if (name == null && version == null && options == null && plugins.isEmpty() &&
+            axes.isEmpty() && auxIO == null && wco.isEmpty()
+        ) {
             return FirmwareInfo.NotQueried
         }
         return FirmwareInfo.Report(
@@ -118,6 +134,7 @@ internal class MutableFirmwareInfo {
             version = version,
             options = Collections.unmodifiableSet(options?.values.orEmpty().toSet()),
             plugins = if (plugins.isEmpty()) null else Collections.unmodifiableList(plugins.values.toList()),
+            supportedWCOs = if (wco.isEmpty()) null else Collections.unmodifiableList(wco.map { it.name }),
             axes = axes,
             auxIO = auxIO,
         )
@@ -130,6 +147,7 @@ internal class MutableFirmwareInfo {
         axes = emptyList()
         auxIO = null
         plugins.clear()
+        wco = emptyList()
     }
 }
 
