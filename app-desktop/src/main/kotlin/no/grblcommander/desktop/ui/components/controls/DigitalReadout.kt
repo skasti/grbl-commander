@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -43,8 +44,22 @@ import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.layout.softkeyFace
+import no.grblcommander.desktop.ui.layout.standardKeyGapRatio
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
+
+private val readoutPadding = 10.dp
+
+/** Reserve the extended selector even before firmware metadata arrives. */
+@Composable
+internal fun digitalReadoutWidth(height: Dp): Dp {
+    val key = LocalGridUnit.current
+    val rowWidth = with(LocalDensity.current) {
+        val gap = (key * standardKeyGapRatio).roundToPx()
+        (7 * key.roundToPx() + 6 * gap + 2 * readoutPadding.roundToPx()).toDp()
+    }
+    return maxOf(height * (4f / 3f), rowWidth)
+}
 
 private const val missingReading = "—"
 
@@ -116,7 +131,7 @@ private fun ReadoutContent(
         state.availability == ReadoutAvailability.Stale
     val workColor = if (state.availability == ReadoutAvailability.Live) ShellColors.text else ShellColors.muted
     val decimals = if (state.inchCoordinates) 4 else 3
-    BoxWithConstraints(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+    BoxWithConstraints(Modifier.padding(horizontal = readoutPadding, vertical = 8.dp)) {
         val panelWidth = if (constraints.hasBoundedWidth) maxWidth else 0.dp
         val columns = if (panelWidth >= 450.dp) 2 else 1
         val spacious = panelWidth >= 600.dp
@@ -132,7 +147,7 @@ private fun ReadoutContent(
                 CoordinateSystems(
                     state.availableWorkCoordinateSystems,
                     state.activeWorkCoordinateSystem.takeIf { showReadings },
-                    panelWidth, enabled, onSelect,
+                    enabled, onSelect,
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -187,42 +202,38 @@ private fun ReadoutContent(
 private fun CoordinateSystems(
     systems: List<WorkCoordinateSystem>,
     activeSystem: String?,
-    width: Dp,
     enabled: Boolean,
     onSelect: ((WorkCoordinateSystem) -> Unit)?,
 ) {
     val size = LocalGridUnit.current
     val (direct, extended) = systems.partition { it <= WorkCoordinateSystem.G59 }
-    val count = direct.size + if (extended.isEmpty()) 0 else 1
-    val gap = ((width - size * count) / (count - 1).coerceAtLeast(1)).coerceIn(2.dp, size * .8f)
-    val compact = extended.isNotEmpty() && size * count + gap * (count - 1) > width
+    val gap = size * standardKeyGapRatio
     var expanded by remember(enabled, extended, activeSystem) { mutableStateOf(false) }
 
     @Composable
-    fun Choice(system: WorkCoordinateSystem, modifier: Modifier = Modifier) {
+    fun Choice(system: WorkCoordinateSystem) {
         val active = system.code == activeSystem
-        CoordinateTile(system.code, active, enabled && !active, onSelect != null, modifier) {
+        CoordinateTile(system.code, active, enabled && !active, onSelect != null) {
             expanded = false
             onSelect?.invoke(system)
         }
     }
 
     Row(
-        if (compact) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()).widthIn(min = width),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
     ) {
-        val tile = if (compact) Modifier.weight(1f) else Modifier
-        direct.forEach { Choice(it, tile) }
+        direct.forEach { Choice(it) }
         if (extended.isNotEmpty()) {
             val active = extended.firstOrNull { it.code == activeSystem }
-            CoordinateTile(active?.code.orEmpty(), active != null, enabled, onSelect != null, tile, expanded) {
+            CoordinateTile(active?.code.orEmpty(), active != null, enabled, onSelect != null, expanded) {
                 expanded = !expanded
             }
         }
     }
     if (expanded) {
         Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().padding(top = gap).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
         ) {
             extended.forEach { Choice(it) }
@@ -236,14 +247,13 @@ private fun CoordinateTile(
     active: Boolean,
     enabled: Boolean,
     interactive: Boolean,
-    modifier: Modifier = Modifier,
     expanded: Boolean? = null,
     onClick: () -> Unit,
 ) {
     val size = LocalGridUnit.current
     val action = if (interactive) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier
     Box(
-        modifier.size(size).softkeyFace(active).then(action).semantics(mergeDescendants = true) {
+        Modifier.size(size).softkeyFace(active).then(action).semantics(mergeDescendants = true) {
             selected = active
             if (expanded != null) {
                 contentDescription = "Extended work coordinate systems"

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
+import no.grblcommander.desktop.ui.components.controls.digitalReadoutWidth
 import no.grblcommander.desktop.ui.components.controls.mpg.VirtualMpg
 import no.grblcommander.desktop.ui.components.dialogs.ControllerActionFailure
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
@@ -206,12 +208,12 @@ internal class ManualMode(
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
                 val droHeight = maxHeight * .40f
-                val droWidth = droHeight * (4f / 3f)
+                val droWidth = digitalReadoutWidth(droHeight)
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Jog setup", style = MaterialTheme.typography.titleLarge)
                         Text("Axis", style = MaterialTheme.typography.titleMedium)
                         if (axes.isEmpty()) {
@@ -279,10 +281,14 @@ internal class ManualMode(
                             Text(it, color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    MpgConsole(pulseLog, Modifier.size(156.dp, droHeight).testTag("manual-mpg-console"))
+                    MpgConsole(
+                        pulseLog,
+                        Modifier.weight(1f).wrapContentWidth(Alignment.End)
+                            .size(156.dp, droHeight).testTag("manual-mpg-console"),
+                    )
                     Column(
                         Modifier.fillMaxHeight(),
-                        horizontalAlignment = Alignment.End,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         DigitalReadout(
@@ -297,7 +303,7 @@ internal class ManualMode(
                                     pulseLog.record(ticks)
                                     submitMpgTicks(ticks)
                                 },
-                                modifier = Modifier.size(droWidth).testTag("manual-mpg"),
+                                modifier = Modifier.size(droHeight * (4f / 3f)).testTag("manual-mpg"),
                                 enabled = jogAvailable,
                                 onGestureOwnerChanged = { pointer ->
                                     if (pointer == null) {

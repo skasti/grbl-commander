@@ -21,6 +21,7 @@ import no.grblcommander.desktop.ui.components.controls.DigitalReadout
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps
+import no.grblcommander.desktop.ui.components.controls.digitalReadoutWidth
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
@@ -209,7 +210,7 @@ private fun Workspace(
     Surface(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().testTag("$tag-workspace")) {
             val droHeight = maxHeight * .40f
-            val droWidth = droHeight * (4f / 3f)
+            val droWidth = digitalReadoutWidth(droHeight)
             val gridUnit = LocalGridUnit.current
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

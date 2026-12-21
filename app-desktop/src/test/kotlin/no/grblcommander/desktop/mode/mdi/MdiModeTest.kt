@@ -29,11 +29,22 @@ class MdiModeTest {
             fixture.receive("[G59.3:4,5,6]")
             waitUntilExactlyOneExists(hasContentDescription("Extended work coordinate systems"), timeoutMillis = 5_000)
             val panel = onNodeWithTag("mdi-dro").fetchSemanticsNode().boundsInRoot
-            assertTrue(onNode(readoutText("G54")).fetchSemanticsNode().boundsInRoot.left >= panel.left)
-            assertTrue(menu.fetchSemanticsNode().boundsInRoot.right <= panel.right)
+            val key = onNodeWithTag("keypad-CODE-0").fetchSemanticsNode().boundsInRoot
+            val gap = onNodeWithTag("keypad-CODE-1").fetchSemanticsNode().boundsInRoot.left - key.right
+            val tiles = (54..59).map { onNode(readoutText("G$it")) } + menu
+            val bounds = tiles.map { it.fetchSemanticsNode().boundsInRoot }
+            assertTrue(bounds.first().left > panel.left && bounds.last().right < panel.right)
+            bounds.forEach {
+                assertEquals(key.width, it.width)
+                assertEquals(key.height, it.height)
+            }
+            bounds.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
             menu.assertIsDisplayed().performClick()
             onNode(readoutText("G59.2")).assertDoesNotExist()
-            onNode(readoutText("G59.1")).assertIsDisplayed()
+            val first = onNode(readoutText("G59.1")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val last = onNode(readoutText("G59.3")).fetchSemanticsNode().boundsInRoot
+            assertEquals(gap, last.left - first.right)
+            assertEquals(gap, first.top - bounds.last().bottom)
             screenshot("dro-wcs-menu")
             onNode(readoutText("G59.3")).performClick()
             assertEquals("G59.3\n", fixture.nextCommand())
@@ -96,7 +107,7 @@ class MdiModeTest {
             val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
             assertEquals(workspace.height * 0.40f, dro.height, absoluteTolerance = 1f)
             assertEquals(lastNumber.right, dro.right)
-            assertEquals(dro.height * (4f / 3f), dro.width, absoluteTolerance = 1.5f)
+            assertTrue(dro.width >= dro.height * (4f / 3f) - 1.5f)
             assertEquals(firstLetter.top, firstNumber.top)
             assertTrue(buffer.right < firstLetter.left)
             assertEquals(firstLetter.width, firstNumber.left - lastLetter.right)

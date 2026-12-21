@@ -151,7 +151,7 @@ class ManualModeTest {
     @Test
     fun `Manual shows the live DRO and shared operator actions`() = runAtScreenshotSizes { screenshot ->
         ManualJogFixture().use { fixture ->
-            fixture.transport.statusReport = "<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G55>"
+            fixture.transport.statusReport = "<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G59.1>"
             setContent { CommanderApp(fixture.connection, fixture.settings) { emptyList() } }
 
             onNodeWithText("Manual").performClick()
@@ -170,6 +170,9 @@ class ManualModeTest {
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasText("10.000"), timeoutMillis = 5_000)
             val dro = onNodeWithTag("manual-dro").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val extended = onNodeWithText("G59.1").assertIsSelected().fetchSemanticsNode().boundsInRoot
+            assertTrue(extended.right < dro.right)
+            assertEquals(extended.height, extended.width)
             val console = onNodeWithTag("manual-mpg-console").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val lastStep = onNodeWithTag("manual-increment-10.0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(lastStep.right <= console.left && console.right <= dro.left)

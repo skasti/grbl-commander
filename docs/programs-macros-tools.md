@@ -50,7 +50,8 @@ the changes available for retry.
 Program and MDI each own an independent [G-code editor](gcode-editor.md).
 `mode.shared.ProgramEditor` lays out the editor and the upper-right
 [digital readout](machine-operations.md#digital-readout-and-work-coordinates).
-The readout occupies 40% of the workspace height with a 4:3 aspect ratio.
+The readout occupies 40% of the workspace height. Its width is at least
+four thirds of its height and accommodates the full WCS row.
 CODE and NUM+ sit side by side beneath it with one grid unit between them.
 Program leaves that space empty in read-only mode. **R4 Previous** and **R5 Next** navigate in either mode.
 **R6 Insert** adds a blank line above the selection when editing.
