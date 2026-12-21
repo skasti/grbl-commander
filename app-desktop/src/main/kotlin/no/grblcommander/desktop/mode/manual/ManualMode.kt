@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -43,11 +44,7 @@ import no.grblcommander.machine.session.JogRequest.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
 private val initialLinearAxes = setOf("X", "Y", "Z")
-private val jogIncrementsMm = listOf(0.001, 0.01, 0.1, 1.0, 10.0)
-
-private class MpgSelection(val axis: Axis, val incrementMm: Float) {
-    var submittedPulse = false
-}
+private val jogIncrementsMm = listOf(0.001f, 0.01f, 0.1f, 1.0f, 10.0f)
 
 internal class MpgPulseLog(private val onPulse: () -> Unit = {}) {
     private var count = 0L
@@ -90,7 +87,7 @@ internal class ManualMode(
     )
 
     private val jogging = controller.jogging
-    private var gestureSelection by mutableStateOf<MpgSelection?>(null)
+    private var mpgPulseSubmitted = false
     private var gestureCancellation by mutableIntStateOf(0)
 
     override fun onExclusiveInputCancelled() {
@@ -99,19 +96,18 @@ internal class ManualMode(
     }
 
     private fun submitMpgTicks(ticks: Int) {
-        val selection = gestureSelection ?: return
-        jogging.axis = selection.axis
-        jogging.stepLength = selection.incrementMm
-        selection.submittedPulse = true
+        if (exclusivePointer == null) return
+        mpgPulseSubmitted = true
         val direction = if (ticks > 0) 1 else -1
         repeat(abs(ticks)) { jogging.pulse(direction) }
     }
 
     private fun endMpgGesture() {
-        val selection = gestureSelection
-        gestureSelection = null
         exclusivePointer = null
-        if (selection?.submittedPulse == true) jogging.jogCancel()
+        if (mpgPulseSubmitted) {
+            mpgPulseSubmitted = false
+            jogging.jogCancel()
+        }
     }
 
     @Composable
@@ -141,6 +137,14 @@ internal class ManualMode(
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
         var incrementMm by remember { mutableStateOf(jogIncrementsMm.first()) }
+        SideEffect {
+            if (selectedAxis != null) {
+                val axis = Axis.valueOf(selectedAxis)
+                if (jogging.axis != axis) jogging.axis = axis
+            }
+            if (jogging.stepLength != incrementMm) jogging.stepLength = incrementMm
+        }
+
         val tickAudio = remember(session) { MpgTickAudio() }
         val pulseLog = remember(tickAudio) { MpgPulseLog(tickAudio::pulse) }
         if (LocalScreenActive.current) {
@@ -166,8 +170,8 @@ internal class ManualMode(
                                 axes.forEach { axis ->
                                     FilterChip(
                                         selected = selectedAxis == axis,
-                                        onClick = { if (gestureSelection == null) requestedAxis = axis },
-                                        enabled = gestureSelection == null,
+                                        onClick = { if (exclusivePointer == null) requestedAxis = axis },
+                                        enabled = exclusivePointer == null,
                                         label = { Text(axis) },
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("manual-axis-$axis"),
                                     )
@@ -179,8 +183,8 @@ internal class ManualMode(
                             jogIncrementsMm.forEach { step ->
                                 FilterChip(
                                     selected = incrementMm == step,
-                                    onClick = { if (gestureSelection == null) incrementMm = step },
-                                    enabled = gestureSelection == null,
+                                    onClick = { if (exclusivePointer == null) incrementMm = step },
+                                    enabled = exclusivePointer == null,
                                     label = { Text(step.toString()) },
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
                                 )
@@ -210,7 +214,6 @@ internal class ManualMode(
                                     if (pointer == null) {
                                         endMpgGesture()
                                     } else if (selectedAxis != null) {
-                                        gestureSelection = MpgSelection(Axis.valueOf(selectedAxis), incrementMm.toFloat())
                                         exclusivePointer = pointer
                                     }
                                 },

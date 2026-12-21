@@ -227,9 +227,9 @@ class ManualModeTest {
     }
 
     @Test
-    fun `Manual forwards signed wheel ticks with the axis and increment captured on press`() = runAtScreenshotSizes(capture = false) { _ ->
+    fun `Manual applies jog settings before forwarding signed wheel ticks`() = runAtScreenshotSizes(capture = false) { _ ->
         ManualJogFixture().use { fixture ->
-            val jogging = fixture.jogging
+            val jogging = fixture.jogging.apply { axis = Axis.Z }
             val stack = ScreenStack(ManualMode(fixture.windowController))
             setContent {
                 fixture.windowController.observeState()
@@ -238,6 +238,10 @@ class ManualModeTest {
             fixture.connect()
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
+            runOnIdle {
+                assertEquals(Axis.X, jogging.axis)
+                assertEquals(0.001f, jogging.stepLength)
+            }
             fixture.transport.drainWrites()
             val wheel = onNodeWithTag("manual-mpg")
             val y = onNodeWithTag("manual-axis-Y")
@@ -286,6 +290,8 @@ class ManualModeTest {
             y.performClick().assertIsSelected()
             step.performClick().assertIsSelected()
             runOnIdle {
+                assertEquals(Axis.Y, jogging.axis)
+                assertEquals(0.01f, jogging.stepLength)
                 assertTrue(jogging.pulses.isEmpty())
                 assertEquals(1, jogging.cancels)
             }
@@ -416,6 +422,7 @@ class ManualModeTest {
             }
             waitUntilExactlyOneExists(hasTestTag("manual-axis-Z"), timeoutMillis = 5_000)
             onNodeWithTag("manual-axis-Z").performClick().assertIsSelected()
+            runOnIdle { assertEquals(Axis.Z, fixture.owner.jogging.axis) }
 
             runBlocking { fixture.owner.disconnect() }
             waitUntilExactlyOneExists(hasText("No confirmed linear axes"), timeoutMillis = 5_000)
@@ -429,6 +436,7 @@ class ManualModeTest {
             onNodeWithTag("manual-axis-Z").assertDoesNotExist()
             onNodeWithTag("manual-axis-A").assertDoesNotExist()
             onNodeWithTag("manual-axis-X").assertIsSelected()
+            runOnIdle { assertEquals(Axis.X, fixture.owner.jogging.axis) }
         }
     }
 }
