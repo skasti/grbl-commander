@@ -74,8 +74,9 @@ winning admission and leaves an admitted handshake running.
 ### Operator actions
 
 The `ControllerAction` interface exposes read-only availability and a
-suspending call. `CommandAction` uses the `Controller` interface for fixed command lines.
-It evaluates availability on demand from the published machine state,
+suspending call. `CommandAction` and `ParameterizedCommandAction`
+use the `Controller` interface for fixed and argument-derived command lines.
+They evaluate availability on demand from the published machine state,
 status freshness and active operation. The
 [desktop wrapper](screen-stack.md#screen-owned-softkey-contract) exposes an
 observable presentation of that value through the same interface. For example,
@@ -87,13 +88,23 @@ admission again against the current session before sending.
   including exclusive ownership.
   Home excludes Check. Both actions wait for the correlated firmware reply.
   Acknowledgment alone does not establish physical completion.
+- `changeWCS` is a `ParameterizedControllerAction<WorkCoordinateSystem>`.
+  Its availability is independent of the target and screen. It requires
+  a fresh, synchronized Idle or Tool report without an alarm, completed
+  setup and the same exclusive ownership as Home.
+  A program retaining ownership during a tool change prevents selection.
+  Jog status disables selection. A gesture alone does not reserve an
+  operation, so the desktop gesture lock still applies.
+  Invocation sends only the chosen code (for example `G59.2`) as an ordinary
+  line. Firmware may reject an unsupported system. Success confirms the
+  reply. Only modal or realtime observations update the active WCS.
 - `feedHold` and `reset` are available after handshake, including during
   post-connect actions. An ongoing reset prevents another reset.
   `cycleStart` requires completed setup and a connected controller outside Run.
   Screens can further restrict when they offer it. The active operation or
   session writer can still decline a request.
 
-All five actions return `Unit` on success. On failure they throw
+These actions return `Unit` on success. On failure they throw
 `ControllerActionException` with a reason, message and underlying cause when
 available. Caller cancellation propagates as `CancellationException`.
 

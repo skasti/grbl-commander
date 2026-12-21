@@ -7,6 +7,7 @@ import no.grblcommander.core.connection.ControllerTraffic
 import no.grblcommander.filesystem.Folder
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
@@ -27,6 +28,7 @@ interface Controller {
     val jogging: JogHandler
     val home: ControllerAction
     val unlock: ControllerAction
+    val changeWCS: ParameterizedControllerAction<WorkCoordinateSystem>
     val feedHold: ControllerAction
     val cycleStart: ControllerAction
     val reset: ControllerAction

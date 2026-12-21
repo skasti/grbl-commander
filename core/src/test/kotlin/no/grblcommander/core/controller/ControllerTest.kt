@@ -16,6 +16,7 @@ import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.connection.ConnectionTestTransport
 import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
@@ -44,6 +45,50 @@ class ControllerTest {
         assertEquals("G55\n", transport.nextNonStatusWrite())
         transport.emit("ok\n")
         assertTrue(reply.await().accepted)
+    }
+
+    @Test fun changeWCSUsesFirmwareObservationsAndExclusiveAdmission() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val change = controller.changeWCS
+        report(controller, transport, "Idle|WCS:G54|WCO:1,2,3")
+        assertTrue(change.enabled)
+        val request = async { change(WorkCoordinateSystem.G59_2) }
+        assertEquals("G59.2\n", transport.nextNonStatusWrite())
+        assertFalse(change.enabled)
+        assertEquals(Reason.NOT_SENT, assertFailsWith<ControllerActionException> { change(WorkCoordinateSystem.G55) }.reason)
+        transport.emit("ok\n")
+        request.await()
+        assertTrue(change.enabled)
+        assertEquals(WorkCoordinateSystem.G54, controller.state.value.parserState.activeWorkCoordinateSystem)
+        report(controller, transport, "Tool|WCS:G59.2")
+        assertEquals(WorkCoordinateSystem.G59_2, controller.state.value.parserState.activeWorkCoordinateSystem)
+        assertNull(controller.state.value.status?.workCoordinateOffset)
+        assertTrue(change.enabled)
+        val rejected = async { assertFailsWith<ControllerActionException> { change(WorkCoordinateSystem.G55) } }
+        assertEquals("G55\n", transport.nextNonStatusWrite())
+        transport.emit("error:20\n")
+        assertEquals(Reason.REJECTED, rejected.await().reason)
+        assertEquals(WorkCoordinateSystem.G59_2, controller.state.value.parserState.activeWorkCoordinateSystem)
+    }
+
+    @Test fun changeWCSRechecksStateAcrossSessions() = scenario { controller, transport ->
+        val change = controller.changeWCS
+        transport.autoStatus = false
+        for (mode in listOf("Run", "Jog", "Hold:0", "Check", "Alarm")) {
+            report(controller, transport, mode)
+            assertFalse(change.enabled)
+            val failure = assertFailsWith<ControllerActionException> { change(WorkCoordinateSystem.G55) }
+            assertEquals(Reason.NOT_SENT, failure.reason)
+        }
+        controller.disconnect()
+        assertFalse(change.enabled)
+        val replacement = ConnectionTestTransport()
+        controller.connect(GrblMachineSession(replacement, this))
+        assertTrue(change.enabled)
+        replacement.onWrite = { if (it == "G56\n") throw IOException("Handoff failed") }
+        val failure = assertFailsWith<ControllerActionException> { change(WorkCoordinateSystem.G56) }
+        assertEquals(Reason.UNCONFIRMED, failure.reason)
+        assertNull(controller.state.value.parserState.activeWorkCoordinateSystem)
     }
 
     @Test fun manualActionsDistinguishAdmissionFromFirmwareRejection() = scenario { controller, transport ->
@@ -406,6 +451,7 @@ class ControllerTest {
                 controller.connect(GrblMachineSession(transport, this))
                 assertFails { controller.run(operation) }
                 assertFalse(controller.home.enabled)
+                assertFalse(controller.changeWCS.enabled)
                 assertEquals(Reason.NOT_SENT, assertFailsWith<ControllerActionException> { controller.home() }.reason)
                 clockOffset = Duration.ZERO
                 report(controller, transport, "Run")
