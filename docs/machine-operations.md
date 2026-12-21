@@ -4,9 +4,7 @@
 
 Future workflows can represent homing, probing, controller-hosted
 program execution and other controller work through an operation. They can
-use completion criteria appropriate to the work involved. The [desktop Manual
-workspace](ui-layout.md#operator-interaction-and-modes) displays controller
-observations and local jog setup; it does not dispatch jog requests.
+use completion criteria appropriate to the work involved.
 [Program and MDI](programs-macros-tools.md#editor-execution) use line-based
 operations.
 
@@ -37,9 +35,14 @@ independently. The caller translates device events into these inputs.
 | `pulse(direction)` | Apply the stored settings for one tick. Only +1 and −1 are valid. |
 | `jogCancel()` | Clear pulse history and stop renewal. Request Jog Cancel even without a tracked jog. |
 
+The [desktop Manual workspace](ui-layout.md#operator-interaction-and-modes)
+applies the selected axis and increment to the handler and calls `pulse()` for
+each virtual MPG tick. It calls `jogCancel()` when a gesture that submitted
+pulses ends or is interrupted.
+
 The application must call `jogCancel()` on release, focus loss or interruption
 of the input that owns motion. An explicit continuous request has no pulse
-deadline. The desktop Manual workspace does not dispatch these requests yet.
+deadline.
 
 ### Session access
 
