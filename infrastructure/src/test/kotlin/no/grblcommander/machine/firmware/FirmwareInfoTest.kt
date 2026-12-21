@@ -46,8 +46,12 @@ class FirmwareInfoTest {
         transport.emit("<Idle|MPos:10,20,30|WCS:G54|WCO:1,2,8>\n")
         val before = session.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G54 }
         assertNull(session.firmwareInfo.supportedWCOs)
-        transport.emit("[G54:1,2,3]\n[G59.1:4,-5.5,6,90:30.0]\n")
+        transport.emit("[G54:1,2,3]\n")
+        session.state.first { it.wco.size == 1 }
+        val initialInfo = session.firmwareInfo
+        transport.emit("[G59.1:4,-5.5,6,90:30.0]\n")
         val first = session.state.first { it.wco.size == 2 }
+        assertEquals(listOf("G54"), initialInfo.supportedWCOs)
         assertEquals(listOf("G54", "G59.1"), session.firmwareInfo.supportedWCOs)
         transport.emit("[G54:7,8,9]\n")
         val updated = session.state.first { it.lastMessage == "[G54:7,8,9]" }

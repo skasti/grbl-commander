@@ -471,8 +471,9 @@ as `name`, and `offsets` in the reported axis
 order and units. An optional rotation angle is separate from the axis values
 and is ignored. Empty, malformed or non-finite values leave observations intact.
 
-`FirmwareInfo.supportedWCOs` is null until the first valid
-record. It lists distinct observed codes in first-seen order and may be
+The session registers only the system code with the firmware information
+collector. `FirmwareInfo.supportedWCOs` is null until the first valid record.
+It lists distinct observed codes in first-seen order and may be
 incomplete. Both observations survive soft reset and clear on session termination.
 
 These stored offsets do not select a WCS or update positions. Effective

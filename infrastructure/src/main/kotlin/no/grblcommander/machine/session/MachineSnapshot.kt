@@ -40,6 +40,14 @@ data class MachineSnapshot(
 
     enum class Connection { DISCONNECTED, CONNECTING, CONNECTED, FAILED, CLOSED }
 
+    internal fun withWorkCoordinateOffset(offset: WorkCoordinateOffset): MachineSnapshot {
+        val index = wco.indexOfFirst { it.system == offset.system }
+        return copy(wco = buildList {
+            addAll(wco)
+            if (index < 0) add(offset) else set(index, offset)
+        })
+    }
+
     /** Checks whether [reportedAt] is within the last three seconds, including both endpoints. */
     fun isFresh(now: () -> Instant = { Instant.now() }): Boolean {
         val age = Duration.between(reportedAt ?: return false, now())

@@ -1,6 +1,5 @@
 package no.grblcommander.machine.firmware
 
-import no.grblcommander.machine.protocol.WorkCoordinateOffset
 import java.util.Collections
 
 /** A snapshot of build information observed on the current session. */
@@ -53,8 +52,11 @@ internal class MutableFirmwareInfo {
     private var axes: List<String> = emptyList()
     private var auxIO: AuxIO? = null
     private val plugins = linkedMapOf<String, FirmwarePlugin>()
-    var wco: List<WorkCoordinateOffset> = emptyList()
-        private set
+    private val supportedWCOs = linkedSetOf<String>()
+
+    fun registerWCS(code: String) {
+        supportedWCOs.add(code)
+    }
 
     fun accept(line: String) {
         if (!line.endsWith(']')) return
@@ -110,13 +112,6 @@ internal class MutableFirmwareInfo {
             "[PLUGIN" -> pluginRecord.matchEntire(value)?.destructured?.let { (plugin, pluginVersion) ->
                 plugins[plugin] = FirmwarePlugin(plugin, pluginVersion)
             }
-            else -> WorkCoordinateOffset.parse(line)?.let { offset ->
-                val index = wco.indexOfFirst { it.system == offset.system }
-                wco = buildList {
-                    addAll(wco)
-                    if (index < 0) add(offset) else set(index, offset)
-                }
-            }
         }
     }
 
@@ -125,7 +120,7 @@ internal class MutableFirmwareInfo {
 
     fun snapshot(): FirmwareInfo {
         if (name == null && version == null && options == null && plugins.isEmpty() &&
-            axes.isEmpty() && auxIO == null && wco.isEmpty()
+            axes.isEmpty() && auxIO == null && supportedWCOs.isEmpty()
         ) {
             return FirmwareInfo.NotQueried
         }
@@ -134,7 +129,7 @@ internal class MutableFirmwareInfo {
             version = version,
             options = Collections.unmodifiableSet(options?.values.orEmpty().toSet()),
             plugins = if (plugins.isEmpty()) null else Collections.unmodifiableList(plugins.values.toList()),
-            supportedWCOs = if (wco.isEmpty()) null else Collections.unmodifiableList(wco.map { it.name }),
+            supportedWCOs = if (supportedWCOs.isEmpty()) null else Collections.unmodifiableList(supportedWCOs.toList()),
             axes = axes,
             auxIO = auxIO,
         )
@@ -147,7 +142,7 @@ internal class MutableFirmwareInfo {
         axes = emptyList()
         auxIO = null
         plugins.clear()
-        wco = emptyList()
+        supportedWCOs.clear()
     }
 }
 
