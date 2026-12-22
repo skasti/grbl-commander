@@ -164,10 +164,15 @@ shows unavailable data. A failed or closed connection counts as disconnected.
 No axis labels are inferred from position counts or carried across sessions.
 
 G54–G59 are direct choices. When firmware reports an extended system in
-`supportedWCOs` or as active, an arrow to the right of G59 opens a second row
-of the observed G59.1–G59.3 choices. The arrow tile shows the active extended
-code. Tap the arrow again to collapse the row. A selection, a session change
-or losing availability also closes it.
+`supportedWCOs` or as active, an arrow to the right of G59 opens a popup
+menu listing the observed G59.1–G59.3 choices. The menu opens below the
+arrow, aligned with its right edge, and overlays the coordinates without
+moving them. The arrow tile shows the active extended code.
+
+Selecting a system or tapping outside the menu closes it. The menu also
+closes when the session changes, selection becomes unavailable or the
+[screen becomes inactive](screen-stack.md#screen-navigation), including
+when a global dialog opens.
 
 A live DRO delegates selection to [Controller.changeWCS](controller.md#operator-actions).
 The MPG gesture lock disables the controls. Choosing the active system sends
