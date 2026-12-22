@@ -18,7 +18,8 @@ execution separately from the line selected for editing. Program can browse
 configured native roots and mounted controller volumes, open files read-only
 and save edits to writable programs. Open a file first to reach **R3 New** for an untitled program. Cycle Start runs committed editor lines even
 when changes have not been saved to the file. Manual displays the live digital
-readout and supports jogging with a [virtual MPG wheel](docs/virtual-mpg.md).
+readout and supports jogging with [single-step buttons](docs/ui-layout.md)
+and a [virtual MPG wheel](docs/virtual-mpg.md).
 It also offers Home, Unlock and Soft Reset. In Manual, Program and MDI, use the
 [readout](docs/machine-operations.md#digital-readout-and-work-coordinates)
 to select G54–G59 or open the arrow for reported extended coordinate systems.

@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -40,12 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +62,7 @@ import no.grblcommander.desktop.ui.components.dialogs.ControllerActionFailure
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.layout.softkeyFace
+import no.grblcommander.desktop.ui.layout.standardKeyGapRatio
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
@@ -132,6 +135,53 @@ private fun IncrementButton(increase: Boolean, onClick: () -> Unit, enabled: Boo
             val vertical = Offset(0f, horizontal.x)
             drawLine(color, center - horizontal, center + horizontal, 4.dp.toPx(), StrokeCap.Round)
             if (increase) drawLine(color, center - vertical, center + vertical, 4.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun JogButtons(
+    modifier: Modifier,
+    keyWidth: Dp,
+    gap: Dp,
+    axes: List<String>,
+    enabled: Boolean,
+    stopEnabled: Boolean,
+    onStop: () -> Unit,
+    onStep: (Axis, Int) -> Unit,
+) {
+    val unit = LocalGridUnit.current
+    val key = Modifier.size(keyWidth, maxOf(52.dp, unit))
+    @Composable
+    fun direction(axis: Axis, sign: Int, arrow: String) {
+        val label = axis.name + if (sign > 0) "+" else "−"
+        JogKey(
+            onClick = { onStep(axis, sign) },
+            enabled = enabled && axis.name in axes,
+            modifier = key.semantics { contentDescription = "Jog $label" },
+        ) { color ->
+            Text("$arrow $label", color = color, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+
+    val spacing = Arrangement.spacedBy(gap)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap * 2), verticalAlignment = Alignment.CenterVertically) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacing) {
+            direction(Axis.Y, 1, "↑")
+            Row(horizontalArrangement = spacing) {
+                direction(Axis.X, -1, "←")
+                JogKey(
+                    onClick = onStop,
+                    enabled = stopEnabled,
+                    modifier = key.semantics { contentDescription = "Stop jogging" },
+                ) { color -> Text("Stop", color = color, style = MaterialTheme.typography.titleMedium) }
+                direction(Axis.X, 1, "→")
+            }
+            direction(Axis.Y, -1, "↓")
+        }
+        Column(verticalArrangement = spacing) {
+            direction(Axis.Z, 1, "↑")
+            direction(Axis.Z, -1, "↓")
         }
     }
 }
@@ -225,96 +275,121 @@ internal class ManualMode(
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
                 val droHeight = digitalReadoutHeight(maxHeight)
                 val droWidth = digitalReadoutWidth(droHeight)
+                val wheelSize = minOf(droHeight * (4f / 3f), maxHeight - droHeight - 24.dp)
+                val keyWidth = maxOf(72.dp, LocalGridUnit.current)
+                val gap = LocalGridUnit.current * standardKeyGapRatio
+                // Match the individually rounded X−, Stop, X+ and Z keys and their gaps.
+                val setupWidth = with(LocalDensity.current) {
+                    (4 * keyWidth.roundToPx() + 2 * gap.roundToPx() + (gap * 2).roundToPx()).toDp()
+                }
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Jog setup", style = MaterialTheme.typography.titleLarge)
-                                Text("Axis", style = MaterialTheme.typography.titleMedium)
-                                if (axes.isEmpty()) {
-                                    Text("No confirmed linear axes", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        axes.forEach { axis ->
-                                            FilterChip(
-                                                selected = selectedAxis == axis,
-                                                onClick = { if (exclusivePointer == null) requestedAxis = axis },
-                                                enabled = exclusivePointer == null,
-                                                label = { Text(axis) },
-                                                modifier = Modifier.heightIn(min = 48.dp).testTag("manual-axis-$axis"),
-                                            )
-                                        }
-                                    }
-                                }
-                                Text("Increment (mm)", style = MaterialTheme.typography.titleMedium)
-                                Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        shortcutIndices.forEach { index ->
-                                            val step = jogIncrementsMm[index]
-                                            FilterChip(
-                                                selected = incrementMm == step,
-                                                onClick = { if (exclusivePointer == null) incrementIndex = index },
-                                                enabled = exclusivePointer == null,
-                                                label = { Text(step.toString()) },
-                                                modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.height(maxOf(48.dp, LocalGridUnit.current)),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        IncrementButton(
-                                            increase = false,
-                                            onClick = { if (exclusivePointer == null && incrementIndex > 0) incrementIndex-- },
-                                            enabled = exclusivePointer == null && incrementIndex > 0,
-                                            modifier = Modifier.testTag("manual-increment-minus"),
-                                        )
-                                        BasicTextField(
-                                            value = incrementMm.toString(),
-                                            onValueChange = {},
-                                            readOnly = true,
-                                            singleLine = true,
-                                            enabled = exclusivePointer == null,
-                                            textStyle = MaterialTheme.typography.titleLarge.copy(
-                                                textAlign = TextAlign.Center,
-                                                color = if (exclusivePointer == null) ShellColors.text else ShellColors.muted,
-                                            ),
-                                            modifier = Modifier.weight(1f).width(120.dp).fillMaxHeight()
-                                                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.extraSmall)
-                                                .testTag("manual-increment-value"),
-                                            decorationBox = { field ->
-                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { field() }
-                                            },
-                                        )
-                                        IncrementButton(
-                                            increase = true,
-                                            onClick = {
-                                                if (exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex) incrementIndex++
-                                            },
-                                            enabled = exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex,
-                                            modifier = Modifier.testTag("manual-increment-plus"),
-                                        )
-                                    }
-                                }
-                                if (!jogAvailable) {
-                                    Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.width(setupWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Jog setup", style = MaterialTheme.typography.titleLarge)
+                        Text("Axis", style = MaterialTheme.typography.titleMedium)
+                        if (axes.isEmpty()) {
+                            Text("No confirmed linear axes", Modifier.heightIn(min = 48.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                axes.forEach { axis ->
+                                    FilterChip(
+                                        selected = selectedAxis == axis,
+                                        onClick = { if (exclusivePointer == null) requestedAxis = axis },
+                                        enabled = exclusivePointer == null,
+                                        label = { Text(axis) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("manual-axis-$axis"),
+                                    )
                                 }
                             }
-                            MpgConsole(
-                                pulseLog,
-                                Modifier.weight(1f).wrapContentWidth(Alignment.End)
-                                    .size(156.dp, droHeight).testTag("manual-mpg-console"),
-                            )
+                        }
+                        Text("Increment (mm)", style = MaterialTheme.typography.titleMedium)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                shortcutIndices.forEach { index ->
+                                    val step = jogIncrementsMm[index]
+                                    FilterChip(
+                                        selected = incrementMm == step,
+                                        onClick = { if (exclusivePointer == null) incrementIndex = index },
+                                        enabled = exclusivePointer == null,
+                                        label = { Text(step.toString()) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("manual-increment-$step"),
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.height(maxOf(48.dp, LocalGridUnit.current)),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IncrementButton(
+                                    increase = false,
+                                    onClick = { if (exclusivePointer == null && incrementIndex > 0) incrementIndex-- },
+                                    enabled = exclusivePointer == null && incrementIndex > 0,
+                                    modifier = Modifier.testTag("manual-increment-minus"),
+                                )
+                                BasicTextField(
+                                    value = incrementMm.toString(),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    singleLine = true,
+                                    enabled = exclusivePointer == null,
+                                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                                        textAlign = TextAlign.Center,
+                                        color = if (exclusivePointer == null) ShellColors.text else ShellColors.muted,
+                                    ),
+                                    modifier = Modifier.weight(1f).width(120.dp).fillMaxHeight()
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.extraSmall)
+                                        .testTag("manual-increment-value"),
+                                    decorationBox = { field ->
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { field() }
+                                    },
+                                )
+                                IncrementButton(
+                                    increase = true,
+                                    onClick = {
+                                        if (exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex) incrementIndex++
+                                    },
+                                    enabled = exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex,
+                                    modifier = Modifier.testTag("manual-increment-plus"),
+                                )
+                            }
+                        }
+                        JogButtons(
+                            modifier = Modifier.weight(1f),
+                            keyWidth = keyWidth,
+                            gap = gap,
+                            axes = axes,
+                            enabled = jogAvailable && exclusivePointer == null,
+                            stopEnabled = snapshot.connection == Connection.CONNECTED && exclusivePointer == null,
+                            onStop = {
+                                if (exclusivePointer == null) jogging.jogCancel()
+                            },
+                        ) { axis, sign ->
+                            if (exclusivePointer == null && jogging.enabled && session == controller.sessionIdentity.value &&
+                                snapshot.commandEpoch == controller.state.value.commandEpoch &&
+                                axis.name in controller.firmwareInfo.axes
+                            ) {
+                                lastJogError = null
+                                requestedAxis = axis.name
+                                jogging.axis = axis
+                                jogging.step(length = sign * incrementMm, axis = axis)
+                            }
+                        }
+                        if (!jogAvailable && lastJogError == null) {
+                            Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         lastJogError?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error)
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    MpgConsole(
+                        pulseLog,
+                        Modifier.weight(1f).align(Alignment.Bottom).wrapContentWidth(Alignment.End)
+                            .size(156.dp, wheelSize)
+                            .testTag("manual-mpg-console"),
+                    )
                     Column(
                         Modifier.fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -332,7 +407,7 @@ internal class ManualMode(
                                     pulseLog.record(ticks)
                                     submitMpgTicks(ticks)
                                 },
-                                modifier = Modifier.size(droHeight * (4f / 3f)).testTag("manual-mpg"),
+                                modifier = Modifier.size(wheelSize).testTag("manual-mpg"),
                                 enabled = jogAvailable,
                                 onGestureOwnerChanged = { pointer ->
                                     if (pointer == null) {

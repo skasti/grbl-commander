@@ -70,17 +70,27 @@ those limits (for example, 0.01, 0.02, 0.05, 0.1 mm). The wheel requires a
 confirmed axis and an enabled [jog handler](machine-operations.md#jogging).
 Turning the wheel forwards signed ticks to the handler.
 
+Below Jog setup, the X/Y arrow cluster and Z pair use the same increment
+and feed as the wheel. Jog and increment adjustment buttons measure at least
+one [grid unit](layout-grid-unit.md) in each dimension. The jog buttons use
+0.3-unit gaps within each group and 0.6 units between groups.
+Each click or tap selects that axis for the wheel
+and requests one signed step. Holding a button does not repeat the step.
+Directions require a confirmed axis and an enabled handler. The central
+**Stop** button requests Jog Cancel independently of step availability.
+
 During a wheel gesture, the axis and increment stay fixed and the
 [exclusive pointer input](screen-stack.md#exclusive-pointer-input) contract
 isolates the rest of the UI, including Reset. Releasing or interrupting a
 gesture that submitted pulses requests Jog Cancel. Ordinary input resumes
 immediately while cancellation is processed. The latest jog failure appears
-below the setup controls and debug console and stays visible until the next
-wheel gesture. Long messages wrap within this area so the readout and wheel
+below the jog buttons and stays visible until the next
+wheel gesture or direction request. Long messages wrap within this area so the readout and wheel
 keep their size and position.
 
-The MPG debug console sits between Jog setup and the readout, leaving the
-lower-left workspace free. It shows the latest 500 emitted pulses, numbered
+The increment controls span the same width as the jog buttons below them.
+The MPG debug console sits between the jog buttons and the wheel.
+It shows the latest 500 emitted pulses, numbered
 from 0001 per session. Each line marks clockwise travel with
 `>` and counterclockwise travel with `<`. Manual plays a short synthesized
 click for each pulse in either direction. Manual prepares the mixer during
