@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.machine.Simulator
 import no.grblcommander.machine.session.CommunicationEvent
+import no.grblcommander.machine.session.MachineSnapshot
 import org.junit.jupiter.api.io.TempDir
 
 class JogHandlerSimulatorTest {
@@ -31,6 +32,8 @@ class JogHandlerSimulatorTest {
                     simulator.connectWhenReady {
                         controller.connect(ControllerEndpoint.Tcp("127.0.0.1", simulator.port))
                     }
+                    // connect() returns before the post-connect queries release the command channel.
+                    controller.state.first { it.connection == MachineSnapshot.Connection.CONNECTED }
                     if (controller.queryStatus().isAlarm) assertTrue(controller.executeLine("\$X").accepted)
                     assertEquals("Idle", controller.queryStatus().executionState)
                     controller.test()
