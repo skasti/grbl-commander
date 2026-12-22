@@ -20,7 +20,8 @@ import org.junit.jupiter.api.io.TempDir
 class JogHandlerSimulatorTest {
     @TempDir lateinit var directory: Path
     private val pulseInterval = 25.milliseconds
-    private val cancelTestFeed = 600f
+    // Match the TCP cancellation test so simulated deceleration fits the confirmation window.
+    private val cancelTestFeed = 30f
 
     private fun scenario(test: suspend Controller.() -> Unit) = runBlocking<Unit> {
         Simulator(directory).use { simulator ->
