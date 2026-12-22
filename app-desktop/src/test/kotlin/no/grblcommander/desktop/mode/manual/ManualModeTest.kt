@@ -151,7 +151,7 @@ class ManualModeTest {
     @Test
     fun `Manual shows the live DRO and shared operator actions`() = runAtScreenshotSizes { screenshot ->
         ManualJogFixture().use { fixture ->
-            fixture.transport.statusReport = "<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G55>"
+            fixture.transport.statusReport = "<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G59.1>"
             setContent { CommanderApp(fixture.connection, fixture.settings) { emptyList() } }
 
             onNodeWithText("Manual").performClick()
@@ -170,6 +170,9 @@ class ManualModeTest {
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasText("10.000"), timeoutMillis = 5_000)
             val dro = onNodeWithTag("manual-dro").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val extended = onNodeWithText("G59.1").assertIsSelected().fetchSemanticsNode().boundsInRoot
+            assertTrue(extended.right < dro.right)
+            assertEquals(extended.height, extended.width)
             val console = onNodeWithTag("manual-mpg-console").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val lastStep = onNodeWithTag("manual-increment-10.0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(lastStep.right <= console.left && console.right <= dro.left)
@@ -209,6 +212,7 @@ class ManualModeTest {
             onNodeWithTag("manual-increment-0.01").assertIsNotEnabled()
             plus.assertIsNotEnabled()
             minus.assertIsNotEnabled()
+            onNodeWithText("G54").assertIsNotEnabled()
             val program = onNodeWithText("Program").assertIsNotEnabled()
             val reset = onNodeWithTag("softkey-F7").assertIsNotEnabled()
             onNodeWithTag("softkey-F5").assertIsNotEnabled()
@@ -341,6 +345,11 @@ class ManualModeTest {
             waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
 
             val wheel = onNodeWithTag("manual-mpg").assertIsEnabled()
+            val dro = onNodeWithTag("manual-dro")
+            val console = onNodeWithTag("manual-mpg-console")
+            val initialDro = dro.fetchSemanticsNode().boundsInRoot
+            val initialWheel = wheel.fetchSemanticsNode().boundsInRoot
+            val initialConsole = console.fetchSemanticsNode().boundsInRoot
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
@@ -380,7 +389,11 @@ class ManualModeTest {
             val unconfirmedMessage =
                 "The command outcome could not be confirmed. Timed out waiting for controller to exit JOG state"
             waitUntilExactlyOneExists(hasText(unconfirmedMessage), timeoutMillis = 5_000)
-            onNodeWithText(unconfirmedMessage).assertIsDisplayed()
+            val error = onNodeWithText(unconfirmedMessage).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(error.right <= initialDro.left)
+            assertEquals(initialDro, dro.fetchSemanticsNode().boundsInRoot)
+            assertEquals(initialWheel, wheel.fetchSemanticsNode().boundsInRoot)
+            assertEquals(initialConsole, console.fetchSemanticsNode().boundsInRoot)
             wheel.assertIsEnabled()
             onNodeWithText("Program").assertIsEnabled()
             screenshot("manual-jog-cancel-unconfirmed")

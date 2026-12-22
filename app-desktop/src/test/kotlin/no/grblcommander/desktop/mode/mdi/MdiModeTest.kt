@@ -5,19 +5,100 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import java.util.Timer
+import kotlin.concurrent.schedule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.ui.CommanderApp
+import no.grblcommander.desktop.ui.ScreenshotCheckpoint
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
+    @Test fun `DRO selects standard and reported extended systems only after confirmation`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            // Keep Compose processing events while the window dispatches the selection.
+            fun expectSelection(code: String) {
+                val writes = mutableListOf<String>()
+                waitUntil(timeoutMillis = 5_000) {
+                    writes.addAll(fixture.transport.drainWrites().filterNot { it == "?" })
+                    writes.isNotEmpty()
+                }
+                assertEquals(listOf("$code\n"), writes)
+            }
+
+            openMdi(fixture)
+            fixture.report("<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G54>")
+            val menu = onNodeWithContentDescription("Extended work coordinate systems")
+            waitUntilExactlyOneExists(readoutText("10.000"), timeoutMillis = 5_000)
+            menu.assertDoesNotExist()
+            fixture.receive("[G59.1:1,2,3]")
+            fixture.receive("[G59.3:4,5,6]")
+            waitUntilExactlyOneExists(hasContentDescription("Extended work coordinate systems"), timeoutMillis = 5_000)
+            val panel = onNodeWithTag("mdi-dro").fetchSemanticsNode().boundsInRoot
+            val key = onNodeWithTag("keypad-CODE-0").fetchSemanticsNode().boundsInRoot
+            val gap = onNodeWithTag("keypad-CODE-1").fetchSemanticsNode().boundsInRoot.left - key.right
+            val tiles = (54..59).map { onNode(readoutText("G$it")) } + menu
+            val bounds = tiles.map { it.fetchSemanticsNode().boundsInRoot }
+            assertTrue(bounds.first().left > panel.left && bounds.last().right < panel.right)
+            bounds.forEach {
+                assertEquals(key.width, it.width)
+                assertEquals(key.height, it.height)
+            }
+            bounds.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
+            val x = onNode(readoutText("X"))
+            val before = x.fetchSemanticsNode().boundsInRoot
+            menu.assertIsDisplayed().performClick()
+            onNodeWithText("G59.2").assertDoesNotExist()
+            val first = onNodeWithText("G59.1").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val last = onNodeWithText("G59.3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(first.bottom <= last.top)
+            assertTrue(first.width > key.width && first.height >= key.height)
+            assertEquals(before, x.fetchSemanticsNode().boundsInRoot)
+            screenshot("dro-wcs-menu")
+            x.performTouchInput { click() }
+            waitUntilDoesNotExist(hasText("G59.3"), timeoutMillis = 5_000)
+            menu.performClick()
+            fixture.report("<Idle|MPos:13,5,3|WCO:2,1,0|WCS:G54>")
+            waitUntilExactlyOneExists(readoutText("11.000"), timeoutMillis = 5_000)
+            onNodeWithText("G59.3").assertIsEnabled().performClick()
+            expectSelection("G59.3")
+            onNode(readoutText("G54")).assertIsSelected()
+            onNode(readoutText("G55")).assertIsNotEnabled()
+            fixture.receive("ok")
+            waitUntilExactlyOneExists(readoutText("G55") and isEnabled(), timeoutMillis = 5_000)
+            onNode(readoutText("G54")).assertIsSelected()
+            fixture.report("<Idle|MPos:12,5,3|WCO:4,5,6|WCS:G59.3>")
+            waitUntilExactlyOneExists(readoutText("G59.3"), timeoutMillis = 5_000)
+            menu.assertIsSelected()
+            screenshot("dro-wcs-extended")
+            onNode(readoutText("G55")).performClick()
+            expectSelection("G55")
+            fixture.receive("ok")
+            fixture.report("<Run|WCS:G55>")
+            waitUntilExactlyOneExists(readoutText("G55") and isSelected(), timeoutMillis = 5_000)
+            menu.assertIsNotEnabled()
+            onNode(readoutText("G54")).assertIsNotEnabled()
+            fixture.report("<Idle|WCS:G55>")
+            waitUntilExactlyOneExists(readoutText("G54") and isEnabled(), timeoutMillis = 5_000)
+            onNode(readoutText("G54")).performClick()
+            expectSelection("G54")
+            fixture.receive("error:20")
+            waitUntilExactlyOneExists(hasText("Select G54 rejected (error:20)"), timeoutMillis = 5_000)
+            screenshot("dro-wcs-rejected")
+            onNodeWithText("OK").performClick()
+            onNode(readoutText("G55")).assertIsSelected()
+        }
+    }
+
     @Test fun `MDI workspace places its editor, DRO and keypad pages`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             fixture.connect()
@@ -49,7 +130,7 @@ class MdiModeTest {
             val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
             assertEquals(workspace.height * 0.40f, dro.height, absoluteTolerance = 1f)
             assertEquals(lastNumber.right, dro.right)
-            assertEquals(dro.height * (4f / 3f), dro.width, absoluteTolerance = 1.5f)
+            assertTrue(dro.width >= dro.height * (4f / 3f) - 1.5f)
             assertEquals(firstLetter.top, firstNumber.top)
             assertTrue(buffer.right < firstLetter.left)
             assertEquals(firstLetter.width, firstNumber.left - lastLetter.right)
@@ -258,8 +339,8 @@ class MdiModeTest {
         }
     }
 
-    @Test fun `manual changes follow the running operation across modes`() = runAtScreenshotSizes { screenshot ->
-        ControllerFixture().use { fixture ->
+    @Test fun `manual changes follow the running operation across modes`() =
+        runToolChangeTest { fixture, screenshot, trace ->
             openMdi(fixture)
             fixture.transport.autoStatus = false
             saveLine("T1 M6 ;flat end mill")
@@ -296,14 +377,51 @@ class MdiModeTest {
             assertTrue(fixture.owner.activeOperation.value === operation)
             onNodeWithText("Install the requested tool.", substring = true).assertIsDisplayed()
             screenshot("manual-tool-change-generic")
+            trace("Clicking Abort")
             onNodeWithTag("softkey-F7").performClick()
+            trace("Waiting for Stop command")
             assertEquals("\u0019", fixture.nextCommand())
+            trace("Stop command received, sending [MSG:Stop]")
             fixture.receive("[MSG:Stop]")
+            trace("Sending Idle")
             fixture.report("<Idle>")
+            trace("Waiting for dialog dismissal")
             waitUntilDoesNotExist(hasText("Manual Tool Change"), timeoutMillis = 5_000)
+            trace("Waiting for operation to finish")
             waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
             onNode(hasText("• Manual") and hasClickAction()).assertIsSelected()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+
+    private fun runToolChangeTest(
+        test: suspend SkikoComposeUiTest.(ControllerFixture, ScreenshotCheckpoint, (String) -> Unit) -> Unit,
+    ) {
+        val start = TimeSource.Monotonic.markNow()
+        fun trace(message: String) = System.err.println("[MDI tool change +${start.elapsedNow()}] $message")
+
+        // Capture blocked threads before JUnit interrupts the test at 60 seconds.
+        val watchdog = Timer("MDI tool change watchdog", true)
+        watchdog.schedule(55.seconds.inWholeMilliseconds) {
+            trace("Timeout approaching, dumping JVM threads")
+            Thread.getAllStackTraces().forEach { (thread, frames) ->
+                System.err.println(frames.joinToString("\n    at ", "${thread.name} [${thread.state}]\n    at "))
+            }
+        }
+        try {
+            runAtScreenshotSizes { screenshot ->
+                trace("Starting fixture")
+                ControllerFixture().use { fixture ->
+                    try {
+                        test(fixture, screenshot, ::trace)
+                    } finally {
+                        trace("Closing fixture")
+                    }
+                }
+                trace("Fixture closed, returning to Compose")
+            }
+            trace("Compose tests completed")
+        } finally {
+            watchdog.cancel()
         }
     }
 

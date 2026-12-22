@@ -26,10 +26,38 @@ import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
+import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 
 @OptIn(ExperimentalTestApi::class)
 class DigitalReadoutTest {
+    @Test fun `global dialog dismisses the extended WCS popup without selecting a system`() = runComposeUiTest {
+        val overlay = mutableStateOf<ScreenStack?>(null)
+        val dialog = ScreenStack(object : Screen<Unit>(Unit) {
+            @Composable override fun Content() { Text("Global dialog") }
+        })
+        val mode = ScreenStack(object : Screen<Unit>(Unit) {
+            @Composable override fun Content() {
+                DigitalReadoutPanel(
+                    sampleReadout.copy(availableWorkCoordinateSystems = WorkCoordinateSystem.entries),
+                    enabled = true,
+                    onSelect = { error("Unexpected WCS selection") },
+                )
+            }
+        })
+        setContent { ScreenStackHost(listOf(mode), mode, overlay = overlay.value) }
+        val menu = onNodeWithContentDescription("Extended work coordinate systems")
+        menu.performClick()
+        onNodeWithText("G59.1").assertIsDisplayed()
+        runOnIdle { overlay.value = dialog }
+        onNodeWithText("Global dialog").assertIsDisplayed()
+        onNodeWithText("G59.1").assertDoesNotExist()
+        runOnIdle { overlay.value = null }
+        menu.assertIsEnabled()
+        onNodeWithText("G59.1").assertDoesNotExist()
+    }
+
     @Test fun `live readout fits square WCS tiles and six axes above both keypads`() = runAtScreenshotSizes { screenshot ->
         setContent { ReadoutFixture(sampleReadout) }
         val panel = onNodeWithTag("readout-panel").fetchSemanticsNode().boundsInRoot
@@ -40,8 +68,8 @@ class DigitalReadoutTest {
         assertTrue(panel.bottom < code.top)
 
         val tiles = sampleReadout.availableWorkCoordinateSystems.map { system ->
-            onNode(readoutText(system)).assertIsDisplayed().assertHasNoClickAction().apply {
-                if (system == "G54") assertIsSelected() else assertIsNotSelected()
+            onNode(readoutText(system.code)).assertIsDisplayed().assertHasNoClickAction().apply {
+                if (system == WorkCoordinateSystem.G54) assertIsSelected() else assertIsNotSelected()
             }.fetchSemanticsNode().boundsInRoot
         }
         tiles.forEach {
@@ -111,7 +139,10 @@ class DigitalReadoutTest {
     }
 
     @Test fun `axes stack and scroll independently in a narrower host`() = runAtScreenshotSizes(capture = false) { _ ->
-        val state = sampleReadout.copy(availableWorkCoordinateSystems = listOf("G55", "G58"), activeWorkCoordinateSystem = "G58")
+        val state = sampleReadout.copy(
+            availableWorkCoordinateSystems = listOf(WorkCoordinateSystem.G55, WorkCoordinateSystem.G58),
+            activeWorkCoordinateSystem = "G58",
+        )
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 DigitalReadoutPanel(state, Modifier.size(297.dp, 223.dp).testTag("readout-panel"))
@@ -161,7 +192,7 @@ private val sampleReadout = DigitalReadoutState(
         ReadoutAxis("C", -180.0, -225.0),
     ),
     availability = ReadoutAvailability.Live,
-    availableWorkCoordinateSystems = listOf("G54", "G55", "G56", "G57", "G58", "G59"),
+    availableWorkCoordinateSystems = WorkCoordinateSystem.entries.take(6),
     activeWorkCoordinateSystem = "G54",
 )
 

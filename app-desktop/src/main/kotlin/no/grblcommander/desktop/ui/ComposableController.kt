@@ -13,6 +13,7 @@ import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.ControllerAction
 import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot
 
 /** One set of observable actions for all retained screens in a window. */
@@ -47,6 +48,25 @@ internal class ComposableController(
         reset.refresh()
     }
 
+    fun requestWCS(system: WorkCoordinateSystem, session: Controller.SessionIdentity) {
+        request("Select ${system.code}") {
+            if (sessionIdentity.value == session && state.value.parserState.activeWorkCoordinateSystem != system) {
+                changeWCS(system)
+            }
+        }
+    }
+
+    private fun request(name: String, action: suspend () -> Unit) {
+        // The Skiko composition dispatcher can resume inline on a controller thread.
+        windowScope.launch(Dispatchers.Main) {
+            try {
+                action()
+            } catch (failure: ControllerActionException) {
+                reportFailure(name, failure)
+            }
+        }
+    }
+
     internal inner class ObservableAction(
         private val name: String,
         private val actual: ControllerAction,
@@ -65,15 +85,6 @@ internal class ComposableController(
             repeatable = false,
         )
 
-        fun request() {
-            // The Skiko composition dispatcher can resume inline on a controller thread.
-            windowScope.launch(Dispatchers.Main) {
-                try {
-                    actual()
-                } catch (failure: ControllerActionException) {
-                    reportFailure(name, failure)
-                }
-            }
-        }
+        fun request() = request(name) { actual() }
     }
 }

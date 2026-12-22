@@ -64,6 +64,7 @@ apply(from = rootProject.file("gradle/simulator-test.gradle.kts"))
 
 tasks.test {
     useJUnitPlatform { excludeTags("simulator") }
+    testLogging.events("standardError")
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // Run screenshot-heavy test classes in two independent JVMs.
     maxParallelForks = if (uiScreenshots.get()) 2 else 1

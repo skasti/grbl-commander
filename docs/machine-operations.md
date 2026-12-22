@@ -131,10 +131,12 @@ Screens pass the shared Controller and a layout modifier to
 `DigitalReadout(controller, modifier)` in `ui.components.controls`. The control
 observes Controller state and rechecks freshness and firmware axes even when
 reports stop. Its internal `DigitalReadoutPanel` renders the mapped
-`DigitalReadoutState` without a Controller dependency. The read-only panel
-shows available work coordinate systems as square, one-grid-unit tiles. The active system uses
-the selected softkey style. The tiles carry selection semantics and are display
-only.
+`DigitalReadoutState` without a Controller dependency. Manual, MDI and Program
+share the same WCS controls. The active system uses the selected softkey
+style. The WCS row uses square one-unit keys and the standard
+[keypad spacing](layout-grid-unit.md) between buttons. The frame
+reserves room for seven keys, six individually rounded gaps and the side
+padding even before the extended selector appears.
 
 Axes appear in firmware order, two to a row when space permits. Each group
 contains an axis label, a prominent work coordinate, and its machine coordinate
@@ -161,8 +163,23 @@ While connecting, waiting for a report or missing axis metadata, the panel
 shows unavailable data. A failed or closed connection counts as disconnected.
 No axis labels are inferred from position counts or carried across sessions.
 
-The row offers G54–G59 and includes an extended system when confirmed active.
-Only the reported active system is selected. Report units are unknown to the
+G54–G59 are direct choices. When firmware reports an extended system in
+`supportedWCOs` or as active, an arrow to the right of G59 opens a popup
+menu listing the observed G59.1–G59.3 choices. The menu opens below the
+arrow, aligned with its right edge, and overlays the coordinates without
+moving them. The arrow tile shows the active extended code.
+
+Selecting a system or tapping outside the menu closes it. The menu also
+closes when the session changes, selection becomes unavailable or the
+[screen becomes inactive](screen-stack.md#screen-navigation), including
+when a global dialog opens.
+
+A live DRO delegates selection to [Controller.changeWCS](controller.md#operator-actions).
+The MPG gesture lock disables the controls. Choosing the active system sends
+nothing. Acknowledgment alone leaves the highlight unchanged. The window
+reports command failures through its shared operator feedback.
+
+Report units are unknown to the
 desktop, so the readout uses its three-place default. Modal G20/G21 cannot
 establish report precision. Feed, spindle and override readouts are planned.
 

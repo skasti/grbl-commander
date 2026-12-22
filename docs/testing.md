@@ -24,6 +24,12 @@ the Linux and Windows build step has a 15-minute limit. Look for tests with a
 start but no result in that step's log. Linux screenshot tests can run in two
 parallel workers, so check both before identifying the stalled test.
 
+The MDI test for manual tool changes across modes logs elapsed time around
+Abort, Stop confirmation and fixture cleanup to standard error. If the test
+is still running after 55 seconds, a separate thread prints the test JVM's
+thread stacks before the 60-second JUnit timeout. Search the desktop build
+log for `[MDI tool change` to locate the last completed step and the dump.
+
 Build and test core without configuring or compiling the Compose desktop module.
 
 ```bash

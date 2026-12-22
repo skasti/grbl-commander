@@ -492,10 +492,12 @@ class FileExplorerTest {
             awaitText(file.name)
             val edit = onNodeWithTag("softkey-R7")
             edit.performClick()
+            onNodeWithText("G55").assertIsEnabled()
             replaceLastLine("N10 G91")
             val input = onNodeWithTag("gcode-input")
             input.performTextReplacement("G90")
             start.assertIsEnabled().performClick()
+            onNodeWithText("G55").assertIsNotEnabled()
             val run = fixture.owner.activeOperation.value as GCodeOperation
             assertEquals(CommandSource.Program(file.name), run.source)
             assertEquals(listOf("N10 G91"), run.lines)
