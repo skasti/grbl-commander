@@ -202,7 +202,10 @@ internal class DefaultJogHandler(
             } ?: continue
             val failure = sendMove(source.target, source.request, source.epoch) ?: continue
             synchronized(gate) {
-                if (series === source) {
+                if (worker !== coroutineContext[Job]) return
+                // Input may have changed while this worker was waiting for the reply.
+                val current = series
+                if (current?.target === source.target && current.epoch == source.epoch) {
                     stopInput()
                     error.value = failure
                 }

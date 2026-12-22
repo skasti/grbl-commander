@@ -546,6 +546,39 @@ class JogHandlerTest {
         }
     }
 
+    @Test fun `rejected X step discards queued Y steps and reports the rejection`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        s.errorCode = 15
+        s.afterReply = { s.errorCode = null }
+        jog.step(1f, Axis.X)
+        jog.step(1f, Axis.Y)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(Axis.X), s.moves.map { it.axis })
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+        assertEquals("error:15", jog.failure.value?.message)
+
+        jog.step(1f, Axis.Y)
+        runCurrent()
+        assertEquals(listOf(Axis.X, Axis.Y), s.moves.map { it.axis })
+        assertNull(jog.failure.value)
+    }
+
+    @Test fun `late rejection cannot discard a step queued after reset`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        s.errorCode = 15
+        s.afterReply = { s.errorCode = null }
+        jog.step(1f, Axis.X)
+        s.reset()
+        jog.step(1f, Axis.Y)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(Axis.X, Axis.Y), s.moves.map { it.axis })
+        assertNull(jog.failure.value)
+    }
+
     @Test fun `rejection discards pending pulses and a new tick can start again`() = scenario { _, s, jog ->
         val reply = CompletableDeferred<Unit>()
         s.reply = reply

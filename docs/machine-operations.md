@@ -107,8 +107,10 @@ Five rapid 1 mm steps request five separate moves if replies arrive before
 the queued steps expire. Explicit steps never contribute to pulse cadence.
 Switching between steps and pulses or changing direction, axis, length or
 feed on the next request discards waiting steps. Continuous jogging,
-cancellation, session replacement and a failed incremental request also
-discard them. Steps cannot carry over to another command epoch.
+cancellation and session replacement also discard them. If a submitted step
+is rejected, the handler reports the rejection through `failure` and discards
+all waiting steps in the same session and command epoch, even if the input
+changed while awaiting the reply. Steps cannot carry over to another command epoch.
 
 ### Pulse cadence
 
