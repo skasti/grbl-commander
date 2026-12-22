@@ -64,7 +64,7 @@ It targets 60 dp of clearance from the readout and the bottom and right
 workspace edges. The margins shrink to preserve a 307 dp diameter at the
 minimum window size, where the wheel aligns with the readout's right edge.
 
-To jog, select a confirmed X, Y or Z axis and an increment in millimetres in
+To jog with the wheel, select a confirmed X, Y or Z axis and an increment in millimetres in
 **Jog setup**, then drag the wheel. The axis choice belongs to the controller
 session. The increment belongs to the Manual workspace. The five shortcuts
 select powers of ten from 0.001 to 10 mm. The read-only field shows the active
@@ -79,14 +79,17 @@ one [grid unit](layout-grid-unit.md) in each dimension. The jog buttons use
 0.3-unit gaps within each group and 0.6 units between groups.
 Each click or tap selects that axis for the wheel
 and requests one signed step. Holding a button does not repeat the step.
-Directions require a confirmed axis and an enabled handler. The central
-**Stop** button requests Jog Cancel independently of step availability.
+Directions require a confirmed axis and an enabled handler. While connected
+and outside wheel capture, the central **Stop** button requests Jog Cancel
+even when the handler cannot accept a step.
 
 During a wheel gesture, the axis and increment stay fixed and the
 [exclusive pointer input](screen-stack.md#exclusive-pointer-input) contract
-isolates the rest of the UI, including Reset. Releasing or interrupting a
+isolates the rest of the UI, including Stop and Reset. Releasing or interrupting a
 gesture that submitted pulses requests Jog Cancel. Ordinary input resumes
-immediately while cancellation is processed. Jog failures stack over Jog setup
+immediately while cancellation is processed.
+
+Jog failures stack over Jog setup
 below the logo, newest first. Each notification fades out after 10 seconds.
 Consecutive identical messages share one notification and restart its timer.
 Tap it to dismiss it early without activating a covered button.
