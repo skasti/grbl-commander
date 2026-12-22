@@ -139,7 +139,7 @@ reserves room for seven keys, six individually rounded gaps and the side
 padding even before the extended selector appears.
 
 Axes appear in firmware order, two to a row when space permits. Each group
-contains an axis label, a prominent work coordinate, and its machine coordinate
+contains a square one-unit axis key, a prominent work coordinate, and its machine coordinate
 in smaller type and parentheses. The digits are aligned and use three decimal
 places, or four when the presentation state specifies inch precision. Missing and non-finite
 values appear as `—`. Normal readings have no extra status label. A full-width
@@ -183,12 +183,29 @@ Report units are unknown to the
 desktop, so the readout uses its three-place default. Modal G20/G21 cannot
 establish report precision. Feed, spindle and override readouts are planned.
 
+### Zeroing a work axis
+
+In Manual, MDI and Program, tapping X, Y or Z requests zero for that work
+axis in the displayed coordinate system without a confirmation dialog.
+Other axes are read-only. The button requires a live, finite work coordinate,
+a known WCS and a connected, synchronized controller in Idle or Tool with
+no alarm, reset or active operation. An exclusive MPG gesture blocks input.
+
+The window calls `Controller.executeLine` with `G10 L20`, the displayed WCS
+as P1–P9 (G54–G59.3) and one axis word, for example `G10 L20 P2 Z0` for G55.
+Admission rechecks the session, WCS, axis and controller state. The command
+requests no motion. Firmware accounts for G92 and tool length compensation
+when calculating the stored offset for the specified axis
+([grblHAL](https://github.com/grblHAL/core/blob/bf39ad25b71159b59b8ad602e3c36f0767b57b48/gcode.c#L3168-L3179),
+[FlexiHAL](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/gcode.c#L2284-L2295)).
+The readout follows controller reports even after acknowledgment. Command
+failures use the window's shared operator feedback.
+
 ### Planned coordinate editing
 
 Where permitted, operators will be able to edit coordinates through
 context-sensitive actions such as
 
-- Set to zero.
 - Set to a specified value.
 - Halve the displayed coordinate value.
 - Apply a relative adjustment.

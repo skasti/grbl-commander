@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -45,6 +44,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
+import no.grblcommander.desktop.ui.canZeroAxis
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.layout.softkeyFace
@@ -84,11 +84,16 @@ internal fun DigitalReadout(
     val state = snapshot.digitalReadoutState(
         firmware?.axes.orEmpty(), controller.statusIsFresh(), firmware?.supportedWCOs,
     )
+    val system = snapshot.parserState.activeWorkCoordinateSystem
+    val zeroEnabled = inputEnabled && controller.activeOperation.value == null && snapshot.canZeroAxis()
     key(session) {
         DigitalReadoutPanel(
             state, modifier,
             enabled = inputEnabled && session != null && controller.changeWCS.enabled,
-            onSelect = { system -> if (session != null) controller.requestWCS(system, session) },
+            onSelect = { target -> if (session != null) controller.requestWCS(target, session) },
+            onZero = if (zeroEnabled && session != null && system != null) {
+                { axis -> controller.requestZero(axis, system, session) }
+            } else null,
         )
     }
 }
@@ -99,13 +104,15 @@ internal fun DigitalReadoutPanel(
     modifier: Modifier = Modifier,
     enabled: Boolean = false,
     onSelect: ((WorkCoordinateSystem) -> Unit)? = null,
+    onZero: ((String) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(6.dp)
     Column(
         modifier.clip(shape).background(ShellColors.frame).border(1.dp, ShellColors.outline, shape),
     ) {
         ReadoutWarning(state.availability)
-        ReadoutContent(state, enabled && state.availability == ReadoutAvailability.Live, onSelect)
+        val live = state.availability == ReadoutAvailability.Live
+        ReadoutContent(state, enabled && live, onSelect, onZero.takeIf { live })
     }
 }
 
@@ -133,16 +140,17 @@ private fun ReadoutContent(
     state: DigitalReadoutState,
     enabled: Boolean,
     onSelect: ((WorkCoordinateSystem) -> Unit)?,
+    onZero: ((String) -> Unit)?,
 ) {
     val showReadings = state.availability == ReadoutAvailability.Live ||
         state.availability == ReadoutAvailability.Stale
     val workColor = if (state.availability == ReadoutAvailability.Live) ShellColors.text else ShellColors.muted
     val decimals = if (state.inchCoordinates) 4 else 3
-    BoxWithConstraints(Modifier.padding(horizontal = readoutPadding, vertical = 8.dp)) {
+    BoxWithConstraints(Modifier.padding(horizontal = readoutPadding, vertical = 5.dp)) {
         val panelWidth = if (constraints.hasBoundedWidth) maxWidth else 0.dp
         val columns = if (panelWidth >= 450.dp) 2 else 1
         val spacious = panelWidth >= 600.dp
-        val rowHeight = if (spacious) 54.dp else 43.dp
+        val gap = LocalGridUnit.current * standardKeyGapRatio
         val workSize = when {
             spacious -> 28.sp
             state.inchCoordinates -> 18.sp
@@ -156,7 +164,7 @@ private fun ReadoutContent(
                     state.activeWorkCoordinateSystem.takeIf { showReadings },
                     enabled, onSelect,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(gap))
             }
             if (state.availability == ReadoutAvailability.Unavailable) {
                 Text(
@@ -173,28 +181,27 @@ private fun ReadoutContent(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
-                BoxWithConstraints(Modifier.weight(1f, fill = false)) {
-                    val height = (maxHeight / 3 - 1.dp).coerceIn(32.dp, rowHeight)
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        state.axes.chunked(columns).forEach { row ->
-                            HorizontalDivider(color = ShellColors.outline)
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                                row.forEachIndexed { index, axis ->
-                                    if (index > 0) {
-                                        VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
-                                    }
-                                    AxisCoordinates(
-                                        axis,
-                                        work = formatReading(axis.work.takeIf { showReadings }, decimals),
-                                        machine = "(${formatReading(axis.machine.takeIf { showReadings }, decimals)})",
-                                        workColor, workSize, machineSize,
-                                        Modifier.weight(1f).heightIn(min = height),
-                                    )
-                                }
-                                if (row.size < columns) {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    state.axes.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                            row.forEachIndexed { index, axis ->
+                                if (index > 0) {
                                     VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
-                                    Spacer(Modifier.weight(1f))
                                 }
+                                AxisCoordinates(
+                                    axis,
+                                    work = formatReading(axis.work.takeIf { showReadings }, decimals),
+                                    machine = "(${formatReading(axis.machine.takeIf { showReadings }, decimals)})",
+                                    workColor, workSize, machineSize,
+                                    Modifier.weight(1f), onZero,
+                                )
+                            }
+                            if (row.size < columns) {
+                                VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -272,13 +279,16 @@ private fun CoordinateTile(
     enabled: Boolean,
     interactive: Boolean,
     expanded: Boolean? = null,
+    clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val size = LocalGridUnit.current
-    val action = if (interactive) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier
+    val action = if (interactive) {
+        Modifier.clickable(enabled = enabled, role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
+    } else Modifier
     Box(
         Modifier.size(size).softkeyFace(active || expanded == true).then(action).semantics(mergeDescendants = true) {
-            selected = active
+            if (clickLabel == null) selected = active
             if (expanded != null) {
                 contentDescription = "Extended work coordinate systems"
                 stateDescription = if (expanded) "Expanded" else "Collapsed"
@@ -311,19 +321,17 @@ private fun AxisCoordinates(
     workSize: TextUnit,
     machineSize: TextUnit,
     modifier: Modifier,
+    onZero: ((String) -> Unit)?,
 ) {
     Row(
-        modifier.padding(horizontal = 4.dp),
+        modifier.padding(end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.defaultMinSize(minWidth = 27.dp, minHeight = 27.dp)
-                .background(ShellColors.key, RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(axis.label, color = ShellColors.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        val supported = axis.label in setOf("X", "Y", "Z")
+        val enabled = supported && onZero != null && axis.work?.isFinite() == true
+        CoordinateTile(axis.label, false, enabled, supported, clickLabel = "Zero ${axis.label}") {
+            onZero?.invoke(axis.label)
         }
         CoordinateText(work, workColor, workSize, Modifier.weight(1.25f), FontWeight.Medium)
         CoordinateText(machine, ShellColors.muted, machineSize, Modifier.weight(1f), FontWeight.Normal)

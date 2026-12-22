@@ -87,6 +87,7 @@ class DigitalReadoutTest {
         val axes = listOf("X", "Y", "Z", "A", "B", "C").map { axis ->
             onNode(readoutText(axis)).fetchSemanticsNode().boundsInRoot
         }
+        axes.forEach { assertEquals(code.size, it.size) }
         axes.chunked(2).forEach { (left, right) ->
             assertEquals(left.top, right.top)
             assertTrue(left.left < right.left)
@@ -173,7 +174,7 @@ class DigitalReadoutTest {
 
     private fun ComposeUiTest.assertVisibleText(value: String) {
         val layouts = mutableListOf<TextLayoutResult>()
-        val node = onNode(readoutText(value)).assertIsDisplayed()
+        val node = onNode(readoutText(value), useUnmergedTree = true).assertIsDisplayed()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertTrue(!layout.isLineEllipsized(0), "$value is ellipsized")

@@ -498,6 +498,7 @@ class FileExplorerTest {
             input.performTextReplacement("G90")
             start.assertIsEnabled().performClick()
             onNodeWithText("G55").assertIsNotEnabled()
+            onNode(hasText("X") and hasAnyAncestor(hasTestTag("program-dro"))).assertIsNotEnabled()
             val run = fixture.owner.activeOperation.value as GCodeOperation
             assertEquals(CommandSource.Program(file.name), run.source)
             assertEquals(listOf("N10 G91"), run.lines)

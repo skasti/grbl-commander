@@ -22,6 +22,7 @@ readout and supports jogging with a [virtual MPG wheel](docs/virtual-mpg.md).
 It also offers Home, Unlock and Soft Reset. In Manual, Program and MDI, use the
 [readout](docs/machine-operations.md#digital-readout-and-work-coordinates)
 to select G54–G59 or open the arrow for reported extended coordinate systems.
+Tap X, Y or Z in the readout to set that work coordinate to zero immediately.
 
 | MDI | Terminal | QWERTY keypad |
 | --- | --- | --- |
