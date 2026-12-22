@@ -170,6 +170,7 @@ class ManualModeTest {
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasText("10.000"), timeoutMillis = 5_000)
             val dro = onNodeWithTag("manual-dro").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            onNode(hasText("X") and hasAnyAncestor(hasTestTag("manual-dro"))).assertIsEnabled()
             val extended = onNodeWithText("G59.1").assertIsSelected().fetchSemanticsNode().boundsInRoot
             assertTrue(extended.right < dro.right)
             assertEquals(extended.height, extended.width)
@@ -213,6 +214,7 @@ class ManualModeTest {
             plus.assertIsNotEnabled()
             minus.assertIsNotEnabled()
             onNodeWithText("G54").assertIsNotEnabled()
+            onNode(hasText("X") and hasAnyAncestor(hasTestTag("manual-dro"))).assertIsNotEnabled()
             val program = onNodeWithText("Program").assertIsNotEnabled()
             val reset = onNodeWithTag("softkey-F7").assertIsNotEnabled()
             onNodeWithTag("softkey-F5").assertIsNotEnabled()

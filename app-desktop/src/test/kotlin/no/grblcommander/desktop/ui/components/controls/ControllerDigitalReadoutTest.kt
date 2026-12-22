@@ -20,9 +20,11 @@ class ControllerDigitalReadoutTest {
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasText("10.000"), timeoutMillis = 5_000)
             onNodeWithText("G55").assertIsSelected()
+            onNodeWithText("X").assertIsEnabled()
             onNodeWithText("G54").assertIsEnabled()
             waitUntilExactlyOneExists(hasText("STALE"), timeoutMillis = 6_000)
             onNodeWithText("10.000").assertIsDisplayed()
+            onNodeWithText("X").assertIsNotEnabled()
             onNodeWithText("G54").assertIsNotEnabled()
         }
     }

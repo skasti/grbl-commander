@@ -6,13 +6,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import no.grblcommander.core.commands.CommandOutcomeUnknownException
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.ControllerAction
 import no.grblcommander.core.controller.ControllerActionException
+import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot
 
@@ -56,6 +60,25 @@ internal class ComposableController(
         }
     }
 
+    fun requestZero(axis: String, system: WorkCoordinateSystem, session: Controller.SessionIdentity) {
+        require(axis in setOf("X", "Y", "Z"))
+        request("Zero $axis") {
+            // G10 numbers G54 through G59.3 as P1 through P9.
+            val reply = try {
+                executeLine("G10 L20 P${system.ordinal + 1} ${axis}0") { snapshot ->
+                    sessionIdentity.value == session && snapshot.parserState.activeWorkCoordinateSystem == system &&
+                        snapshot.canZeroAxis() && axis in firmwareInfo.axes
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val reason = if (failure is CommandOutcomeUnknownException) Reason.UNCONFIRMED else Reason.NOT_SENT
+                throw ControllerActionException(reason, failure.message ?: "Zero $axis failed", failure)
+            }
+            if (!reply.accepted) throw ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
+        }
+    }
+
     private fun request(name: String, action: suspend () -> Unit) {
         // The Skiko composition dispatcher can resume inline on a controller thread.
         windowScope.launch(Dispatchers.Main) {
@@ -88,3 +111,8 @@ internal class ComposableController(
         fun request() = request(name) { actual() }
     }
 }
+
+internal fun MachineSnapshot.canZeroAxis() =
+    connection == MachineSnapshot.Connection.CONNECTED && normalCommandsSynchronized &&
+        !resetInProgress && !resetRequired && alarmCode == null &&
+        inState(ControllerStateType.IDLE, ControllerStateType.TOOL)

@@ -23,26 +23,50 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
+    @Test fun `zero only the chosen work axis and wait for controller coordinates`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            fixture.report("<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G59.1>")
+            val x = readoutText("X")
+            waitUntilExactlyOneExists(x and isEnabled(), timeoutMillis = 5_000)
+            val z = onNode(readoutText("Z")).fetchSemanticsNode().boundsInRoot
+            assertTrue(z.bottom < onNodeWithTag("mdi-dro").fetchSemanticsNode().boundsInRoot.bottom)
+            assertEquals(onNode(readoutText("G54")).fetchSemanticsNode().boundsInRoot.size, z.size)
+            screenshot("dro-zero-axis")
+            onNode(x).performClick()
+            expectCommand(fixture, "G10 L20 P7 X0")
+            onNode(readoutText("Y")).assertIsNotEnabled()
+            fixture.receive("ok")
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
+            onNode(readoutText("10.000")).assertIsDisplayed()
+            fixture.report("<Idle|MPos:12,5,3|WCO:12,1,0|WCS:G59.1>")
+            waitUntilExactlyOneExists(readoutText("0.000"), timeoutMillis = 5_000)
+            onNode(readoutText("(12.000)")).assertIsDisplayed()
+            onNode(readoutText("4.000")).assertIsDisplayed()
+            fixture.report("<Jog|MPos:12,5,3>")
+            waitUntilExactlyOneExists(x and isNotEnabled(), timeoutMillis = 5_000)
+            fixture.report("<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G54>")
+            waitUntilExactlyOneExists(readoutText("Y") and isEnabled(), timeoutMillis = 5_000)
+            onNode(readoutText("Y")).performClick()
+            expectCommand(fixture, "G10 L20 P1 Y0")
+            fixture.receive("error:20")
+            waitUntilExactlyOneExists(hasText("Zero Y rejected (error:20)"), timeoutMillis = 5_000)
+        }
+    }
+
     @Test fun `DRO selects standard and reported extended systems only after confirmation`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             // Keep Compose processing events while the window dispatches the selection.
-            fun expectSelection(code: String) {
-                val writes = mutableListOf<String>()
-                waitUntil(timeoutMillis = 5_000) {
-                    writes.addAll(fixture.transport.drainWrites().filterNot { it == "?" })
-                    writes.isNotEmpty()
-                }
-                assertEquals(listOf("$code\n"), writes)
-            }
-
             openMdi(fixture)
             fixture.report("<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G54>")
             val menu = onNodeWithContentDescription("Extended work coordinate systems")
             waitUntilExactlyOneExists(readoutText("10.000"), timeoutMillis = 5_000)
-            menu.assertDoesNotExist()
+            val initialBounds = menu.assertIsDisplayed().assertIsNotEnabled().fetchSemanticsNode().boundsInRoot
             fixture.receive("[G59.1:1,2,3]")
             fixture.receive("[G59.3:4,5,6]")
-            waitUntilExactlyOneExists(hasContentDescription("Extended work coordinate systems"), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasContentDescription("Extended work coordinate systems") and isEnabled(), timeoutMillis = 5_000)
+            assertEquals(initialBounds, menu.fetchSemanticsNode().boundsInRoot)
             val panel = onNodeWithTag("mdi-dro").fetchSemanticsNode().boundsInRoot
             val key = onNodeWithTag("keypad-CODE-0").fetchSemanticsNode().boundsInRoot
             val gap = onNodeWithTag("keypad-CODE-1").fetchSemanticsNode().boundsInRoot.left - key.right
@@ -53,7 +77,9 @@ class MdiModeTest {
                 assertEquals(key.width, it.width)
                 assertEquals(key.height, it.height)
             }
-            bounds.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
+            val gaps = bounds.zipWithNext { left, right -> right.left - left.right }
+            assertTrue(gaps.min() >= gap && gaps.max() - gaps.min() <= 1f)
+            assertEquals(bounds.first().left - panel.left, panel.right - bounds.last().right, absoluteTolerance = 1f)
             val x = onNode(readoutText("X"))
             val before = x.fetchSemanticsNode().boundsInRoot
             menu.assertIsDisplayed().performClick()
@@ -70,7 +96,7 @@ class MdiModeTest {
             fixture.report("<Idle|MPos:13,5,3|WCO:2,1,0|WCS:G54>")
             waitUntilExactlyOneExists(readoutText("11.000"), timeoutMillis = 5_000)
             onNodeWithText("G59.3").assertIsEnabled().performClick()
-            expectSelection("G59.3")
+            expectCommand(fixture, "G59.3")
             onNode(readoutText("G54")).assertIsSelected()
             onNode(readoutText("G55")).assertIsNotEnabled()
             fixture.receive("ok")
@@ -81,7 +107,7 @@ class MdiModeTest {
             menu.assertIsSelected()
             screenshot("dro-wcs-extended")
             onNode(readoutText("G55")).performClick()
-            expectSelection("G55")
+            expectCommand(fixture, "G55")
             fixture.receive("ok")
             fixture.report("<Run|WCS:G55>")
             waitUntilExactlyOneExists(readoutText("G55") and isSelected(), timeoutMillis = 5_000)
@@ -90,7 +116,7 @@ class MdiModeTest {
             fixture.report("<Idle|WCS:G55>")
             waitUntilExactlyOneExists(readoutText("G54") and isEnabled(), timeoutMillis = 5_000)
             onNode(readoutText("G54")).performClick()
-            expectSelection("G54")
+            expectCommand(fixture, "G54")
             fixture.receive("error:20")
             waitUntilExactlyOneExists(hasText("Select G54 rejected (error:20)"), timeoutMillis = 5_000)
             screenshot("dro-wcs-rejected")
@@ -128,7 +154,7 @@ class MdiModeTest {
             val firstNumber = onNodeWithTag("keypad-NUM+-0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val lastNumber = onNodeWithTag("keypad-NUM+-3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
-            assertEquals(workspace.height * 0.40f, dro.height, absoluteTolerance = 1f)
+            assertTrue(dro.height >= workspace.height * 0.40f - 1f)
             assertEquals(lastNumber.right, dro.right)
             assertTrue(dro.width >= dro.height * (4f / 3f) - 1.5f)
             assertEquals(firstLetter.top, firstNumber.top)
@@ -627,6 +653,15 @@ class MdiModeTest {
             onNodeWithTag("mdi-workspace").assertIsDisplayed()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
         }
+    }
+
+    private fun ComposeUiTest.expectCommand(fixture: ControllerFixture, code: String) {
+        val writes = mutableListOf<String>()
+        waitUntil(timeoutMillis = 5_000) {
+            writes.addAll(fixture.transport.drainWrites().filterNot { it == "?" })
+            writes.isNotEmpty()
+        }
+        assertEquals(listOf("$code\n"), writes)
     }
 
     private fun readoutText(value: String) = hasText(value) and hasAnyAncestor(hasTestTag("mdi-dro"))

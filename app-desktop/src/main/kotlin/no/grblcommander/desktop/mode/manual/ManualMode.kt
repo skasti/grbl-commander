@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.controls.DigitalReadout
+import no.grblcommander.desktop.ui.components.controls.digitalReadoutHeight
 import no.grblcommander.desktop.ui.components.controls.digitalReadoutWidth
 import no.grblcommander.desktop.ui.components.controls.mpg.VirtualMpg
 import no.grblcommander.desktop.ui.components.dialogs.ControllerActionFailure
@@ -207,7 +208,7 @@ internal class ManualMode(
 
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
-                val droHeight = maxHeight * .40f
+                val droHeight = digitalReadoutHeight(maxHeight)
                 val droWidth = digitalReadoutWidth(droHeight)
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),

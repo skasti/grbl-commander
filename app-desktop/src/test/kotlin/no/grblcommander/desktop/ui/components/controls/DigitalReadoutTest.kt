@@ -72,6 +72,8 @@ class DigitalReadoutTest {
                 if (system == WorkCoordinateSystem.G54) assertIsSelected() else assertIsNotSelected()
             }.fetchSemanticsNode().boundsInRoot
         }
+        val selector = onNodeWithContentDescription("Extended work coordinate systems")
+            .assertIsDisplayed().assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
         tiles.forEach {
             assertEquals(code.width, it.width)
             assertEquals(it.width, it.height)
@@ -87,9 +89,16 @@ class DigitalReadoutTest {
         val axes = listOf("X", "Y", "Z", "A", "B", "C").map { axis ->
             onNode(readoutText(axis)).fetchSemanticsNode().boundsInRoot
         }
+        axes.forEach { assertEquals(code.size, it.size) }
+        val inset = axes.first().left - panel.left
+        assertEquals(axes.first().left, tiles.first().left)
+        assertEquals(inset, panel.right - selector.right, absoluteTolerance = 1f)
+        val gaps = (tiles + selector).zipWithNext { left, right -> right.left - left.right }
+        assertTrue(gaps.max() - gaps.min() <= 1f)
+        assertEquals(inset, panel.bottom - axes.last().bottom, absoluteTolerance = 1f)
         axes.chunked(2).forEach { (left, right) ->
             assertEquals(left.top, right.top)
-            assertTrue(left.left < right.left)
+            assertEquals(inset, right.left - panel.center.x, absoluteTolerance = 1f)
         }
         assertTrue(axes[0].top < axes[2].top && axes[2].top < axes[4].top)
         assertEquals(
@@ -97,6 +106,22 @@ class DigitalReadoutTest {
             onNode(readoutText("5.125")).fetchSemanticsNode().boundsInRoot.right,
         )
         screenshot("dro-live")
+    }
+
+    @Test fun `both columns fit signed three-digit work and machine coordinates`() = runComposeUiTest {
+        val axes = sampleReadout.axes.mapIndexed { index, axis ->
+            axis.copy(work = -999.999 + index, machine = -888.888 + index)
+        }
+        setContent {
+            DigitalReadoutPanel(
+                sampleReadout.copy(axes = axes),
+                Modifier.size(470.dp, 300.dp).testTag("readout-panel"),
+            )
+        }
+        axes.forEach { axis ->
+            assertVisibleText(axis.work.toString())
+            assertVisibleText("(${axis.machine})")
+        }
     }
 
     @Test fun `stale readings are marked and gaps never become zero`() = runAtScreenshotSizes { screenshot ->
@@ -173,9 +198,10 @@ class DigitalReadoutTest {
 
     private fun ComposeUiTest.assertVisibleText(value: String) {
         val layouts = mutableListOf<TextLayoutResult>()
-        val node = onNode(readoutText(value)).assertIsDisplayed()
+        val node = onNode(readoutText(value), useUnmergedTree = true).assertIsDisplayed()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
+        assertTrue(layout.multiParagraph.intrinsics.maxIntrinsicWidth <= layout.size.width, "$value exceeds its column")
         assertTrue(!layout.isLineEllipsized(0), "$value is ellipsized")
         val bounds = node.fetchSemanticsNode().boundsInRoot
         assertEquals(layout.size.height.toFloat(), bounds.height, absoluteTolerance = 1f, message = value)
