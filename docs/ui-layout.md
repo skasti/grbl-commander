@@ -59,7 +59,10 @@ Util provides the live Terminal and controller connection settings. Program
 provides the welcome screen, [file browser and program editor](programs-macros-tools.md#program-file-explorer).
 Manual shows the shared [digital readout](machine-operations.md#digital-readout-and-work-coordinates)
 in its upper-right workspace and exposes Home (F5), Unlock (F6) and Soft Reset
-(F7). The [virtual MPG wheel](virtual-mpg.md) sits below the readout.
+(F7). The [virtual MPG wheel](virtual-mpg.md) sits at the lower right.
+It targets 60 dp of clearance from the readout and the bottom and right
+workspace edges. The margins shrink to preserve a 307 dp diameter at the
+minimum window size, where the wheel aligns with the readout's right edge.
 
 To jog, select a confirmed X, Y or Z axis and an increment in millimetres in
 **Jog setup**, then drag the wheel. The axis choice belongs to the controller

@@ -186,6 +186,14 @@ class ManualModeTest {
             onNodeWithTag("manual-increment-0.01").performClick().assertIsSelected()
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
             val wheel = onNodeWithTag("manual-mpg").assertIsDisplayed().assertIsEnabled()
+            val workspace = onNodeWithTag("manual-workspace").fetchSemanticsNode().boundsInRoot
+            val dial = wheel.fetchSemanticsNode().boundsInRoot
+            assertEquals(dial.width, dial.height)
+            assertTrue(dial.width >= 307f)
+            val margin = minOf(60f, (workspace.bottom - dro.bottom - 307f) / 2)
+            assertEquals(margin, dial.top - dro.bottom, 1f)
+            assertEquals(margin, workspace.bottom - dial.bottom, 1f)
+            assertEquals(maxOf(12f, margin), workspace.right - dial.right, 1f)
             screenshot("manual-connected")
             val plus = onNodeWithTag("manual-increment-plus")
             val minus = onNodeWithTag("manual-increment-minus")

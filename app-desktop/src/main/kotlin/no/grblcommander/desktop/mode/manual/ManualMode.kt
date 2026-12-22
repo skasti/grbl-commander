@@ -275,7 +275,13 @@ internal class ManualMode(
             BoxWithConstraints(Modifier.fillMaxSize().testTag("manual-workspace")) {
                 val droHeight = digitalReadoutHeight(maxHeight)
                 val droWidth = digitalReadoutWidth(droHeight)
-                val wheelSize = minOf(droHeight * (4f / 3f), maxHeight - droHeight - 24.dp)
+                val horizontalInset = 12.dp
+                val verticalInset = 8.dp
+                val minimumWheelSize = 307.dp
+                val belowReadout = maxHeight - verticalInset - droHeight
+                val wheelMargin = ((belowReadout - minimumWheelSize) / 2).coerceIn(verticalInset, 60.dp)
+                val wheelEnd = (wheelMargin - horizontalInset).coerceAtLeast(0.dp)
+                val wheelSize = minOf(belowReadout - wheelMargin * 2, droWidth - wheelEnd)
                 val keyWidth = maxOf(72.dp, LocalGridUnit.current)
                 val gap = LocalGridUnit.current * standardKeyGapRatio
                 // Match the individually rounded X−, Stop, X+ and Z keys and their gaps.
@@ -283,7 +289,7 @@ internal class ManualMode(
                     (4 * keyWidth.roundToPx() + 2 * gap.roundToPx() + (gap * 2).roundToPx()).toDp()
                 }
                 Row(
-                    Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.fillMaxSize().padding(horizontal = horizontalInset, vertical = verticalInset),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Column(Modifier.width(setupWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -387,13 +393,14 @@ internal class ManualMode(
                     MpgConsole(
                         pulseLog,
                         Modifier.weight(1f).align(Alignment.Bottom).wrapContentWidth(Alignment.End)
+                            .padding(bottom = wheelMargin - verticalInset)
                             .size(156.dp, wheelSize)
                             .testTag("manual-mpg-console"),
                     )
                     Column(
                         Modifier.fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         DigitalReadout(
                             controller,
@@ -407,7 +414,8 @@ internal class ManualMode(
                                     pulseLog.record(ticks)
                                     submitMpgTicks(ticks)
                                 },
-                                modifier = Modifier.size(wheelSize).testTag("manual-mpg"),
+                                modifier = Modifier.padding(end = wheelEnd, bottom = wheelMargin - verticalInset)
+                                    .size(wheelSize).testTag("manual-mpg"),
                                 enabled = jogAvailable,
                                 onGestureOwnerChanged = { pointer ->
                                     if (pointer == null) {
