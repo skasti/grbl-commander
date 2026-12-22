@@ -142,7 +142,7 @@ internal abstract class ProgramEditor(
             sentSource != null && sentSource == editor.source.getOrNull(index)
         }
         Workspace(
-            editor, controller, tag, showKeypads,
+            this, editor, controller, tag, showKeypads,
             decorations = GCodeLineDecorations(executingLine, sentLine),
         ) {
             header()
@@ -199,6 +199,7 @@ internal abstract class ProgramEditor(
 
 @Composable
 private fun Workspace(
+    parent: NavigationParent,
     editor: GCodeEditor,
     controller: ComposableController,
     tag: String,
@@ -226,7 +227,7 @@ private fun Workspace(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("$tag-dro"))
+                    DigitalReadout(controller, Modifier.size(droWidth, droHeight).testTag("$tag-dro"), parent = parent)
                     if (showKeypads) {
                         Row(horizontalArrangement = Arrangement.spacedBy(gridUnit)) {
                             KeyCluster(letters, editor::onKeypadAction)

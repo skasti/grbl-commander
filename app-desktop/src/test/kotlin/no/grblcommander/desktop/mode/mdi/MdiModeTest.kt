@@ -23,6 +23,72 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
+    @Test fun `DRO entry uses report units and refuses obsolete edits`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.report("<Idle|MPos:3,5,0|WCO:1,1,0|WCS:G54>")
+            val work = readoutText("2.000") and hasClickAction()
+            waitUntilExactlyOneExists(work, timeoutMillis = 5_000)
+            onNode(work).performClick()
+            onNodeWithTag("coordinate-input").performTextReplacement("25.4")
+            onNodeWithTag("softkey-F1").performClick()
+            expectCommand(fixture, "\$13")
+            fixture.receive("\$13=0")
+            fixture.receive("ok")
+            expectCommand(fixture, "\$G")
+            fixture.receive("[GC:G54 G20 G90]")
+            fixture.receive("ok")
+            expectCommand(fixture, "G10 L20 P1 X1")
+            fixture.receive("ok")
+
+            waitUntilExactlyOneExists(work, timeoutMillis = 5_000)
+            onNode(work).performClick()
+            onNodeWithTag("softkey-R1").performClick()
+            onNodeWithTag("softkey-F1").performClick()
+            expectCommand(fixture, "\$13")
+            fixture.report("<Idle|MPos:4,5,0|WCO:1,1,0|WCS:G54>")
+            fixture.receive("\$13=0")
+            fixture.receive("ok")
+            waitUntilExactlyOneExists(hasText("The command was not sent.", substring = true), timeoutMillis = 5_000)
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+    }
+
+    @Test fun `halve a work coordinate and apply only on OK`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.report("<Idle|MPos:15.7,5,3|WCO:2,1,0|WCS:G55>")
+            val work = readoutText("13.700")
+            waitUntilExactlyOneExists(work and hasClickAction(), timeoutMillis = 5_000)
+            onNode(readoutText("(15.700)")).assertHasNoClickAction()
+            onNode(work).performClick()
+            val input = onNodeWithTag("coordinate-input")
+            input.assertTextContains("13.7")
+            onNodeWithTag("softkey-R1").performClick()
+            input.assertTextContains("6.85")
+            screenshot("dro-coordinate-half")
+            onNodeWithTag("softkey-F8").performClick()
+            onNode(work).performClick()
+            input.performTextReplacement("1X2")
+            onNodeWithTag("softkey-F1").assertIsNotEnabled()
+            onNodeWithTag("softkey-R1").assertIsNotEnabled()
+            screenshot("dro-coordinate-invalid")
+            input.performTextReplacement("-13,7")
+            onNodeWithTag("softkey-R1").performClick()
+            input.assertTextContains("-6.85")
+            onNodeWithTag("softkey-F1").performClick()
+            expectCommand(fixture, "\$13")
+            fixture.receive("\$13=0")
+            fixture.receive("ok")
+            expectCommand(fixture, "\$G")
+            fixture.receive("[GC:G55 G21 G90]")
+            fixture.receive("ok")
+            expectCommand(fixture, "G10 L20 P2 X-6.85")
+            fixture.receive("ok")
+            onNode(work).assertIsDisplayed()
+        }
+    }
+
     @Test fun `zero only the chosen work axis and wait for controller coordinates`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             openMdi(fixture)

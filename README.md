@@ -24,6 +24,8 @@ It also offers Home, Unlock and Soft Reset. In Manual, Program and MDI, use the
 [readout](docs/machine-operations.md#digital-readout-and-work-coordinates)
 to select G54–G59 or open the arrow for reported extended coordinate systems.
 Tap X, Y or Z in the readout to set that work coordinate to zero immediately.
+Tap the work value to enter a position. To center an axis, zero it at one
+edge, touch the opposite edge, tap its value and press R1 (½), then F1 (OK).
 
 | MDI | Terminal | QWERTY keypad |
 | --- | --- | --- |

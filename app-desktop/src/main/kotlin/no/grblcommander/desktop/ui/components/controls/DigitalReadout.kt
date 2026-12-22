@@ -47,11 +47,13 @@ import java.math.RoundingMode
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.canZeroAxis
+import no.grblcommander.desktop.ui.components.dialogs.WorkCoordinateDialog
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.layout.softkeyFace
 import no.grblcommander.desktop.ui.layout.standardKeyGapRatio
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
+import no.grblcommander.desktop.ui.navigation.NavigationParent
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 
@@ -91,6 +93,7 @@ internal fun DigitalReadout(
     controller: ComposableController,
     modifier: Modifier = Modifier,
     inputEnabled: Boolean = true,
+    parent: NavigationParent? = null,
 ) {
     controller.state.collectAsState(context = Dispatchers.Main).value
     val session = controller.sessionIdentity.collectAsState(context = Dispatchers.Main).value
@@ -112,6 +115,16 @@ internal fun DigitalReadout(
             onZero = if (zeroEnabled && session != null && system != null) {
                 { axis -> controller.requestZero(axis, system, session) }
             } else null,
+            onEdit = if (zeroEnabled && session != null && system != null && parent != null) {
+                { axis, displayed ->
+                    val initial = requireNotNull(axis.work)
+                    WorkCoordinateDialog(axis.label, system, displayed).open(parent) { value ->
+                        if (value != null) controller.requestCoordinate(
+                            axis.label, system, session, snapshot.commandEpoch, initial, value,
+                        )
+                    }
+                }
+            } else null,
         )
     }
 }
@@ -123,6 +136,7 @@ internal fun DigitalReadoutPanel(
     enabled: Boolean = false,
     onSelect: ((WorkCoordinateSystem) -> Unit)? = null,
     onZero: ((String) -> Unit)? = null,
+    onEdit: ((ReadoutAxis, String) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(6.dp)
     Column(
@@ -130,7 +144,7 @@ internal fun DigitalReadoutPanel(
     ) {
         ReadoutWarning(state.availability)
         val live = state.availability == ReadoutAvailability.Live
-        ReadoutContent(state, enabled && live, onSelect, onZero.takeIf { live })
+        ReadoutContent(state, enabled && live, onSelect, onZero.takeIf { live }, onEdit.takeIf { live })
     }
 }
 
@@ -159,6 +173,7 @@ private fun ReadoutContent(
     enabled: Boolean,
     onSelect: ((WorkCoordinateSystem) -> Unit)?,
     onZero: ((String) -> Unit)?,
+    onEdit: ((ReadoutAxis, String) -> Unit)?,
 ) {
     val showReadings = state.availability == ReadoutAvailability.Live ||
         state.availability == ReadoutAvailability.Stale
@@ -218,7 +233,7 @@ private fun ReadoutContent(
                                         start = if (index == 0) 0.dp else readoutPadding,
                                         end = if (columns == 2 && index == 0) readoutPadding else 0.dp,
                                     ),
-                                    onZero,
+                                    onZero, onEdit,
                                 )
                             }
                             if (row.size < columns) {
@@ -344,6 +359,7 @@ private fun AxisCoordinates(
     decimals: Int,
     modifier: Modifier,
     onZero: ((String) -> Unit)?,
+    onEdit: ((ReadoutAxis, String) -> Unit)?,
 ) {
     Row(
         modifier,
@@ -356,7 +372,10 @@ private fun AxisCoordinates(
             onZero?.invoke(axis.label)
         }
         val sample = if (decimals == 4) "-000.0000" else "-000.000"
-        CoordinateText(work, sample, workColor, workSize, Modifier.weight(1.25f), FontWeight.Medium)
+        val edit = if (enabled && onEdit != null) {
+            Modifier.fillMaxHeight().clickable(role = Role.Button, onClickLabel = "Edit ${axis.label}") { onEdit(axis, work) }
+        } else Modifier
+        CoordinateText(work, sample, workColor, workSize, Modifier.weight(1.25f).then(edit), FontWeight.Medium)
         CoordinateText(machine, "($sample)", ShellColors.muted, machineSize, Modifier.weight(1f), FontWeight.Normal)
     }
 }
@@ -370,7 +389,7 @@ private fun CoordinateText(
     modifier: Modifier,
     weight: FontWeight,
 ) {
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterEnd) {
         val measurer = rememberTextMeasurer()
         val style = LocalTextStyle.current.copy(
             fontFamily = FontFamily.Monospace, fontWeight = weight, letterSpacing = 0.sp,
