@@ -16,9 +16,11 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -54,6 +56,7 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest.Axis
 
 @OptIn(ExperimentalTestApi::class)
@@ -177,7 +180,7 @@ class ManualModeTest {
             val console = onNodeWithTag("manual-mpg-console").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val lastStep = onNodeWithTag("manual-increment-10.0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(lastStep.right <= console.left && console.right <= dro.left)
-            assertTrue(console.bottom <= dro.bottom)
+            assertTrue(console.top >= dro.bottom)
             onNodeWithTag("manual-axis-X").assertIsSelected()
             onNodeWithTag("manual-axis-A").assertDoesNotExist()
             fixture.transport.drainWrites()
@@ -186,13 +189,37 @@ class ManualModeTest {
             onNodeWithTag("manual-increment-0.01").performClick().assertIsSelected()
             assertTrue(fixture.transport.drainWrites().all { it == "?" || it == "\u0087" })
             val wheel = onNodeWithTag("manual-mpg").assertIsDisplayed().assertIsEnabled()
+            val workspace = onNodeWithTag("manual-workspace").fetchSemanticsNode().boundsInRoot
+            val dial = wheel.fetchSemanticsNode().boundsInRoot
+            assertEquals(dial.width, dial.height)
+            assertTrue(dial.width >= 307f)
+            val margin = minOf(60f, (workspace.bottom - dro.bottom - 307f) / 2)
+            assertEquals(margin, dial.top - dro.bottom, 1f)
+            assertEquals(margin, workspace.bottom - dial.bottom, 1f)
+            assertEquals(maxOf(12f, margin), workspace.right - dial.right, 1f)
             screenshot("manual-connected")
             val plus = onNodeWithTag("manual-increment-plus")
             val minus = onNodeWithTag("manual-increment-minus")
             val value = onNodeWithTag("manual-increment-value")
+            val fieldHeight = value.fetchSemanticsNode().boundsInRoot.height
+            assertEquals(fieldHeight, minus.fetchSemanticsNode().boundsInRoot.height)
+            assertEquals(fieldHeight, plus.fetchSemanticsNode().boundsInRoot.height)
+            val unit = extended.height
+            val stop = onNodeWithText("Stop").fetchSemanticsNode().boundsInRoot
+            val right = onNodeWithText("→ X+").fetchSemanticsNode().boundsInRoot
+            val up = onNodeWithText("↑ Y+").fetchSemanticsNode().boundsInRoot
+            val z = onNodeWithText("↑ Z+").fetchSemanticsNode().boundsInRoot
+            for (bounds in listOf(stop, right, up, z, plus.fetchSemanticsNode().boundsInRoot, minus.fetchSemanticsNode().boundsInRoot)) {
+                assertTrue(bounds.width >= unit && bounds.height >= unit)
+            }
+            assertEquals(unit * 0.3f, right.left - stop.right, 0.5f)
+            assertEquals(unit * 0.3f, stop.top - up.bottom, 0.5f)
+            assertEquals(unit * 0.6f, z.left - right.right, 0.5f)
             val firstStep = onNodeWithTag("manual-increment-0.001").fetchSemanticsNode().boundsInRoot
             assertEquals(firstStep.left, minus.fetchSemanticsNode().boundsInRoot.left)
             assertEquals(lastStep.right, plus.fetchSemanticsNode().boundsInRoot.right)
+            assertEquals(firstStep.left, onNodeWithText("← X−").fetchSemanticsNode().boundsInRoot.left)
+            assertEquals(lastStep.right, z.right)
             for (step in listOf("0.02", "0.05", "0.1", "0.2", "0.5")) {
                 plus.performClick()
                 value.assertTextContains(step)
@@ -254,6 +281,57 @@ class ManualModeTest {
     }
 
     @Test
+    fun `Direction buttons select the wheel axis and request single signed steps`() = runAtScreenshotSizes(capture = false) { _ ->
+        ManualJogFixture().use { fixture ->
+            val jogging = fixture.jogging
+            val stack = ScreenStack(ManualMode(fixture.windowController))
+            setContent {
+                fixture.windowController.observeState()
+                AppShell(ShellState.startup(), { stack }) { ScreenStackHost(stack) }
+            }
+            onNodeWithText("↑ Y+").assertIsNotEnabled()
+            onNodeWithText("Stop").assertIsNotEnabled()
+            fixture.connect()
+            runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
+            waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
+            onNodeWithTag("manual-increment-0.1").performClick()
+            for ((label, step) in listOf(
+                "↑ Y+" to (Axis.Y to 0.1f), "↓ Y−" to (Axis.Y to -0.1f),
+                "← X−" to (Axis.X to -0.1f), "→ X+" to (Axis.X to 0.1f),
+                "↑ Z+" to (Axis.Z to 0.1f), "↓ Z−" to (Axis.Z to -0.1f),
+            )) {
+                onNodeWithText(label).assertIsDisplayed().performClick()
+                onNodeWithTag("manual-axis-${step.first}").assertIsSelected()
+                runOnIdle {
+                    assertEquals(step, jogging.steps.single())
+                    jogging.steps.clear()
+                    assertEquals(step.first, jogging.axis)
+                    assertEquals(0.1f, jogging.stepLength)
+                }
+            }
+            runOnIdle { jogging.enabled = false }
+            onNodeWithText("↑ Y+").assertIsNotEnabled()
+            val stop = onNodeWithText("Stop").assertIsNotEnabled()
+            // A submitted step can be active before the first Jog report.
+            runOnIdle {
+                assertTrue(fixture.owner.state.value.inState(ControllerStateType.IDLE))
+                jogging.jogging.value = true
+            }
+            waitUntilExactlyOneExists(hasText("Stop") and isEnabled(), timeoutMillis = 5_000)
+            stop.performClick()
+            runOnIdle {
+                assertEquals(1, jogging.cancels)
+                jogging.jogging.value = false
+            }
+            fixture.transport.autoStatus = false
+            runBlocking { fixture.transport.emit("<Run>\n") }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.inState(ControllerStateType.RUN) }
+            stop.assertIsNotEnabled().performTouchInput { click(center) }
+            runOnIdle { assertEquals(1, jogging.cancels) }
+        }
+    }
+
+    @Test
     fun `Manual applies jog settings before forwarding signed wheel ticks`() = runAtScreenshotSizes(capture = false) { _ ->
         ManualJogFixture().use { fixture ->
             val jogging = fixture.jogging.apply { axis = Axis.Z }
@@ -294,9 +372,13 @@ class ManualModeTest {
                 assertEquals(0, jogging.cancels)
             }
 
+            runOnIdle { jogging.jogging.value = true }
+            waitUntilExactlyOneExists(hasText("Stop") and isEnabled(), timeoutMillis = 5_000)
             wheel.performTouchInput { down(0, center + Offset(60f, 0f)) }
+            onNodeWithText("Stop").assertIsNotEnabled()
             y.assertIsNotEnabled()
             step.assertIsNotEnabled()
+            onNodeWithText("↑ Y+").assertIsNotEnabled()
             runOnIdle { assertTrue(jogging.pulses.isEmpty()) }
             wheel.performTouchInput {
                 down(1, yPosition)
@@ -337,7 +419,7 @@ class ManualModeTest {
     }
 
     @Test
-    fun `Jog failures stay visible beside the controls and allow another gesture`() = runAtScreenshotSizes { screenshot ->
+    fun `Jog notifications leave Stop accessible and dismiss without jogging`() = runAtScreenshotSizes { screenshot ->
         ManualJogFixture().use { fixture ->
             val jogging = fixture.jogging
             setContent { CommanderApp(fixture.connection, fixture.settings) { emptyList() } }
@@ -352,6 +434,9 @@ class ManualModeTest {
             val initialDro = dro.fetchSemanticsNode().boundsInRoot
             val initialWheel = wheel.fetchSemanticsNode().boundsInRoot
             val initialConsole = console.fetchSemanticsNode().boundsInRoot
+            val stop = onNodeWithText("Stop")
+            val initialStop = stop.fetchSemanticsNode().boundsInRoot
+            val setup = onNodeWithText("Jog setup").fetchSemanticsNode().boundsInRoot
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
@@ -376,8 +461,14 @@ class ManualModeTest {
             rejected.assertIsDisplayed()
             onNodeWithText("Program").assertIsEnabled()
 
+            mainClock.advanceTimeBy(4_000)
+            runOnIdle {
+                jogging.failure.value = ControllerActionException(ControllerActionException.Reason.REJECTED, "error:15")
+            }
+            rejected.assertIsDisplayed()
+
             wheel.performTouchInput { down(center + Offset(60f, 0f)) }
-            waitUntilDoesNotExist(hasText(rejectedMessage), timeoutMillis = 5_000)
+            rejected.assertIsDisplayed()
             wheel.performTouchInput {
                 moveTo(center + Offset(60f, -48f))
                 up()
@@ -399,6 +490,24 @@ class ManualModeTest {
             wheel.assertIsEnabled()
             onNodeWithText("Program").assertIsEnabled()
             screenshot("manual-jog-cancel-unconfirmed")
+            assertEquals(initialStop, stop.fetchSemanticsNode().boundsInRoot)
+            assertTrue(error.bottom <= initialStop.top)
+            val increment = onNodeWithTag("manual-increment-value").fetchSemanticsNode().boundsInRoot
+            assertEquals(setup.left, error.left)
+            assertEquals(setup.top, error.top)
+            assertTrue(rejected.fetchSemanticsNode().boundsInRoot.bottom <= increment.top)
+            assertTrue(error.bottom <= rejected.fetchSemanticsNode().boundsInRoot.top)
+            onNodeWithText(unconfirmedMessage).performTouchInput {
+                click(center)
+            }
+            waitUntilDoesNotExist(hasText(unconfirmedMessage), timeoutMillis = 5_000)
+            runOnIdle { assertTrue(jogging.steps.isEmpty()) }
+            rejected.assertIsDisplayed()
+            // The original would have expired, but the repeated error refreshed its timer.
+            mainClock.advanceTimeBy(8_000)
+            rejected.assertIsDisplayed()
+            mainClock.advanceTimeBy(3_000)
+            rejected.assertDoesNotExist()
         }
     }
 
@@ -564,8 +673,12 @@ private class RecordingJogHandler : JogHandler {
         pulses += Triple(axis, stepLength, direction)
     }
 
-    override fun step(length: Float, axis: Axis, feedRate: Float, continuous: Boolean) =
-        error("The wheel must submit pulses")
+    val steps = mutableListOf<Pair<Axis, Float>>()
+
+    override fun step(length: Float, axis: Axis, feedRate: Float, continuous: Boolean) {
+        check(!continuous)
+        steps += axis to length
+    }
 
     override fun jogCancel() {
         cancels++

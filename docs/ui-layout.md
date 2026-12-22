@@ -59,9 +59,12 @@ Util provides the live Terminal and controller connection settings. Program
 provides the welcome screen, [file browser and program editor](programs-macros-tools.md#program-file-explorer).
 Manual shows the shared [digital readout](machine-operations.md#digital-readout-and-work-coordinates)
 in its upper-right workspace and exposes Home (F5), Unlock (F6) and Soft Reset
-(F7). The [virtual MPG wheel](virtual-mpg.md) sits below the readout.
+(F7). The [virtual MPG wheel](virtual-mpg.md) sits at the lower right.
+It targets 60 dp of clearance from the readout and the bottom and right
+workspace edges. The margins shrink to preserve a 307 dp diameter at the
+minimum window size, where the wheel aligns with the readout's right edge.
 
-To jog, select a confirmed X, Y or Z axis and an increment in millimetres in
+To jog with the wheel, select a confirmed X, Y or Z axis and an increment in millimetres in
 **Jog setup**, then drag the wheel. The axis choice belongs to the controller
 session. The increment belongs to the Manual workspace. The five shortcuts
 select powers of ten from 0.001 to 10 mm. The read-only field shows the active
@@ -70,17 +73,34 @@ those limits (for example, 0.01, 0.02, 0.05, 0.1 mm). The wheel requires a
 confirmed axis and an enabled [jog handler](machine-operations.md#jogging).
 Turning the wheel forwards signed ticks to the handler.
 
+Below Jog setup, the X/Y arrow cluster and Z pair use the same increment
+and feed as the wheel. Jog and increment adjustment buttons measure at least
+one [grid unit](layout-grid-unit.md) in each dimension. The jog buttons use
+0.3-unit gaps within each group and 0.6 units between groups.
+Each click or tap selects that axis for the wheel
+and requests one signed step. Holding a button does not repeat the step.
+Directions require a confirmed axis and an enabled handler. Outside wheel
+capture, the central **Stop** button is available while the handler reports
+[jog activity](machine-operations.md#jog-activity), including before the
+first Jog report. It rechecks activity and the session on activation
+because [Jog Cancel can discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
+It is not a program stop.
+
 During a wheel gesture, the axis and increment stay fixed and the
 [exclusive pointer input](screen-stack.md#exclusive-pointer-input) contract
-isolates the rest of the UI, including Reset. Releasing or interrupting a
+isolates the rest of the UI, including Stop and Reset. Releasing or interrupting a
 gesture that submitted pulses requests Jog Cancel. Ordinary input resumes
-immediately while cancellation is processed. The latest jog failure appears
-below the setup controls and debug console and stays visible until the next
-wheel gesture. Long messages wrap within this area so the readout and wheel
-keep their size and position.
+immediately while cancellation is processed.
 
-The MPG debug console sits between Jog setup and the readout, leaving the
-lower-left workspace free. It shows the latest 500 emitted pulses, numbered
+Jog failures stack over Jog setup
+below the logo, newest first. Each notification fades out after 10 seconds.
+Consecutive identical messages share one notification and restart its timer.
+Tap it to dismiss it early without activating a covered button.
+Scroll the stack to read older messages. The direction buttons and Stop stay clear.
+
+The increment controls span the same width as the jog buttons below them.
+The MPG debug console sits between the jog buttons and the wheel.
+It shows the latest 500 emitted pulses, numbered
 from 0001 per session. Each line marks clockwise travel with
 `>` and counterclockwise travel with `<`. Manual plays a short synthesized
 click for each pulse in either direction. Manual prepares the mixer during
