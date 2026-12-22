@@ -455,7 +455,7 @@ class DefaultController(
             current = connection ?: return@withContext
             current.phase = ConnectionPhase.CLOSING
             currentSession.value = null
-            jogHandler.stopInput()
+            jogHandler.stopJogging()
             active.value
         }
         operation?.interrupt("Controller session closed")
