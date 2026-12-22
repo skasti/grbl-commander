@@ -97,7 +97,9 @@ $env:GRBLHAL_SIMULATOR = 'C:\path\to\grblHal_sim.exe'
 
 The core tests exercise single-axis displacement, incremental wheel pulses, continuous jogging with
 explicit cancellation and automatic cancellation on pulse inactivity through
-`Controller.jogging`. The cancellation scenarios request 600 mm/min.
+`Controller.jogging`. The cancellation scenarios request 30 mm/min, matching
+the infrastructure TCP cancellation test. At 600 mm/min the pinned Linux
+simulator can report Jog beyond the one-second confirmation window.
 Local builds can differ from the pinned Linux build in timing and enabled
 features. The [hard-limit recovery test](grbl-alarms.md#verification-coverage)
 runs only on Linux. It toggles the simulated X limit through piped stdin.
@@ -125,7 +127,8 @@ TCP to confirm that the units changed from G21 to G20 after M6. Terminal
 tests submit T1 M6, wait for the command to retire and exercise F1 Cycle Start
 and F7 Abort separately. Both paths must restore Terminal and reach Idle.
 
-Linux CI runs the infrastructure and desktop tasks in the simulator job.
+Linux CI runs the infrastructure, core and desktop simulator tasks and
+uploads their HTML reports and XML results in `grblhal-simulator-test-reports`.
 Physical serial ports,
 virtual-PTY simulator integration and controller hardware are outside the
 automated coverage.

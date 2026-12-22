@@ -20,7 +20,8 @@ import org.junit.jupiter.api.io.TempDir
 class JogHandlerSimulatorTest {
     @TempDir lateinit var directory: Path
     private val pulseInterval = 25.milliseconds
-    private val cancelTestFeed = 600f
+    // Match the TCP cancellation test so simulated deceleration fits the confirmation window.
+    private val cancelTestFeed = 30f
 
     private fun scenario(test: suspend Controller.() -> Unit) = runBlocking<Unit> {
         Simulator(directory).use { simulator ->
@@ -47,8 +48,10 @@ class JogHandlerSimulatorTest {
     @Test fun `single step moves only X and returns to Idle`() = scenario {
         val start = assertNotNull(queryStatus().machinePosition)
         jogging.step(length = 1f, feedRate = 120f)
+        assertTrue(jogging.jogging.value)
         state.first { it.status?.executionState == "Jog" }
         state.first { it.status?.executionState == "Idle" }
+        jogging.jogging.first { !it }
         val end = assertNotNull(queryStatus().machinePosition)
         assertEquals(1.0, end.first() - start.first(), 0.001)
         assertEquals(start.drop(1), end.drop(1))
@@ -93,6 +96,7 @@ class JogHandlerSimulatorTest {
 
     private suspend fun Controller.awaitCancellation() {
         while ("0x85" !in sent()) delay(pulseInterval)
+        jogging.jogging.first { !it }
         val sequence = state.value.reportSequence
         state.first {
             it.reportSequence > sequence && it.status?.executionState == "Idle" && it.normalCommandsSynchronized

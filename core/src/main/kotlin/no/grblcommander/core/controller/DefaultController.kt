@@ -41,12 +41,12 @@ class DefaultController(
     private val scope = CoroutineScope(parent.coroutineContext + owner)
     private val gate = Any()
     private val lifecycle = Mutex()
+    private val currentSession = MutableStateFlow<MachineSession?>(null)
     private val machine = MutableStateFlow(MachineSnapshot())
     override val state = machine.asStateFlow()
     override val firmwareInfo: FirmwareInfo
         get() = synchronized(gate) {
-            connection?.takeUnless { it.phase == ConnectionPhase.CLOSING }?.session?.firmwareInfo
-                ?: FirmwareInfo.NotQueried
+            currentSession.value?.firmwareInfo ?: FirmwareInfo.NotQueried
         }
 
     private val active = MutableStateFlow<Operation?>(null)
@@ -139,6 +139,7 @@ class DefaultController(
                 }
                 val entry = Connection(next, history.Source(next, sessionId, scope))
                 connection = entry
+                currentSession.value = next
                 machine.value = MachineSnapshot(connection = MachineSnapshot.Connection.CONNECTING)
                 entry.handshake = scope.async(start = CoroutineStart.LAZY) {
                     next.connect()
@@ -245,7 +246,7 @@ class DefaultController(
         }
     }
 
-    private val jogHandler = DefaultJogHandler(scope, gate, session = { connection?.session })
+    private val jogHandler = DefaultJogHandler(scope, gate, currentSession)
     override val jogging: JogHandler get() = jogHandler
 
     override val home: ControllerAction = CommandAction(this, "\$H") {
@@ -453,6 +454,7 @@ class DefaultController(
         val operation = synchronized(gate) {
             current = connection ?: return@withContext
             current.phase = ConnectionPhase.CLOSING
+            currentSession.value = null
             jogHandler.stopInput()
             active.value
         }

@@ -12,13 +12,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest
 import no.grblcommander.machine.session.MachineSession
+import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeOutcome
 
 private val segmentDuration = 200.milliseconds
@@ -29,7 +32,7 @@ private const val MAX_PENDING_PULSES = 5
 internal class DefaultJogHandler(
     private val scope: CoroutineScope,
     private val gate: Any,
-    private val session: () -> MachineSession?,
+    private val session: StateFlow<MachineSession?>,
     clock: TimeSource = TimeSource.Monotonic,
 ) : JogHandler {
     private class PulseSeries(val target: MachineSession, val epoch: Long, val request: JogRequest)
@@ -45,9 +48,64 @@ internal class DefaultJogHandler(
     private val error = MutableStateFlow<ControllerActionException?>(null)
     override val failure = error.asStateFlow()
 
+    private val active = MutableStateFlow(false)
+    override val jogging = active.asStateFlow()
+
+    // Guarded by gate. Several callers can be waiting for the session's serialized jog writer.
+    private val awaitingReply = mutableSetOf<Long>()
+    private var activitySession: MachineSession? = null
+    private var lastMove = 0L
+    private var reportBoundary = -1L
+
+    init {
+        scope.launch {
+            try {
+                session.collectLatest { target ->
+                    if (target == null) {
+                        synchronized(gate) { updateActivity() }
+                    } else {
+                        target.state.collect { synchronized(gate) { updateActivity() } }
+                    }
+                }
+            } finally {
+                // Controller shutdown may cancel collection before the null session is delivered.
+                synchronized(gate) { clearActivity() }
+            }
+        }
+    }
+
+    private fun clearActivity() {
+        activitySession = null
+        awaitingReply.clear()
+        reportBoundary = -1L
+        active.value = false
+    }
+
+    // A submission can reach the gate before collectLatest has switched sessions.
+    private fun updateActivity(confirmedCancel: Boolean = false) {
+        val target = session.value
+        if (target == null) return clearActivity()
+        if (activitySession !== target) {
+            clearActivity()
+            activitySession = target
+        }
+        val snapshot = target.state.value
+        if (snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
+            awaitingReply.clear()
+            reportBoundary = snapshot.reportSequence
+            active.value = false
+            return
+        }
+        if (snapshot.status != null && snapshot.reportSequence > reportBoundary && awaitingReply.isEmpty()) {
+            active.value = snapshot.inState(ControllerStateType.JOG)
+        } else if (confirmedCancel) {
+            active.value = false
+        }
+    }
+
     override val enabled: Boolean
         get() = synchronized(gate) {
-            session()?.state?.value?.inState(
+            session.value?.state?.value?.inState(
                 ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL,
             ) == true
         }
@@ -145,7 +203,7 @@ internal class DefaultJogHandler(
                     // Admit the cancel before cancelling a pending jog can retire its epoch.
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         error.value = ControllerActionException.from(
-                            source.target.jogCancel(source.epoch, cancelConfirmationTimeout)
+                            cancelMoves(source.target, source.epoch)
                         )
                     }
                     stopJogging()
@@ -161,21 +219,44 @@ internal class DefaultJogHandler(
         JogRequest(axis, length.toString().toDouble(), feed.toString().toDouble())
 
     private fun inputSession(): MachineSession? {
-        if (enabled) return session()
+        if (enabled) return session.value
         stopInput()
         error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
         return null
     }
 
-    private suspend fun sendMove(target: MachineSession, move: JogRequest, epoch: Long): ControllerActionException? =
-        try {
+    private suspend fun sendMove(target: MachineSession, move: JogRequest, epoch: Long): ControllerActionException? {
+        val id = synchronized(gate) {
+            if (target !== session.value || epoch != target.normalCommandEpoch) {
+                return ControllerActionException(Reason.NOT_SENT, "Jog session changed")
+            }
+            updateActivity()
+            val moveId = ++lastMove
+            awaitingReply.add(moveId)
+            reportBoundary = maxOf(reportBoundary, target.state.value.reportSequence)
+            active.value = true
+            moveId
+        }
+        var sequence: Long? = null
+        return try {
             val reply = target.jog(move, expectedEpoch = epoch)
+            sequence = reply.reportSequence
             if (reply.accepted) null else ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             ControllerActionException(Reason.UNCONFIRMED, failure.message ?: "Jog interrupted", failure)
+        } finally {
+            synchronized(gate) {
+                // Abandoning a transmitted line can change the epoch. Its pre-cancel Idle
+                // report still predates completion, so record the boundary in either epoch.
+                if (awaitingReply.remove(id) && target === session.value) {
+                    reportBoundary = maxOf(reportBoundary, sequence ?: target.state.value.reportSequence)
+                    updateActivity()
+                }
+            }
         }
+    }
 
     private fun dispatch(
         target: MachineSession,
@@ -213,10 +294,23 @@ internal class DefaultJogHandler(
     suspend fun cancel(): RealtimeOutcome {
         val target = synchronized(gate) {
             stopJogging()
-            session()
+            session.value
         }
-        return target?.jogCancel(confirmationTimeout = cancelConfirmationTimeout)
+        return target?.let { cancelMoves(it, it.normalCommandEpoch) }
             ?: RealtimeOutcome.Unavailable("No controller connected")
+    }
+
+    private suspend fun cancelMoves(target: MachineSession, epoch: Long): RealtimeOutcome {
+        val through = synchronized(gate) { lastMove }
+        val result = target.jogCancel(epoch, cancelConfirmationTimeout)
+        if (result is RealtimeOutcome.Success) synchronized(gate) {
+            if (target === session.value) {
+                awaitingReply.removeAll { it <= through }
+                if (lastMove == through) reportBoundary = maxOf(reportBoundary, result.reportSequence)
+                updateActivity(confirmedCancel = lastMove == through)
+            }
+        }
+        return result
     }
 
     private fun stopJogging() {

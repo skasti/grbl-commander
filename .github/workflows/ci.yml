@@ -147,8 +147,10 @@ jobs:
           gradle-version: "9.8.2"
       - name: Build pinned upstream simulator
         run: bash scripts/build-grblhal-simulator.sh
-      - name: Test TCP communication and headless Program mode against simulator
-        run: gradle :infrastructure:simulatorTest :app-desktop:simulatorTest -PgrblhalSimulator="$PWD/build/grblhal-simulator/build/grblHAL_sim" --no-daemon --stacktrace
+      - name: Test infrastructure, core and desktop against the simulator
+        run: >-
+          gradle :infrastructure:simulatorTest :core:simulatorTest :app-desktop:simulatorTest
+          -PgrblhalSimulator="$PWD/build/grblhal-simulator/build/grblHAL_sim" --no-daemon --stacktrace
       - name: Upload simulator test reports
         if: always()
         uses: actions/upload-artifact@v6
@@ -157,6 +159,8 @@ jobs:
           path: |
             infrastructure/build/reports/tests/simulatorTest/
             infrastructure/build/test-results/simulatorTest/
+            core/build/reports/tests/simulatorTest/
+            core/build/test-results/simulatorTest/
             app-desktop/build/reports/tests/simulatorTest/
             app-desktop/build/test-results/simulatorTest/
           if-no-files-found: ignore
