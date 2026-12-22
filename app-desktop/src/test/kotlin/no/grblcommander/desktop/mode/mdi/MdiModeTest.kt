@@ -66,7 +66,16 @@ class MdiModeTest {
             input.assertTextContains("13.7")
             onNodeWithTag("softkey-R1").performClick()
             input.assertTextContains("6.85")
+            val field = input.fetchSemanticsNode().boundsInRoot
+            val firstKey = onNodeWithTag("keypad-NUM-0")
+            val enter = onNodeWithTag("keypad-NUM-15").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val first = firstKey.fetchSemanticsNode().boundsInRoot
+            assertTrue(field.bottom < first.top)
+            assertEquals(field.left, first.left)
+            assertEquals(field.right, enter.right)
             screenshot("dro-coordinate-half")
+            firstKey.performClick()
+            input.assertTextContains("7")
             onNodeWithTag("softkey-F8").performClick()
             onNode(work).performClick()
             input.performTextReplacement("1X2")

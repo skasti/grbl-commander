@@ -1,10 +1,7 @@
 package no.grblcommander.desktop.ui.components.dialogs
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,15 +13,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
+import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps
 import no.grblcommander.desktop.ui.components.controls.KeypadLayout
-import no.grblcommander.desktop.ui.components.controls.KeypadPanel
 import no.grblcommander.desktop.ui.components.controls.editWithKeypad
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
@@ -44,8 +43,7 @@ internal class WorkCoordinateDialog(
     private val system: WorkCoordinateSystem,
     initial: String,
 ) : Screen<BigDecimal?>(null) {
-    private val original = initial.toBigDecimal().stripTrailingZeros().toPlainString()
-    private var input by mutableStateOf(selected(original))
+    private var input by mutableStateOf(selected(initial.toBigDecimal().stripTrailingZeros().toPlainString()))
     private val number: BigDecimal?
         get() = input.text.takeIf { decimal.matches(it) && it.count(Char::isDigit) <= 9 }
             ?.replace(',', '.')?.toBigDecimalOrNull()
@@ -72,26 +70,19 @@ internal class WorkCoordinateDialog(
     @Composable override fun Content() {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
-        BaseDialog("Set ${system.code} $axis") {
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Current $axis   $original")
-                    OutlinedTextField(
-                        input, { input = it }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("coordinate-input"),
-                        label = { Text("New work position") },
-                        isError = number == null,
-                        supportingText = { if (number == null) Text("Enter a number with up to 9 digits.") },
-                    )
-                    Text("R1 halves the value. Press OK to set the position without moving the machine.")
-                }
-                val unit = LocalGridUnit.current
-                KeypadPanel(
-                    remember { listOf(KeyClusterState(coordinateKeys)) },
-                    onAction = { editWithKeypad(input, it, { value -> input = value }, ::applyValue) },
-                    modifier = Modifier.size(unit * 5.5f, unit * 5f),
-                )
-            }
+        val width = with(LocalDensity.current) { coordinateKeys.widthInPixels(LocalGridUnit.current.roundToPx()).toDp() }
+        BaseDialog("Set ${system.code} $axis", maxPanelWidth = width + 48.dp) {
+            OutlinedTextField(
+                input, { input = it }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("coordinate-input"),
+                textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.End),
+                label = { Text(if (number == null) "Enter up to 9 digits" else "Work position") },
+                isError = number == null,
+            )
+            KeyCluster(
+                remember { KeyClusterState(coordinateKeys) },
+                onAction = { editWithKeypad(input, it, { value -> input = value }, ::applyValue) },
+            )
         }
     }
 }
