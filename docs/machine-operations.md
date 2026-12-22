@@ -46,6 +46,11 @@ deadline.
 
 ### Jog activity
 
+`DefaultController` publishes the current machine session to the jog handler.
+`DefaultJogHandler` subscribes directly to that session's state and switches
+subscriptions when the session changes. It reads the current session at
+submission time even if the subscription switch is still pending.
+
 `JogHandler.jogging` is a read-only `StateFlow<Boolean>` that starts false.
 It becomes true when the handler submits a move to the session or observes
 Jog. A pulse still in the input queue does not count as a submitted move.

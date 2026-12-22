@@ -12,7 +12,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.ControllerActionException.Reason
@@ -30,7 +32,7 @@ private const val MAX_PENDING_PULSES = 5
 internal class DefaultJogHandler(
     private val scope: CoroutineScope,
     private val gate: Any,
-    private val session: () -> MachineSession?,
+    private val session: StateFlow<MachineSession?>,
     clock: TimeSource = TimeSource.Monotonic,
 ) : JogHandler {
     private class PulseSeries(val target: MachineSession, val epoch: Long, val request: JogRequest)
@@ -51,16 +53,47 @@ internal class DefaultJogHandler(
 
     // Guarded by gate. Several callers can be waiting for the session's serialized jog writer.
     private val awaitingReply = mutableSetOf<Long>()
+    private var activitySession: MachineSession? = null
     private var lastMove = 0L
     private var activityEpoch = -1L
     private var reportBoundary = -1L
 
-    /** Called under the controller gate. Read the latest state even if collection was delayed. */
-    fun observeSession(confirmedCancel: Boolean = false) {
-        val snapshot = session()?.state?.value
-        if (snapshot == null || snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
+    init {
+        scope.launch {
+            try {
+                session.collectLatest { target ->
+                    if (target == null) {
+                        synchronized(gate) { updateActivity() }
+                    } else {
+                        target.state.collect { synchronized(gate) { updateActivity() } }
+                    }
+                }
+            } finally {
+                // Controller shutdown may cancel collection before the null session is delivered.
+                synchronized(gate) { clearActivity() }
+            }
+        }
+    }
+
+    private fun clearActivity() {
+        activitySession = null
+        awaitingReply.clear()
+        reportBoundary = -1L
+        active.value = false
+    }
+
+    // A submission can reach the gate before collectLatest has switched sessions.
+    private fun updateActivity(confirmedCancel: Boolean = false) {
+        val target = session.value
+        if (target == null) return clearActivity()
+        if (activitySession !== target) {
+            clearActivity()
+            activitySession = target
+        }
+        val snapshot = target.state.value
+        if (snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
             awaitingReply.clear()
-            reportBoundary = snapshot?.reportSequence ?: -1L
+            reportBoundary = snapshot.reportSequence
             active.value = false
             return
         }
@@ -77,7 +110,7 @@ internal class DefaultJogHandler(
 
     override val enabled: Boolean
         get() = synchronized(gate) {
-            session()?.state?.value?.inState(
+            session.value?.state?.value?.inState(
                 ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL,
             ) == true
         }
@@ -191,7 +224,7 @@ internal class DefaultJogHandler(
         JogRequest(axis, length.toString().toDouble(), feed.toString().toDouble())
 
     private fun inputSession(): MachineSession? {
-        if (enabled) return session()
+        if (enabled) return session.value
         stopInput()
         error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
         return null
@@ -199,10 +232,10 @@ internal class DefaultJogHandler(
 
     private suspend fun sendMove(target: MachineSession, move: JogRequest, epoch: Long): ControllerActionException? {
         val id = synchronized(gate) {
-            if (target !== session() || epoch != target.normalCommandEpoch) {
+            if (target !== session.value || epoch != target.normalCommandEpoch) {
                 return ControllerActionException(Reason.NOT_SENT, "Jog session changed")
             }
-            observeSession()
+            updateActivity()
             val moveId = ++lastMove
             awaitingReply.add(moveId)
             reportBoundary = maxOf(reportBoundary, target.state.value.reportSequence)
@@ -220,9 +253,9 @@ internal class DefaultJogHandler(
             ControllerActionException(Reason.UNCONFIRMED, failure.message ?: "Jog interrupted", failure)
         } finally {
             synchronized(gate) {
-                if (awaitingReply.remove(id) && target === session() && epoch == target.normalCommandEpoch) {
+                if (awaitingReply.remove(id) && target === session.value && epoch == target.normalCommandEpoch) {
                     reportBoundary = maxOf(reportBoundary, sequence ?: target.state.value.reportSequence)
-                    observeSession()
+                    updateActivity()
                 }
             }
         }
@@ -264,7 +297,7 @@ internal class DefaultJogHandler(
     suspend fun cancel(): RealtimeOutcome {
         val target = synchronized(gate) {
             stopJogging()
-            session()
+            session.value
         }
         return target?.let { cancelMoves(it, it.normalCommandEpoch) }
             ?: RealtimeOutcome.Unavailable("No controller connected")
@@ -274,10 +307,10 @@ internal class DefaultJogHandler(
         val through = synchronized(gate) { lastMove }
         val result = target.jogCancel(epoch, cancelConfirmationTimeout)
         if (result is RealtimeOutcome.Success) synchronized(gate) {
-            if (target === session()) {
+            if (target === session.value) {
                 awaitingReply.removeAll { it <= through }
                 if (lastMove == through) reportBoundary = maxOf(reportBoundary, result.reportSequence)
-                observeSession(confirmedCancel = lastMove == through)
+                updateActivity(confirmedCancel = lastMove == through)
             }
         }
         return result

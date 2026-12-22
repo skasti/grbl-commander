@@ -105,11 +105,38 @@ class JogHandlerTest {
         val session = Session()
         try {
             controller.connect(session)
-            val handler = DefaultJogHandler(backgroundScope, Any(), { session }, testScheduler.timeSource)
+            val handler = DefaultJogHandler(backgroundScope, Any(), MutableStateFlow(session), testScheduler.timeSource)
             block(controller, session, handler)
         } finally {
             controller.close()
         }
+    }
+
+    @Test fun `handler follows session replacements even when submission precedes subscription`() = runTest {
+        val first = Session().apply { report("Jog") }
+        val sessions = MutableStateFlow<MachineSession?>(first)
+        val handler = DefaultJogHandler(backgroundScope, Any(), sessions)
+        runCurrent()
+        assertTrue(handler.jogging.value)
+
+        val replacement = Session().apply { report() }
+        sessions.value = replacement
+        handler.step()
+        runCurrent()
+        assertTrue(handler.jogging.value)
+        replacement.report()
+        runCurrent()
+        assertFalse(handler.jogging.value)
+
+        first.report("Jog")
+        runCurrent()
+        assertFalse(handler.jogging.value)
+        replacement.report("Jog")
+        runCurrent()
+        assertTrue(handler.jogging.value)
+        sessions.value = null
+        runCurrent()
+        assertFalse(handler.jogging.value)
     }
 
     @Test fun `activity follows observed motion and retires with the session`() = scenario { c, s, _ ->
