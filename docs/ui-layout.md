@@ -86,11 +86,10 @@ During a wheel gesture, the axis and increment stay fixed and the
 [exclusive pointer input](screen-stack.md#exclusive-pointer-input) contract
 isolates the rest of the UI, including Reset. Releasing or interrupting a
 gesture that submitted pulses requests Jog Cancel. Ordinary input resumes
-immediately while cancellation is processed. The latest jog failure appears
-as a translucent notification over the upper jog buttons. It leaves Stop
-accessible and keeps the controls in place. Tap the notification to dismiss
-it without activating a covered button. Starting a wheel gesture or requesting
-a direction also clears it.
+immediately while cancellation is processed. Jog failures stack below the
+increment field, newest first. Each translucent notification fades out after
+30 seconds. Tap it to dismiss it early without activating a covered button.
+Scroll the stack to read older messages. Stop remains clear of the stack.
 
 The increment controls span the same width as the jog buttons below them.
 The MPG debug console sits between the jog buttons and the wheel.

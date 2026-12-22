@@ -442,7 +442,7 @@ class ManualModeTest {
             onNodeWithText("Program").assertIsEnabled()
 
             wheel.performTouchInput { down(center + Offset(60f, 0f)) }
-            waitUntilDoesNotExist(hasText(rejectedMessage), timeoutMillis = 5_000)
+            rejected.assertIsDisplayed()
             wheel.performTouchInput {
                 moveTo(center + Offset(60f, -48f))
                 up()
@@ -466,10 +466,19 @@ class ManualModeTest {
             screenshot("manual-jog-cancel-unconfirmed")
             assertEquals(initialStop, stop.assertIsEnabled().fetchSemanticsNode().boundsInRoot)
             assertTrue(error.bottom <= initialStop.top)
-            assertTrue(error.overlaps(up))
-            onNodeWithText(unconfirmedMessage).performTouchInput { click(up.center - error.topLeft) }
+            val increment = onNodeWithTag("manual-increment-value").fetchSemanticsNode().boundsInRoot
+            assertTrue(error.top >= increment.bottom)
+            assertTrue(error.bottom <= rejected.fetchSemanticsNode().boundsInRoot.top)
+            onNodeWithText(unconfirmedMessage).performTouchInput {
+                click(if (error.contains(up.center)) up.center - error.topLeft else center)
+            }
             waitUntilDoesNotExist(hasText(unconfirmedMessage), timeoutMillis = 5_000)
             runOnIdle { assertTrue(jogging.steps.isEmpty()) }
+            rejected.assertIsDisplayed()
+            mainClock.advanceTimeBy(28_000)
+            rejected.assertIsDisplayed()
+            mainClock.advanceTimeBy(3_000)
+            rejected.assertDoesNotExist()
         }
     }
 

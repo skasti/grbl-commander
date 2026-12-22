@@ -1,5 +1,7 @@
 package no.grblcommander.desktop.mode.manual
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -54,7 +57,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import no.grblcommander.desktop.ui.ComposableController
@@ -144,20 +149,26 @@ private fun IncrementButton(increase: Boolean, onClick: () -> Unit, enabled: Boo
 }
 
 @Composable
-private fun JogNotification(message: String, onDismiss: () -> Unit, modifier: Modifier) {
+private fun JogNotification(message: String, onDismiss: () -> Unit) {
+    val opacity = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        delay(30.seconds)
+        opacity.animateTo(0f, tween())
+        onDismiss()
+    }
     Surface(
-        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth().alpha(opacity.value).semantics { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.medium,
         color = Color(0xD94B4B50),
         contentColor = Color.White,
     ) {
         Row(
             Modifier.clickable(onClickLabel = "Dismiss jog error", onClick = onDismiss)
-                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                .heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(message, Modifier.weight(1f).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
+            Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             Text("×", style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -171,8 +182,8 @@ private fun JogButtons(
     axes: List<String>,
     enabled: Boolean,
     stopEnabled: Boolean,
-    error: String?,
-    onDismissError: () -> Unit,
+    errors: List<ControllerActionFailure>,
+    onDismissError: (ControllerActionFailure) -> Unit,
     onStop: () -> Unit,
     onStep: (Axis, Int) -> Unit,
 ) {
@@ -212,12 +223,22 @@ private fun JogButtons(
                 direction(Axis.Z, -1, "↓")
             }
         }
-        if (error != null) {
-            // Leave the Stop row accessible even when the message wraps.
-            JogNotification(
-                error, onDismissError,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = (maxHeight + keyHeight) / 2 + gap),
-            )
+        if (errors.isNotEmpty()) {
+            val scroll = rememberScrollState()
+            LaunchedEffect(errors.first()) { scroll.scrollTo(0) }
+            // Keep Stop accessible and compose even offscreen notifications so their timers run.
+            Column(
+                Modifier.align(Alignment.TopCenter)
+                    .heightIn(max = (maxHeight - keyHeight) / 2 - gap / 2)
+                    .verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                errors.forEach { error ->
+                    key(error) {
+                        JogNotification(error.message) { onDismissError(error) }
+                    }
+                }
+            }
         }
     }
 }
@@ -260,11 +281,11 @@ internal class ManualMode(
     override fun Content() {
         val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
         val session by controller.sessionIdentity.collectAsState(context = Dispatchers.Main)
-        var lastJogError by remember { mutableStateOf<String?>(null) }
+        val jogErrors = remember { mutableStateListOf<ControllerActionFailure>() }
         LaunchedEffect(jogging) {
             withContext(Dispatchers.Main) {
                 jogging.failure.filterNotNull().collect { failure ->
-                    lastJogError = ControllerActionFailure("Jogging", failure).message
+                    jogErrors.add(0, ControllerActionFailure("Jogging", failure))
                 }
             }
         }
@@ -405,8 +426,8 @@ internal class ManualMode(
                             axes = axes,
                             enabled = jogAvailable && exclusivePointer == null,
                             stopEnabled = snapshot.connection == Connection.CONNECTED && exclusivePointer == null,
-                            error = lastJogError,
-                            onDismissError = { lastJogError = null },
+                            errors = jogErrors,
+                            onDismissError = { jogErrors.remove(it) },
                             onStop = {
                                 if (exclusivePointer == null) jogging.jogCancel()
                             },
@@ -415,7 +436,6 @@ internal class ManualMode(
                                 snapshot.commandEpoch == controller.state.value.commandEpoch &&
                                 axis.name in controller.firmwareInfo.axes
                             ) {
-                                lastJogError = null
                                 requestedAxis = axis.name
                                 jogging.axis = axis
                                 jogging.step(length = sign * incrementMm, axis = axis)
@@ -456,7 +476,6 @@ internal class ManualMode(
                                     if (pointer == null) {
                                         endMpgGesture()
                                     } else if (selectedAxis != null) {
-                                        lastJogError = null
                                         exclusivePointer = pointer
                                     }
                                 },
