@@ -125,7 +125,8 @@ TCP to confirm that the units changed from G21 to G20 after M6. Terminal
 tests submit T1 M6, wait for the command to retire and exercise F1 Cycle Start
 and F7 Abort separately. Both paths must restore Terminal and reach Idle.
 
-Linux CI runs the infrastructure and desktop tasks in the simulator job.
+Linux CI runs the infrastructure, core and desktop simulator tasks and
+uploads their HTML reports and XML results in `grblhal-simulator-test-reports`.
 Physical serial ports,
 virtual-PTY simulator integration and controller hardware are outside the
 automated coverage.
