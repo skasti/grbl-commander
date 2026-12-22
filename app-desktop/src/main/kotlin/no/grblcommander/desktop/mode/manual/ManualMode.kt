@@ -159,7 +159,7 @@ private fun JogNotification(message: String, onDismiss: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().alpha(opacity.value).semantics { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.medium,
-        color = Color(0xD94B4B50),
+        color = Color(0xF04B4B50),
         contentColor = Color.White,
     ) {
         Row(
@@ -182,8 +182,6 @@ private fun JogButtons(
     axes: List<String>,
     enabled: Boolean,
     stopEnabled: Boolean,
-    errors: List<ControllerActionFailure>,
-    onDismissError: (ControllerActionFailure) -> Unit,
     onStop: () -> Unit,
     onStep: (Axis, Int) -> Unit,
 ) {
@@ -203,41 +201,41 @@ private fun JogButtons(
     }
 
     val spacing = Arrangement.spacedBy(gap)
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(horizontalArrangement = Arrangement.spacedBy(gap * 2), verticalAlignment = Alignment.CenterVertically) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacing) {
-                direction(Axis.Y, 1, "↑")
-                Row(horizontalArrangement = spacing) {
-                    direction(Axis.X, -1, "←")
-                    JogKey(
-                        onClick = onStop,
-                        enabled = stopEnabled,
-                        modifier = key.semantics { contentDescription = "Stop jogging" },
-                    ) { color -> Text("Stop", color = color, style = MaterialTheme.typography.titleMedium) }
-                    direction(Axis.X, 1, "→")
-                }
-                direction(Axis.Y, -1, "↓")
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap * 2), verticalAlignment = Alignment.CenterVertically) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacing) {
+            direction(Axis.Y, 1, "↑")
+            Row(horizontalArrangement = spacing) {
+                direction(Axis.X, -1, "←")
+                JogKey(
+                    onClick = onStop,
+                    enabled = stopEnabled,
+                    modifier = key.semantics { contentDescription = "Stop jogging" },
+                ) { color -> Text("Stop", color = color, style = MaterialTheme.typography.titleMedium) }
+                direction(Axis.X, 1, "→")
             }
-            Column(verticalArrangement = spacing) {
-                direction(Axis.Z, 1, "↑")
-                direction(Axis.Z, -1, "↓")
-            }
+            direction(Axis.Y, -1, "↓")
         }
-        if (errors.isNotEmpty()) {
-            val scroll = rememberScrollState()
-            LaunchedEffect(errors.first()) { scroll.scrollTo(0) }
-            // Keep Stop accessible and compose even offscreen notifications so their timers run.
-            Column(
-                Modifier.align(Alignment.TopCenter)
-                    .heightIn(max = (maxHeight - keyHeight) / 2 - gap / 2)
-                    .verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                errors.forEach { error ->
-                    key(error) {
-                        JogNotification(error.message) { onDismissError(error) }
-                    }
-                }
+        Column(verticalArrangement = spacing) {
+            direction(Axis.Z, 1, "↑")
+            direction(Axis.Z, -1, "↓")
+        }
+    }
+}
+
+@Composable
+private fun JogNotifications(
+    errors: List<ControllerActionFailure>,
+    onDismissError: (ControllerActionFailure) -> Unit,
+    modifier: Modifier,
+) {
+    if (errors.isEmpty()) return
+    val scroll = rememberScrollState()
+    LaunchedEffect(errors.first()) { scroll.scrollTo(0) }
+    // Compose offscreen notifications too so their timers keep running.
+    Column(modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        errors.forEach { error ->
+            key(error) {
+                JogNotification(error.message) { onDismissError(error) }
             }
         }
     }
@@ -426,8 +424,6 @@ internal class ManualMode(
                             axes = axes,
                             enabled = jogAvailable && exclusivePointer == null,
                             stopEnabled = snapshot.connection == Connection.CONNECTED && exclusivePointer == null,
-                            errors = jogErrors,
-                            onDismissError = { jogErrors.remove(it) },
                             onStop = {
                                 if (exclusivePointer == null) jogging.jogCancel()
                             },
@@ -483,6 +479,13 @@ internal class ManualMode(
                         }
                     }
                 }
+                JogNotifications(
+                    errors = jogErrors,
+                    onDismissError = { jogErrors.remove(it) },
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .padding(horizontal = horizontalInset, vertical = verticalInset)
+                        .width(setupWidth).heightIn(max = 200.dp),
+                )
             }
         }
     }

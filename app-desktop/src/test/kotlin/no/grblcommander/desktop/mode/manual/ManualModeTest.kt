@@ -416,7 +416,7 @@ class ManualModeTest {
             val initialConsole = console.fetchSemanticsNode().boundsInRoot
             val stop = onNodeWithText("Stop")
             val initialStop = stop.fetchSemanticsNode().boundsInRoot
-            val up = onNodeWithText("↑ Y+").fetchSemanticsNode().boundsInRoot
+            val setup = onNodeWithText("Jog setup").fetchSemanticsNode().boundsInRoot
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
@@ -467,10 +467,12 @@ class ManualModeTest {
             assertEquals(initialStop, stop.assertIsEnabled().fetchSemanticsNode().boundsInRoot)
             assertTrue(error.bottom <= initialStop.top)
             val increment = onNodeWithTag("manual-increment-value").fetchSemanticsNode().boundsInRoot
-            assertTrue(error.top >= increment.bottom)
+            assertEquals(setup.left, error.left)
+            assertEquals(setup.top, error.top)
+            assertTrue(rejected.fetchSemanticsNode().boundsInRoot.bottom <= increment.top)
             assertTrue(error.bottom <= rejected.fetchSemanticsNode().boundsInRoot.top)
             onNodeWithText(unconfirmedMessage).performTouchInput {
-                click(if (error.contains(up.center)) up.center - error.topLeft else center)
+                click(center)
             }
             waitUntilDoesNotExist(hasText(unconfirmedMessage), timeoutMillis = 5_000)
             runOnIdle { assertTrue(jogging.steps.isEmpty()) }
