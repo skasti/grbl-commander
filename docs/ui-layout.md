@@ -87,9 +87,10 @@ During a wheel gesture, the axis and increment stay fixed and the
 isolates the rest of the UI, including Reset. Releasing or interrupting a
 gesture that submitted pulses requests Jog Cancel. Ordinary input resumes
 immediately while cancellation is processed. The latest jog failure appears
-below the jog buttons and stays visible until the next
-wheel gesture or direction request. Long messages wrap within this area so the readout and wheel
-keep their size and position.
+as a translucent notification over the upper jog buttons. It leaves Stop
+accessible and keeps the controls in place. Tap the notification to dismiss
+it without activating a covered button. Starting a wheel gesture or requesting
+a direction also clears it.
 
 The increment controls span the same width as the jog buttons below them.
 The MPG debug console sits between the jog buttons and the wheel.

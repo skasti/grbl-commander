@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -398,7 +399,7 @@ class ManualModeTest {
     }
 
     @Test
-    fun `Jog failures stay visible beside the controls and allow another gesture`() = runAtScreenshotSizes { screenshot ->
+    fun `Jog notifications leave Stop accessible and dismiss without jogging`() = runAtScreenshotSizes { screenshot ->
         ManualJogFixture().use { fixture ->
             val jogging = fixture.jogging
             setContent { CommanderApp(fixture.connection, fixture.settings) { emptyList() } }
@@ -413,6 +414,9 @@ class ManualModeTest {
             val initialDro = dro.fetchSemanticsNode().boundsInRoot
             val initialWheel = wheel.fetchSemanticsNode().boundsInRoot
             val initialConsole = console.fetchSemanticsNode().boundsInRoot
+            val stop = onNodeWithText("Stop")
+            val initialStop = stop.fetchSemanticsNode().boundsInRoot
+            val up = onNodeWithText("↑ Y+").fetchSemanticsNode().boundsInRoot
             wheel.performTouchInput {
                 down(center + Offset(60f, 0f))
                 moveTo(center + Offset(60f, 48f))
@@ -460,6 +464,12 @@ class ManualModeTest {
             wheel.assertIsEnabled()
             onNodeWithText("Program").assertIsEnabled()
             screenshot("manual-jog-cancel-unconfirmed")
+            assertEquals(initialStop, stop.assertIsEnabled().fetchSemanticsNode().boundsInRoot)
+            assertTrue(error.bottom <= initialStop.top)
+            assertTrue(error.overlaps(up))
+            onNodeWithText(unconfirmedMessage).performTouchInput { click(up.center - error.topLeft) }
+            waitUntilDoesNotExist(hasText(unconfirmedMessage), timeoutMillis = 5_000)
+            runOnIdle { assertTrue(jogging.steps.isEmpty()) }
         }
     }
 

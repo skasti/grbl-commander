@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,8 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -140,6 +144,26 @@ private fun IncrementButton(increase: Boolean, onClick: () -> Unit, enabled: Boo
 }
 
 @Composable
+private fun JogNotification(message: String, onDismiss: () -> Unit, modifier: Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.medium,
+        color = Color(0xD94B4B50),
+        contentColor = Color.White,
+    ) {
+        Row(
+            Modifier.clickable(onClickLabel = "Dismiss jog error", onClick = onDismiss)
+                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(message, Modifier.weight(1f).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
+            Text("×", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
 private fun JogButtons(
     modifier: Modifier,
     keyWidth: Dp,
@@ -147,11 +171,14 @@ private fun JogButtons(
     axes: List<String>,
     enabled: Boolean,
     stopEnabled: Boolean,
+    error: String?,
+    onDismissError: () -> Unit,
     onStop: () -> Unit,
     onStep: (Axis, Int) -> Unit,
 ) {
     val unit = LocalGridUnit.current
-    val key = Modifier.size(keyWidth, maxOf(52.dp, unit))
+    val keyHeight = maxOf(52.dp, unit)
+    val key = Modifier.size(keyWidth, keyHeight)
     @Composable
     fun direction(axis: Axis, sign: Int, arrow: String) {
         val label = axis.name + if (sign > 0) "+" else "−"
@@ -165,23 +192,32 @@ private fun JogButtons(
     }
 
     val spacing = Arrangement.spacedBy(gap)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap * 2), verticalAlignment = Alignment.CenterVertically) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacing) {
-            direction(Axis.Y, 1, "↑")
-            Row(horizontalArrangement = spacing) {
-                direction(Axis.X, -1, "←")
-                JogKey(
-                    onClick = onStop,
-                    enabled = stopEnabled,
-                    modifier = key.semantics { contentDescription = "Stop jogging" },
-                ) { color -> Text("Stop", color = color, style = MaterialTheme.typography.titleMedium) }
-                direction(Axis.X, 1, "→")
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(gap * 2), verticalAlignment = Alignment.CenterVertically) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacing) {
+                direction(Axis.Y, 1, "↑")
+                Row(horizontalArrangement = spacing) {
+                    direction(Axis.X, -1, "←")
+                    JogKey(
+                        onClick = onStop,
+                        enabled = stopEnabled,
+                        modifier = key.semantics { contentDescription = "Stop jogging" },
+                    ) { color -> Text("Stop", color = color, style = MaterialTheme.typography.titleMedium) }
+                    direction(Axis.X, 1, "→")
+                }
+                direction(Axis.Y, -1, "↓")
             }
-            direction(Axis.Y, -1, "↓")
+            Column(verticalArrangement = spacing) {
+                direction(Axis.Z, 1, "↑")
+                direction(Axis.Z, -1, "↓")
+            }
         }
-        Column(verticalArrangement = spacing) {
-            direction(Axis.Z, 1, "↑")
-            direction(Axis.Z, -1, "↓")
+        if (error != null) {
+            // Leave the Stop row accessible even when the message wraps.
+            JogNotification(
+                error, onDismissError,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = (maxHeight + keyHeight) / 2 + gap),
+            )
         }
     }
 }
@@ -369,6 +405,8 @@ internal class ManualMode(
                             axes = axes,
                             enabled = jogAvailable && exclusivePointer == null,
                             stopEnabled = snapshot.connection == Connection.CONNECTED && exclusivePointer == null,
+                            error = lastJogError,
+                            onDismissError = { lastJogError = null },
                             onStop = {
                                 if (exclusivePointer == null) jogging.jogCancel()
                             },
@@ -383,11 +421,8 @@ internal class ManualMode(
                                 jogging.step(length = sign * incrementMm, axis = axis)
                             }
                         }
-                        if (!jogAvailable && lastJogError == null) {
+                        if (!jogAvailable) {
                             Text("Jogging is not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        lastJogError?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     MpgConsole(
