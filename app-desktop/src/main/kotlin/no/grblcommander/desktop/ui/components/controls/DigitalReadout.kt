@@ -1,5 +1,6 @@
 package no.grblcommander.desktop.ui.components.controls
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -169,7 +173,6 @@ private fun ReadoutContent(
                 )
             } else {
                 BoxWithConstraints(Modifier.weight(1f, fill = false)) {
-                    // Keep three axis rows visible when the extended selector is open.
                     val height = (maxHeight / 3 - 1.dp).coerceIn(32.dp, rowHeight)
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         state.axes.chunked(columns).forEach { row ->
@@ -212,33 +215,48 @@ private fun CoordinateSystems(
     val gap = size * standardKeyGapRatio
     var expanded by remember(enabled, extended, activeSystem) { mutableStateOf(false) }
 
-    @Composable
-    fun Choice(system: WorkCoordinateSystem) {
-        val active = system.code == activeSystem
-        CoordinateTile(system.code, active, enabled && !active, onSelect != null) {
-            expanded = false
-            onSelect?.invoke(system)
-        }
-    }
-
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
     ) {
-        direct.forEach { Choice(it) }
-        if (extended.isNotEmpty()) {
-            val active = extended.firstOrNull { it.code == activeSystem }
-            CoordinateTile(active?.code.orEmpty(), active != null, enabled, onSelect != null, expanded) {
-                expanded = !expanded
+        direct.forEach { system ->
+            val active = system.code == activeSystem
+            CoordinateTile(system.code, active, enabled && !active, onSelect != null) {
+                onSelect?.invoke(system)
             }
         }
-    }
-    if (expanded) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = gap).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
-        ) {
-            extended.forEach { Choice(it) }
+        if (extended.isNotEmpty()) {
+            val active = extended.firstOrNull { it.code == activeSystem }
+            Box {
+                CoordinateTile(active?.code.orEmpty(), active != null, enabled, onSelect != null, expanded) {
+                    expanded = !expanded
+                }
+                val menuWidth = 160.dp
+                DropdownMenu(
+                    offset = DpOffset(size - menuWidth, 4.dp),
+                    modifier = Modifier.width(menuWidth),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, ShellColors.accent),
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    containerColor = ShellColors.header,
+                ) {
+                    extended.forEach { system ->
+                        val current = system == active
+                        DropdownMenuItem(
+                            contentPadding = PaddingValues(horizontal = size / 2),
+                            text = { Text(system.code, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
+                            enabled = enabled && !current,
+                            modifier = Modifier.heightIn(min = maxOf(size, 64.dp))
+                                .semantics { selected = current },
+                            onClick = {
+                                expanded = false
+                                onSelect?.invoke(system)
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -255,7 +273,7 @@ private fun CoordinateTile(
     val size = LocalGridUnit.current
     val action = if (interactive) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier
     Box(
-        Modifier.size(size).softkeyFace(active).then(action).semantics(mergeDescendants = true) {
+        Modifier.size(size).softkeyFace(active || expanded == true).then(action).semantics(mergeDescendants = true) {
             selected = active
             if (expanded != null) {
                 contentDescription = "Extended work coordinate systems"

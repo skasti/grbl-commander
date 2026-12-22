@@ -133,8 +133,8 @@ observes Controller state and rechecks freshness and firmware axes even when
 reports stop. Its internal `DigitalReadoutPanel` renders the mapped
 `DigitalReadoutState` without a Controller dependency. Manual, MDI and Program
 share the same WCS controls. The active system uses the selected softkey
-style. Both WCS rows use square one-unit keys and the standard
-[keypad spacing](layout-grid-unit.md) horizontally and vertically. The frame
+style. The WCS row uses square one-unit keys and the standard
+[keypad spacing](layout-grid-unit.md) between buttons. The frame
 reserves room for seven keys, six individually rounded gaps and the side
 padding even before the extended selector appears.
 

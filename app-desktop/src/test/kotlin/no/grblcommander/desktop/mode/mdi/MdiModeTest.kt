@@ -49,16 +49,22 @@ class MdiModeTest {
                 assertEquals(key.height, it.height)
             }
             bounds.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
+            val x = onNode(readoutText("X"))
+            val before = x.fetchSemanticsNode().boundsInRoot
             menu.assertIsDisplayed().performClick()
-            onNode(readoutText("G59.2")).assertDoesNotExist()
-            val first = onNode(readoutText("G59.1")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val last = onNode(readoutText("G59.3")).fetchSemanticsNode().boundsInRoot
-            assertEquals(gap, last.left - first.right)
-            assertEquals(gap, first.top - bounds.last().bottom)
+            onNodeWithText("G59.2").assertDoesNotExist()
+            val first = onNodeWithText("G59.1").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val last = onNodeWithText("G59.3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(first.bottom <= last.top)
+            assertTrue(first.width > key.width && first.height >= key.height)
+            assertEquals(before, x.fetchSemanticsNode().boundsInRoot)
             screenshot("dro-wcs-menu")
+            x.performTouchInput { click() }
+            waitUntilDoesNotExist(hasText("G59.3"), timeoutMillis = 5_000)
+            menu.performClick()
             fixture.report("<Idle|MPos:13,5,3|WCO:2,1,0|WCS:G54>")
             waitUntilExactlyOneExists(readoutText("11.000"), timeoutMillis = 5_000)
-            onNode(readoutText("G59.3")).assertIsEnabled().performClick()
+            onNodeWithText("G59.3").assertIsEnabled().performClick()
             expectSelection("G59.3")
             onNode(readoutText("G54")).assertIsSelected()
             onNode(readoutText("G55")).assertIsNotEnabled()
