@@ -9,7 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -308,13 +310,19 @@ internal class DefaultJogHandler(
         }
     }
 
-    suspend fun cancel(): RealtimeOutcome {
-        val target = synchronized(gate) {
+    suspend fun cancel(): RealtimeOutcome = coroutineScope {
+        val cancellation = synchronized(gate) {
+            // GrblMachineSession checks the epoch before its first suspension.
+            // Cancelling a worker awaiting a line reply can itself advance that epoch.
+            val request = session.value?.let { target ->
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    cancelMoves(target, target.normalCommandEpoch)
+                }
+            }
             stopJogging()
-            session.value
+            request
         }
-        return target?.let { cancelMoves(it, it.normalCommandEpoch) }
-            ?: RealtimeOutcome.Unavailable("No controller connected")
+        cancellation?.await() ?: RealtimeOutcome.Unavailable("No controller connected")
     }
 
     private suspend fun cancelMoves(target: MachineSession, epoch: Long): RealtimeOutcome {

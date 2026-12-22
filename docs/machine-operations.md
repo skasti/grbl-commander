@@ -135,9 +135,13 @@ without waiting for the old deadline.
 
 Observe `jogging.failure` for `ControllerActionException` with reason
 `NOT_SENT`, `REJECTED` or `UNCONFIRMED`. Both `jogging.jogCancel()` and
-`Controller.sendRealtime(JOG_CANCEL)` stop renewal and request cancellation
-from the session, including when no local jog is tracked. Both paths allow
-one second for confirmation to accommodate deceleration and status polling.
+`Controller.sendRealtime(JOG_CANCEL)` request cancellation from the session,
+including when no local jog is tracked. The session checks the command epoch
+before the handler cancels local work. Otherwise, interrupting a worker that
+is awaiting a line reply could advance the epoch and invalidate its own
+Jog Cancel. The handler discards queued steps and stops renewal without
+waiting for confirmation. Both paths allow one second for confirmation to
+accommodate deceleration and status polling.
 Use Jog Cancel only for jogging because firmware can
 [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 

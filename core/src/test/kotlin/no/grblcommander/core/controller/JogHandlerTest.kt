@@ -13,8 +13,11 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -44,6 +47,7 @@ class JogHandlerTest {
         val moves = mutableListOf<JogRequest>()
         var cancels = 0
         var reply: CompletableDeferred<Unit>? = null
+        private var pendingJog: Job? = null
         var afterReply: (() -> Unit)? = null
         var cancelReply: CompletableDeferred<Unit>? = null
         var onCancel: (() -> Unit)? = null
@@ -64,7 +68,13 @@ class JogHandlerTest {
         override suspend fun jog(request: JogRequest, expectedEpoch: Long): CommandAcknowledgment {
             check(expectedEpoch == normalCommandEpoch)
             moves += request
-            reply?.await()
+            val job = currentCoroutineContext().job
+            pendingJog = job
+            try {
+                reply?.await()
+            } finally {
+                if (pendingJog === job) pendingJog = null
+            }
             val result = CommandAcknowledgment(errorCode, emptyList(), state.value.reportSequence)
             afterReply?.invoke()
             return result
@@ -72,6 +82,12 @@ class JogHandlerTest {
 
         override suspend fun jogCancel(expectedEpoch: Long, confirmationTimeout: Duration): RealtimeOutcome {
             assertEquals(1.seconds, confirmationTimeout)
+            // Model abandon() running between the caller's epoch read and session admission.
+            if (pendingJog?.isCancelled == true) {
+                state.value = state.value.copy(commandEpoch = normalCommandEpoch + 1)
+            }
+            if (expectedEpoch != normalCommandEpoch) return RealtimeOutcome.Unavailable("Epoch mismatch")
+            pendingJog = null
             cancels++
             onCancel?.invoke()
             cancelReply?.await()
@@ -438,15 +454,40 @@ class JogHandlerTest {
         assertEquals(0, s.cancels)
     }
 
-    @Test fun `Stop discards queued button steps`() = scenario { _, s, jog ->
+    @Test fun `explicit cancel reaches the session before local cancellation can retire its epoch`() = scenario { c, s, _ ->
+        val jog = c.jogging
+        s.reply = CompletableDeferred()
+        jog.step()
+        jog.jogCancel()
+        runCurrent()
+        assertEquals(1, s.cancels)
+        assertNull(jog.failure.value)
+
+        jog.pulse(1)
+        assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+        runCurrent()
+        jog.step(continuous = true)
+        jog.jogCancel()
+        runCurrent()
+        assertEquals(3, s.moves.size)
+        assertEquals(3, s.cancels)
+        assertNull(jog.failure.value)
+    }
+
+    @Test fun `Stop discards queued button steps before cancel confirmation`() = scenario { _, s, jog ->
         val reply = CompletableDeferred<Unit>()
+        val confirmation = CompletableDeferred<Unit>()
         s.reply = reply
+        s.cancelReply = confirmation
         repeat(5) { jog.step(1f) }
         jog.jogCancel()
         reply.complete(Unit)
         runCurrent()
         assertEquals(1, s.moves.size)
         assertEquals(1, s.cancels)
+        confirmation.complete(Unit)
+        runCurrent()
+        assertEquals(1, s.moves.size)
     }
 
     @Test fun `slow replies allow one active and at most five waiting incremental pulses`() = scenario { _, s, jog ->
