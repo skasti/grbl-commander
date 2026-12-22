@@ -151,7 +151,7 @@ class MdiModeTest {
             val firstNumber = onNodeWithTag("keypad-NUM+-0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val lastNumber = onNodeWithTag("keypad-NUM+-3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
-            assertEquals(workspace.height * 0.40f, dro.height, absoluteTolerance = 1f)
+            assertTrue(dro.height >= workspace.height * 0.40f - 1f)
             assertEquals(lastNumber.right, dro.right)
             assertTrue(dro.width >= dro.height * (4f / 3f) - 1.5f)
             assertEquals(firstLetter.top, firstNumber.top)

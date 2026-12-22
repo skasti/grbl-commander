@@ -55,6 +55,17 @@ import no.grblcommander.machine.protocol.WorkCoordinateSystem
 
 private val readoutPadding = 10.dp
 
+/** Keep the WCS row and three axis rows visible with full frame padding. */
+@Composable
+internal fun digitalReadoutHeight(workspaceHeight: Dp): Dp {
+    val key = LocalGridUnit.current
+    val minimum = with(LocalDensity.current) {
+        val gap = (key * standardKeyGapRatio).roundToPx()
+        (4 * key.roundToPx() + 3 * gap + 2 * readoutPadding.roundToPx()).toDp()
+    }
+    return maxOf(workspaceHeight * .40f, minimum)
+}
+
 /** Reserve the extended selector even before firmware metadata arrives. */
 @Composable
 internal fun digitalReadoutWidth(height: Dp): Dp {
@@ -146,7 +157,7 @@ private fun ReadoutContent(
         state.availability == ReadoutAvailability.Stale
     val workColor = if (state.availability == ReadoutAvailability.Live) ShellColors.text else ShellColors.muted
     val decimals = if (state.inchCoordinates) 4 else 3
-    BoxWithConstraints(Modifier.padding(horizontal = readoutPadding, vertical = 5.dp)) {
+    BoxWithConstraints(Modifier.padding(readoutPadding)) {
         val panelWidth = if (constraints.hasBoundedWidth) maxWidth else 0.dp
         val columns = if (panelWidth >= 450.dp) 2 else 1
         val spacious = panelWidth >= 600.dp
@@ -196,7 +207,8 @@ private fun ReadoutContent(
                                     work = formatReading(axis.work.takeIf { showReadings }, decimals),
                                     machine = "(${formatReading(axis.machine.takeIf { showReadings }, decimals)})",
                                     workColor, workSize, machineSize,
-                                    Modifier.weight(1f), onZero,
+                                    Modifier.weight(1f).padding(start = if (index == 0) 0.dp else readoutPadding),
+                                    onZero,
                                 )
                             }
                             if (row.size < columns) {

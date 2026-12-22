@@ -88,9 +88,11 @@ class DigitalReadoutTest {
             onNode(readoutText(axis)).fetchSemanticsNode().boundsInRoot
         }
         axes.forEach { assertEquals(code.size, it.size) }
+        val inset = axes.first().left - panel.left
+        assertEquals(inset, panel.bottom - axes.last().bottom, absoluteTolerance = 1f)
         axes.chunked(2).forEach { (left, right) ->
             assertEquals(left.top, right.top)
-            assertTrue(left.left < right.left)
+            assertEquals(inset, right.left - panel.center.x, absoluteTolerance = 1f)
         }
         assertTrue(axes[0].top < axes[2].top && axes[2].top < axes[4].top)
         assertEquals(
