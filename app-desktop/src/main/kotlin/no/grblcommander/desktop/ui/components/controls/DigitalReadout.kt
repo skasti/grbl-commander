@@ -71,12 +71,17 @@ internal fun digitalReadoutHeight(workspaceHeight: Dp): Dp {
 /** Reserve the extended selector even before firmware metadata arrives. */
 @Composable
 internal fun digitalReadoutWidth(height: Dp): Dp {
-    val key = LocalGridUnit.current
-    val rowWidth = with(LocalDensity.current) {
-        val gap = (key * standardKeyGapRatio).roundToPx()
-        (7 * key.roundToPx() + 6 * gap + 2 * readoutPadding.roundToPx()).toDp()
-    }
+    val rowWidth = minimumRowWidth(7) + readoutPadding * 2
     return maxOf(height * (4f / 3f), rowWidth)
+}
+
+@Composable
+private fun minimumRowWidth(count: Int): Dp {
+    val key = LocalGridUnit.current
+    return with(LocalDensity.current) {
+        val gap = (key * standardKeyGapRatio).roundToPx()
+        (count * key.roundToPx() + (count - 1) * gap).toDp()
+    }
 }
 
 private const val missingReading = "—"
@@ -237,13 +242,13 @@ private fun CoordinateSystems(
 ) {
     val size = LocalGridUnit.current
     val (direct, extended) = systems.partition { it <= WorkCoordinateSystem.G59 }
-    val gap = size * standardKeyGapRatio
+    val count = direct.size + if (extended.isEmpty()) 0 else 1
     val screenActive = LocalScreenActive.current
     var expanded by remember(screenActive, enabled, extended, activeSystem) { mutableStateOf(false) }
 
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).widthIn(min = minimumRowWidth(count)),
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         direct.forEach { system ->
             val active = system.code == activeSystem

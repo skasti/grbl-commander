@@ -76,7 +76,9 @@ class MdiModeTest {
                 assertEquals(key.width, it.width)
                 assertEquals(key.height, it.height)
             }
-            bounds.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
+            val gaps = bounds.zipWithNext { left, right -> right.left - left.right }
+            assertTrue(gaps.min() >= gap && gaps.max() - gaps.min() <= 1f)
+            assertEquals(bounds.first().left - panel.left, panel.right - bounds.last().right, absoluteTolerance = 1f)
             val x = onNode(readoutText("X"))
             val before = x.fetchSemanticsNode().boundsInRoot
             menu.assertIsDisplayed().performClick()
