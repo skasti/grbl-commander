@@ -24,6 +24,7 @@ import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.CommandAcknowledgment
+import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.JogRequest
 import no.grblcommander.machine.session.JogRequest.Axis
@@ -45,6 +46,7 @@ class JogHandlerTest {
         var reply: CompletableDeferred<Unit>? = null
         var afterReply: (() -> Unit)? = null
         var cancelReply: CompletableDeferred<Unit>? = null
+        var onCancel: (() -> Unit)? = null
         var errorCode: Int? = null
         var cancelResult: RealtimeOutcome = RealtimeOutcome.Success(null, 0, 0)
 
@@ -71,6 +73,7 @@ class JogHandlerTest {
         override suspend fun jogCancel(expectedEpoch: Long, confirmationTimeout: Duration): RealtimeOutcome {
             assertEquals(1.seconds, confirmationTimeout)
             cancels++
+            onCancel?.invoke()
             cancelReply?.await()
             return cancelResult
         }
@@ -199,6 +202,58 @@ class JogHandlerTest {
         runCurrent()
         assertTrue(c.jogging.jogging.value)
         s.report()
+        runCurrent()
+        assertFalse(c.jogging.jogging.value)
+    }
+
+    @Test fun `abandoning a jog cannot reuse Idle from before a failed cancel`() = scenario { c, s, _ ->
+        val jog = c.jogging
+        val cases = listOf(
+            RealtimeOutcome.Unconfirmed("No confirmation") to false,
+            RealtimeOutcome.Unavailable("Write failed") to true,
+        )
+        for ((outcome, resumeJogFirst) in cases) {
+            val reply = CompletableDeferred<Unit>()
+            val cancel = CompletableDeferred<Unit>()
+            s.reply = reply
+            s.cancelReply = cancel
+            s.cancelResult = outcome
+            val interrupted = CommandCorrelationException("Jog cancelled")
+            s.onCancel = {
+                if (resumeJogFirst) reply.completeExceptionally(interrupted)
+                s.state.value = s.state.value.copy(
+                    commandEpoch = s.normalCommandEpoch + 1,
+                    normalCommandsSynchronized = false,
+                )
+            }
+            jog.step()
+            s.report("Idle")
+            runCurrent()
+            jog.jogCancel()
+            runCurrent()
+            assertTrue(jog.jogging.value, "Epoch change while cancel is pending")
+            if (!resumeJogFirst) reply.completeExceptionally(interrupted)
+            runCurrent()
+            assertTrue(jog.jogging.value, "Abandoned line")
+            cancel.complete(Unit)
+            runCurrent()
+            assertTrue(jog.jogging.value, outcome.toString())
+            s.report("Idle")
+            runCurrent()
+            assertFalse(jog.jogging.value)
+            s.state.value = s.state.value.copy(normalCommandsSynchronized = true)
+        }
+    }
+
+    @Test fun `observed reset retires a pending jog without waiting for the line reply`() = scenario { c, s, _ ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        c.jogging.step()
+        assertTrue(c.jogging.jogging.value)
+        s.state.value = s.state.value.copy(resetInProgress = true, commandEpoch = s.normalCommandEpoch + 1)
+        runCurrent()
+        assertFalse(c.jogging.jogging.value)
+        reply.completeExceptionally(CommandCorrelationException("Reset"))
         runCurrent()
         assertFalse(c.jogging.jogging.value)
     }

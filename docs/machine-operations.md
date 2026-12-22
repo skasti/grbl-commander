@@ -67,8 +67,11 @@ the current sequence at completion serves as the boundary.
 A successful [Jog Cancel](grbl-session.md#jogging-and-cancellation) can
 retire outstanding moves without their replies. A later submission or
 newer Jog report takes precedence over the cancellation result. An
-unconfirmed cancel alone does not clear activity. Reset and disconnect
-retire pending activity from the old command epoch or session.
+unconfirmed or unsent cancel alone does not clear activity. Abandoning a
+transmitted line can advance the command epoch without confirming a stop.
+If the jog call ends without a reply, only a non-Jog report newer than
+that interruption can clear activity by status. A confirmed cancel, an
+observed reset or a disconnect can still retire the pending moves directly.
 
 ### Session access
 

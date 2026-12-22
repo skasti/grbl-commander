@@ -55,7 +55,6 @@ internal class DefaultJogHandler(
     private val awaitingReply = mutableSetOf<Long>()
     private var activitySession: MachineSession? = null
     private var lastMove = 0L
-    private var activityEpoch = -1L
     private var reportBoundary = -1L
 
     init {
@@ -96,10 +95,6 @@ internal class DefaultJogHandler(
             reportBoundary = snapshot.reportSequence
             active.value = false
             return
-        }
-        if (activityEpoch != snapshot.commandEpoch) {
-            activityEpoch = snapshot.commandEpoch
-            awaitingReply.clear()
         }
         if (snapshot.status != null && snapshot.reportSequence > reportBoundary && awaitingReply.isEmpty()) {
             active.value = snapshot.inState(ControllerStateType.JOG)
@@ -253,7 +248,9 @@ internal class DefaultJogHandler(
             ControllerActionException(Reason.UNCONFIRMED, failure.message ?: "Jog interrupted", failure)
         } finally {
             synchronized(gate) {
-                if (awaitingReply.remove(id) && target === session.value && epoch == target.normalCommandEpoch) {
+                // Abandoning a transmitted line can change the epoch. Its pre-cancel Idle
+                // report still predates completion, so record the boundary in either epoch.
+                if (awaitingReply.remove(id) && target === session.value) {
                     reportBoundary = maxOf(reportBoundary, sequence ?: target.state.value.reportSequence)
                     updateActivity()
                 }
