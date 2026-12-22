@@ -141,7 +141,10 @@ padding even before the extended selector appears.
 Axes appear in firmware order, two to a row when space permits. Each group
 contains a square one-unit axis key, a prominent work coordinate, and its machine coordinate
 in smaller type and parentheses. The digits are aligned and use three decimal
-places, or four when the presentation state specifies inch precision. Missing and non-finite
+places, or four when the presentation state specifies inch precision.
+Each column sizes its text for a minus sign, three integer digits and the full
+fraction, including parentheses around machine coordinates. The font size
+stays stable as positions change. Missing and non-finite
 values appear as `—`. Normal readings have no extra status label. A full-width
 warning bar above the WCS tiles centers black `STALE` text on yellow or white
 `DISCONNECTED` text on red. Stale readings stay visible in muted colors.

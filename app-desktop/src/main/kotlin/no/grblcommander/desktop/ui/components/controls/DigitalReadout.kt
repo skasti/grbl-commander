@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -197,7 +199,7 @@ private fun ReadoutContent(
                     verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     state.axes.chunked(columns).forEach { row ->
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        Row(Modifier.fillMaxWidth().height(LocalGridUnit.current)) {
                             row.forEachIndexed { index, axis ->
                                 if (index > 0) {
                                     VerticalDivider(Modifier.fillMaxHeight(), color = ShellColors.outline)
@@ -206,8 +208,11 @@ private fun ReadoutContent(
                                     axis,
                                     work = formatReading(axis.work.takeIf { showReadings }, decimals),
                                     machine = "(${formatReading(axis.machine.takeIf { showReadings }, decimals)})",
-                                    workColor, workSize, machineSize,
-                                    Modifier.weight(1f).padding(start = if (index == 0) 0.dp else readoutPadding),
+                                    workColor, workSize, machineSize, decimals,
+                                    Modifier.weight(1f).padding(
+                                        start = if (index == 0) 0.dp else readoutPadding,
+                                        end = if (columns == 2 && index == 0) readoutPadding else 0.dp,
+                                    ),
                                     onZero,
                                 )
                             }
@@ -332,11 +337,12 @@ private fun AxisCoordinates(
     workColor: Color,
     workSize: TextUnit,
     machineSize: TextUnit,
+    decimals: Int,
     modifier: Modifier,
     onZero: ((String) -> Unit)?,
 ) {
     Row(
-        modifier.padding(end = 4.dp),
+        modifier,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -345,25 +351,38 @@ private fun AxisCoordinates(
         CoordinateTile(axis.label, false, enabled, supported, clickLabel = "Zero ${axis.label}") {
             onZero?.invoke(axis.label)
         }
-        CoordinateText(work, workColor, workSize, Modifier.weight(1.25f), FontWeight.Medium)
-        CoordinateText(machine, ShellColors.muted, machineSize, Modifier.weight(1f), FontWeight.Normal)
+        val sample = if (decimals == 4) "-000.0000" else "-000.000"
+        CoordinateText(work, sample, workColor, workSize, Modifier.weight(1.25f), FontWeight.Medium)
+        CoordinateText(machine, "($sample)", ShellColors.muted, machineSize, Modifier.weight(1f), FontWeight.Normal)
     }
 }
 
 @Composable
-private fun CoordinateText(text: String, color: Color, size: TextUnit, modifier: Modifier, weight: FontWeight) {
-    Text(
-        text,
-        modifier,
-        color = color,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = weight,
-        fontSize = size,
-        letterSpacing = 0.sp,
-        textAlign = TextAlign.End,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+private fun CoordinateText(
+    text: String,
+    sample: String,
+    color: Color,
+    size: TextUnit,
+    modifier: Modifier,
+    weight: FontWeight,
+) {
+    BoxWithConstraints(modifier) {
+        val measurer = rememberTextMeasurer()
+        val style = LocalTextStyle.current.copy(
+            fontFamily = FontFamily.Monospace, fontWeight = weight, letterSpacing = 0.sp,
+        )
+        // Fit the signed format once per width, independent of the current position.
+        val width = constraints.maxWidth
+        val fontSize = remember(measurer, style, sample, width, size) {
+            (size.value.toInt() downTo 1).firstOrNull { candidate ->
+                measurer.measure(sample, style.copy(fontSize = candidate.sp), softWrap = false).size.width <= width
+            }?.sp ?: size
+        }
+        Text(
+            text, Modifier.fillMaxWidth(), color = color, style = style, fontSize = fontSize,
+            textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 private fun formatReading(value: Double?, decimals: Int): String =

@@ -102,6 +102,22 @@ class DigitalReadoutTest {
         screenshot("dro-live")
     }
 
+    @Test fun `both columns fit signed three-digit work and machine coordinates`() = runComposeUiTest {
+        val axes = sampleReadout.axes.mapIndexed { index, axis ->
+            axis.copy(work = -999.999 + index, machine = -888.888 + index)
+        }
+        setContent {
+            DigitalReadoutPanel(
+                sampleReadout.copy(axes = axes),
+                Modifier.size(470.dp, 300.dp).testTag("readout-panel"),
+            )
+        }
+        axes.forEach { axis ->
+            assertVisibleText(axis.work.toString())
+            assertVisibleText("(${axis.machine})")
+        }
+    }
+
     @Test fun `stale readings are marked and gaps never become zero`() = runAtScreenshotSizes { screenshot ->
         val stale = sampleReadout.copy(
             availability = ReadoutAvailability.Stale,
@@ -179,6 +195,7 @@ class DigitalReadoutTest {
         val node = onNode(readoutText(value), useUnmergedTree = true).assertIsDisplayed()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
+        assertTrue(layout.multiParagraph.intrinsics.maxIntrinsicWidth <= layout.size.width, "$value exceeds its column")
         assertTrue(!layout.isLineEllipsized(0), "$value is ellipsized")
         val bounds = node.fetchSemanticsNode().boundsInRoot
         assertEquals(layout.size.height.toFloat(), bounds.height, absoluteTolerance = 1f, message = value)
