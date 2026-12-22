@@ -5,15 +5,20 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import java.util.Timer
+import kotlin.concurrent.schedule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.ui.CommanderApp
+import no.grblcommander.desktop.ui.ScreenshotCheckpoint
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
@@ -334,8 +339,8 @@ class MdiModeTest {
         }
     }
 
-    @Test fun `manual changes follow the running operation across modes`() = runAtScreenshotSizes { screenshot ->
-        ControllerFixture().use { fixture ->
+    @Test fun `manual changes follow the running operation across modes`() =
+        runToolChangeTest { fixture, screenshot, trace ->
             openMdi(fixture)
             fixture.transport.autoStatus = false
             saveLine("T1 M6 ;flat end mill")
@@ -372,14 +377,51 @@ class MdiModeTest {
             assertTrue(fixture.owner.activeOperation.value === operation)
             onNodeWithText("Install the requested tool.", substring = true).assertIsDisplayed()
             screenshot("manual-tool-change-generic")
+            trace("Clicking Abort")
             onNodeWithTag("softkey-F7").performClick()
+            trace("Waiting for Stop command")
             assertEquals("\u0019", fixture.nextCommand())
+            trace("Stop command received, sending [MSG:Stop]")
             fixture.receive("[MSG:Stop]")
+            trace("Sending Idle")
             fixture.report("<Idle>")
+            trace("Waiting for dialog dismissal")
             waitUntilDoesNotExist(hasText("Manual Tool Change"), timeoutMillis = 5_000)
+            trace("Waiting for operation to finish")
             waitUntil(timeoutMillis = 5_000) { fixture.owner.activeOperation.value == null }
             onNode(hasText("• Manual") and hasClickAction()).assertIsSelected()
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+
+    private fun runToolChangeTest(
+        test: suspend SkikoComposeUiTest.(ControllerFixture, ScreenshotCheckpoint, (String) -> Unit) -> Unit,
+    ) {
+        val start = TimeSource.Monotonic.markNow()
+        fun trace(message: String) = System.err.println("[MDI tool change +${start.elapsedNow()}] $message")
+
+        // Capture blocked threads before JUnit interrupts the test at 60 seconds.
+        val watchdog = Timer("MDI tool change watchdog", true)
+        watchdog.schedule(55.seconds.inWholeMilliseconds) {
+            trace("Timeout approaching, dumping JVM threads")
+            Thread.getAllStackTraces().forEach { (thread, frames) ->
+                System.err.println(frames.joinToString("\n    at ", "${thread.name} [${thread.state}]\n    at "))
+            }
+        }
+        try {
+            runAtScreenshotSizes { screenshot ->
+                trace("Starting fixture")
+                ControllerFixture().use { fixture ->
+                    try {
+                        test(fixture, screenshot, ::trace)
+                    } finally {
+                        trace("Closing fixture")
+                    }
+                }
+                trace("Fixture closed, returning to Compose")
+            }
+            trace("Compose tests completed")
+        } finally {
+            watchdog.cancel()
         }
     }
 
