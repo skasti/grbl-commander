@@ -87,8 +87,9 @@ During a wheel gesture, the axis and increment stay fixed and the
 isolates the rest of the UI, including Reset. Releasing or interrupting a
 gesture that submitted pulses requests Jog Cancel. Ordinary input resumes
 immediately while cancellation is processed. Jog failures stack over Jog setup
-below the logo, newest first. Each translucent notification fades out after
-30 seconds. Tap it to dismiss it early without activating a covered button.
+below the logo, newest first. Each notification fades out after 10 seconds.
+Consecutive identical messages share one notification and restart its timer.
+Tap it to dismiss it early without activating a covered button.
 Scroll the stack to read older messages. The direction buttons and Stop stay clear.
 
 The increment controls span the same width as the jog buttons below them.

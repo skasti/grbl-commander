@@ -441,6 +441,12 @@ class ManualModeTest {
             rejected.assertIsDisplayed()
             onNodeWithText("Program").assertIsEnabled()
 
+            mainClock.advanceTimeBy(4_000)
+            runOnIdle {
+                jogging.failure.value = ControllerActionException(ControllerActionException.Reason.REJECTED, "error:15")
+            }
+            rejected.assertIsDisplayed()
+
             wheel.performTouchInput { down(center + Offset(60f, 0f)) }
             rejected.assertIsDisplayed()
             wheel.performTouchInput {
@@ -477,7 +483,8 @@ class ManualModeTest {
             waitUntilDoesNotExist(hasText(unconfirmedMessage), timeoutMillis = 5_000)
             runOnIdle { assertTrue(jogging.steps.isEmpty()) }
             rejected.assertIsDisplayed()
-            mainClock.advanceTimeBy(28_000)
+            // The original would have expired, but the repeated error refreshed its timer.
+            mainClock.advanceTimeBy(8_000)
             rejected.assertIsDisplayed()
             mainClock.advanceTimeBy(3_000)
             rejected.assertDoesNotExist()

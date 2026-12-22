@@ -152,7 +152,7 @@ private fun IncrementButton(increase: Boolean, onClick: () -> Unit, enabled: Boo
 private fun JogNotification(message: String, onDismiss: () -> Unit) {
     val opacity = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
-        delay(30.seconds)
+        delay(10.seconds)
         opacity.animateTo(0f, tween())
         onDismiss()
     }
@@ -283,7 +283,13 @@ internal class ManualMode(
         LaunchedEffect(jogging) {
             withContext(Dispatchers.Main) {
                 jogging.failure.filterNotNull().collect { failure ->
-                    jogErrors.add(0, ControllerActionFailure("Jogging", failure))
+                    val notification = ControllerActionFailure("Jogging", failure)
+                    if (jogErrors.firstOrNull()?.message == notification.message) {
+                        // Replacing the keyed notification restarts its fade timer.
+                        jogErrors[0] = notification
+                    } else {
+                        jogErrors.add(0, notification)
+                    }
                 }
             }
         }
