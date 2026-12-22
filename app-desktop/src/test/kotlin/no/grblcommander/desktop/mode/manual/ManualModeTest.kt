@@ -312,14 +312,21 @@ class ManualModeTest {
             runOnIdle { jogging.enabled = false }
             onNodeWithText("↑ Y+").assertIsNotEnabled()
             val stop = onNodeWithText("Stop").assertIsNotEnabled()
+            // A submitted step can be active before the first Jog report.
+            runOnIdle {
+                assertTrue(fixture.owner.state.value.inState(ControllerStateType.IDLE))
+                jogging.jogging.value = true
+            }
+            waitUntilExactlyOneExists(hasText("Stop") and isEnabled(), timeoutMillis = 5_000)
+            stop.performClick()
+            runOnIdle {
+                assertEquals(1, jogging.cancels)
+                jogging.jogging.value = false
+            }
             fixture.transport.autoStatus = false
             runBlocking { fixture.transport.emit("<Run>\n") }
             waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.inState(ControllerStateType.RUN) }
             stop.assertIsNotEnabled().performTouchInput { click(center) }
-            runOnIdle { assertEquals(0, jogging.cancels) }
-            runBlocking { fixture.transport.emit("<Jog>\n") }
-            waitUntilExactlyOneExists(hasText("Stop") and isEnabled(), timeoutMillis = 5_000)
-            stop.assertIsEnabled().performClick()
             runOnIdle { assertEquals(1, jogging.cancels) }
         }
     }
@@ -365,7 +372,10 @@ class ManualModeTest {
                 assertEquals(0, jogging.cancels)
             }
 
+            runOnIdle { jogging.jogging.value = true }
+            waitUntilExactlyOneExists(hasText("Stop") and isEnabled(), timeoutMillis = 5_000)
             wheel.performTouchInput { down(0, center + Offset(60f, 0f)) }
+            onNodeWithText("Stop").assertIsNotEnabled()
             y.assertIsNotEnabled()
             step.assertIsNotEnabled()
             onNodeWithText("↑ Y+").assertIsNotEnabled()

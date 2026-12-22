@@ -76,7 +76,6 @@ import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.rememberCurrentTime
-import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
@@ -312,13 +311,7 @@ internal class ManualMode(
         var requestedAxis by remember(session) { mutableStateOf<String?>(null) }
         val selectedAxis = requestedAxis?.takeIf(axes::contains) ?: axes.firstOrNull()
         val jogAvailable = selectedAxis != null && jogging.enabled
-        // An unsolicited Jog Cancel can discard unrelated input even outside Jog.
-        fun canStopJog(): Boolean {
-            val current = controller.state.value
-            return exclusivePointer == null && session != null && session == controller.sessionIdentity.value &&
-                current.commandEpoch == snapshot.commandEpoch && current.connection == Connection.CONNECTED &&
-                current.inState(ControllerStateType.JOG) && controller.statusIsFresh()
-        }
+        val jogActive by jogging.jogging.collectAsState(context = Dispatchers.Main)
         // Do not carry a previous choice across a confirmed change in supported axes.
         LaunchedEffect(axes) {
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
@@ -437,9 +430,11 @@ internal class ManualMode(
                             gap = gap,
                             axes = axes,
                             enabled = jogAvailable && exclusivePointer == null,
-                            stopEnabled = canStopJog(),
+                            stopEnabled = jogActive && exclusivePointer == null,
                             onStop = {
-                                if (canStopJog()) jogging.jogCancel()
+                                if (exclusivePointer == null && session == controller.sessionIdentity.value && jogging.jogging.value) {
+                                    jogging.jogCancel()
+                                }
                             },
                         ) { axis, sign ->
                             if (exclusivePointer == null && jogging.enabled && session == controller.sessionIdentity.value &&
