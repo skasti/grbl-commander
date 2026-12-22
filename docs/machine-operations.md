@@ -44,6 +44,27 @@ The application must call `jogCancel()` on release, focus loss or interruption
 of the input that owns motion. An explicit continuous request has no pulse
 deadline.
 
+### Jog activity
+
+`JogHandler.jogging` is a read-only `StateFlow<Boolean>` that starts false.
+It becomes true when the handler submits a move to the session or observes
+Jog. A pulse still in the input queue does not count as a submitted move.
+The flag describes potential motion. It neither confirms physical motion
+nor grants permission to send a command.
+
+While a jog reply is pending, a non-Jog report cannot end activity. After
+the last `ok` or `error`, the handler requires a non-Jog report with a
+sequence greater than the last report preceding that reply. This includes
+a report already received when the caller resumes. A short move can finish
+without the host ever observing Jog. If a reply sequence is unavailable,
+the current sequence at completion serves as the boundary.
+
+A successful [Jog Cancel](grbl-session.md#jogging-and-cancellation) can
+retire outstanding moves without their replies. A later submission or
+newer Jog report takes precedence over the cancellation result. An
+unconfirmed cancel alone does not clear activity. Reset and disconnect
+retire pending activity from the old command epoch or session.
+
 ### Session access
 
 `jogging.enabled` is true exactly when the reported state is Idle, Jog or

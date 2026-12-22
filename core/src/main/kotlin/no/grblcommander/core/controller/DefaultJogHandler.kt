@@ -19,6 +19,7 @@ import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest
 import no.grblcommander.machine.session.MachineSession
+import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeOutcome
 
 private val segmentDuration = 200.milliseconds
@@ -44,6 +45,35 @@ internal class DefaultJogHandler(
     private var timeout: Job? = null
     private val error = MutableStateFlow<ControllerActionException?>(null)
     override val failure = error.asStateFlow()
+
+    private val active = MutableStateFlow(false)
+    override val jogging = active.asStateFlow()
+
+    // Guarded by gate. Several callers can be waiting for the session's serialized jog writer.
+    private val awaitingReply = mutableSetOf<Long>()
+    private var lastMove = 0L
+    private var activityEpoch = -1L
+    private var reportBoundary = -1L
+
+    /** Called under the controller gate. Read the latest state even if collection was delayed. */
+    fun observeSession(confirmedCancel: Boolean = false) {
+        val snapshot = session()?.state?.value
+        if (snapshot == null || snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
+            awaitingReply.clear()
+            reportBoundary = snapshot?.reportSequence ?: -1L
+            active.value = false
+            return
+        }
+        if (activityEpoch != snapshot.commandEpoch) {
+            activityEpoch = snapshot.commandEpoch
+            awaitingReply.clear()
+        }
+        if (snapshot.status != null && snapshot.reportSequence > reportBoundary && awaitingReply.isEmpty()) {
+            active.value = snapshot.inState(ControllerStateType.JOG)
+        } else if (confirmedCancel) {
+            active.value = false
+        }
+    }
 
     override val enabled: Boolean
         get() = synchronized(gate) {
@@ -145,7 +175,7 @@ internal class DefaultJogHandler(
                     // Admit the cancel before cancelling a pending jog can retire its epoch.
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         error.value = ControllerActionException.from(
-                            source.target.jogCancel(source.epoch, cancelConfirmationTimeout)
+                            cancelMoves(source.target, source.epoch)
                         )
                     }
                     stopJogging()
@@ -167,15 +197,36 @@ internal class DefaultJogHandler(
         return null
     }
 
-    private suspend fun sendMove(target: MachineSession, move: JogRequest, epoch: Long): ControllerActionException? =
-        try {
+    private suspend fun sendMove(target: MachineSession, move: JogRequest, epoch: Long): ControllerActionException? {
+        val id = synchronized(gate) {
+            if (target !== session() || epoch != target.normalCommandEpoch) {
+                return ControllerActionException(Reason.NOT_SENT, "Jog session changed")
+            }
+            observeSession()
+            val moveId = ++lastMove
+            awaitingReply.add(moveId)
+            reportBoundary = maxOf(reportBoundary, target.state.value.reportSequence)
+            active.value = true
+            moveId
+        }
+        var sequence: Long? = null
+        return try {
             val reply = target.jog(move, expectedEpoch = epoch)
+            sequence = reply.reportSequence
             if (reply.accepted) null else ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             ControllerActionException(Reason.UNCONFIRMED, failure.message ?: "Jog interrupted", failure)
+        } finally {
+            synchronized(gate) {
+                if (awaitingReply.remove(id) && target === session() && epoch == target.normalCommandEpoch) {
+                    reportBoundary = maxOf(reportBoundary, sequence ?: target.state.value.reportSequence)
+                    observeSession()
+                }
+            }
         }
+    }
 
     private fun dispatch(
         target: MachineSession,
@@ -215,8 +266,21 @@ internal class DefaultJogHandler(
             stopJogging()
             session()
         }
-        return target?.jogCancel(confirmationTimeout = cancelConfirmationTimeout)
+        return target?.let { cancelMoves(it, it.normalCommandEpoch) }
             ?: RealtimeOutcome.Unavailable("No controller connected")
+    }
+
+    private suspend fun cancelMoves(target: MachineSession, epoch: Long): RealtimeOutcome {
+        val through = synchronized(gate) { lastMove }
+        val result = target.jogCancel(epoch, cancelConfirmationTimeout)
+        if (result is RealtimeOutcome.Success) synchronized(gate) {
+            if (target === session()) {
+                awaitingReply.removeAll { it <= through }
+                if (lastMove == through) reportBoundary = maxOf(reportBoundary, result.reportSequence)
+                observeSession(confirmedCancel = lastMove == through)
+            }
+        }
+        return result
     }
 
     private fun stopJogging() {

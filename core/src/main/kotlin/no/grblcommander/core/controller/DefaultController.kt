@@ -185,6 +185,7 @@ class DefaultController(
             Result.failure(unsupported)
         }
         entry.phase = ConnectionPhase.READY
+        jogHandler.observeSession()
         machine.value = snapshot
     }
 
@@ -194,6 +195,7 @@ class DefaultController(
             val enteredTool = synchronized(gate) {
                 if (connection !== entry || entry.phase == ConnectionPhase.CLOSING) return@collect
                 if (entry.phase == ConnectionPhase.HANDSHAKE) return@synchronized false
+                jogHandler.observeSession()
                 // Continue processing session events during setup without publishing CONNECTED early.
                 if (entry.phase == ConnectionPhase.READY || snapshot.connection != MachineSnapshot.Connection.CONNECTED) {
                     machine.value = snapshot
@@ -245,7 +247,9 @@ class DefaultController(
         }
     }
 
-    private val jogHandler = DefaultJogHandler(scope, gate, session = { connection?.session })
+    private val jogHandler = DefaultJogHandler(scope, gate, session = {
+        connection?.takeUnless { it.phase == ConnectionPhase.CLOSING }?.session
+    })
     override val jogging: JogHandler get() = jogHandler
 
     override val home: ControllerAction = CommandAction(this, "\$H") {
@@ -454,6 +458,7 @@ class DefaultController(
             current = connection ?: return@withContext
             current.phase = ConnectionPhase.CLOSING
             jogHandler.stopInput()
+            jogHandler.observeSession()
             active.value
         }
         operation?.interrupt("Controller session closed")

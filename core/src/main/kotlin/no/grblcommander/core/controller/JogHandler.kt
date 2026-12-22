@@ -8,6 +8,9 @@ interface JogHandler {
     /** True in Idle, Jog and Tool, independently of any active operation. */
     val enabled: Boolean
 
+    /** Submitted or reported jog activity, not confirmation of physical motion. */
+    val jogging: StateFlow<Boolean>
+
     /** Last admission or execution failure. A new accepted request clears it. */
     val failure: StateFlow<ControllerActionException?>
 

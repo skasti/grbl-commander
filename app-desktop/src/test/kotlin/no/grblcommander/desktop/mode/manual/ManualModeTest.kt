@@ -550,6 +550,7 @@ private class ManualJogFixture : ControllerFixture() {
 
 private class RecordingJogHandler : JogHandler {
     override var enabled by mutableStateOf(true)
+    override val jogging = MutableStateFlow(false)
     override val failure = MutableStateFlow<ControllerActionException?>(null)
     override var axis = Axis.X
     override var stepLength = 0.01f
