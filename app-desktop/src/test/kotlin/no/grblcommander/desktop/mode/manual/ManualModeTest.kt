@@ -190,6 +190,9 @@ class ManualModeTest {
             val plus = onNodeWithTag("manual-increment-plus")
             val minus = onNodeWithTag("manual-increment-minus")
             val value = onNodeWithTag("manual-increment-value")
+            val fieldHeight = value.fetchSemanticsNode().boundsInRoot.height
+            assertEquals(fieldHeight, minus.fetchSemanticsNode().boundsInRoot.height)
+            assertEquals(fieldHeight, plus.fetchSemanticsNode().boundsInRoot.height)
             val firstStep = onNodeWithTag("manual-increment-0.001").fetchSemanticsNode().boundsInRoot
             assertEquals(firstStep.left, minus.fetchSemanticsNode().boundsInRoot.left)
             assertEquals(lastStep.right, plus.fetchSemanticsNode().boundsInRoot.right)

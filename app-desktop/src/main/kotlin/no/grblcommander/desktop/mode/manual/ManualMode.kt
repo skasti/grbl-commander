@@ -1,25 +1,26 @@
 package no.grblcommander.desktop.mode.manual
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,8 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -54,6 +57,9 @@ import no.grblcommander.desktop.ui.components.controls.digitalReadoutHeight
 import no.grblcommander.desktop.ui.components.controls.digitalReadoutWidth
 import no.grblcommander.desktop.ui.components.controls.mpg.VirtualMpg
 import no.grblcommander.desktop.ui.components.dialogs.ControllerActionFailure
+import no.grblcommander.desktop.ui.layout.LocalGridUnit
+import no.grblcommander.desktop.ui.layout.ShellColors
+import no.grblcommander.desktop.ui.layout.softkeyFace
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
@@ -102,16 +108,25 @@ private fun MpgConsole(log: MpgPulseLog, modifier: Modifier) {
 }
 
 @Composable
+private fun JogKey(modifier: Modifier, enabled: Boolean, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
+    Box(
+        modifier.softkeyFace(active = false).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content(if (enabled) ShellColors.text else ShellColors.muted)
+    }
+}
+
+@Composable
 private fun IncrementButton(increase: Boolean, onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
-    Button(
+    val unit = LocalGridUnit.current
+    JogKey(
         onClick = onClick,
         enabled = enabled,
-        contentPadding = PaddingValues(0.dp),
-        modifier = modifier.size(64.dp, 48.dp).semantics {
+        modifier = modifier.width(maxOf(64.dp, unit)).fillMaxHeight().semantics {
             contentDescription = if (increase) "Increase increment" else "Decrease increment"
         },
-    ) {
-        val color = LocalContentColor.current
+    ) { color ->
         Canvas(Modifier.size(28.dp)) {
             val horizontal = Offset(12.dp.toPx(), 0f)
             val vertical = Offset(0f, horizontal.x)
@@ -249,6 +264,7 @@ internal class ManualMode(
                                         }
                                     }
                                     Row(
+                                        modifier = Modifier.height(maxOf(48.dp, LocalGridUnit.current)),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -258,14 +274,22 @@ internal class ManualMode(
                                             enabled = exclusivePointer == null && incrementIndex > 0,
                                             modifier = Modifier.testTag("manual-increment-minus"),
                                         )
-                                        OutlinedTextField(
+                                        BasicTextField(
                                             value = incrementMm.toString(),
                                             onValueChange = {},
                                             readOnly = true,
                                             singleLine = true,
                                             enabled = exclusivePointer == null,
-                                            textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center),
-                                            modifier = Modifier.weight(1f).width(120.dp).testTag("manual-increment-value"),
+                                            textStyle = MaterialTheme.typography.titleLarge.copy(
+                                                textAlign = TextAlign.Center,
+                                                color = if (exclusivePointer == null) ShellColors.text else ShellColors.muted,
+                                            ),
+                                            modifier = Modifier.weight(1f).width(120.dp).fillMaxHeight()
+                                                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.extraSmall)
+                                                .testTag("manual-increment-value"),
+                                            decorationBox = { field ->
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { field() }
+                                            },
                                         )
                                         IncrementButton(
                                             increase = true,
