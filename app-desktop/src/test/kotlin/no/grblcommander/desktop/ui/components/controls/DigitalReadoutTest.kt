@@ -72,6 +72,8 @@ class DigitalReadoutTest {
                 if (system == WorkCoordinateSystem.G54) assertIsSelected() else assertIsNotSelected()
             }.fetchSemanticsNode().boundsInRoot
         }
+        val selector = onNodeWithContentDescription("Extended work coordinate systems")
+            .assertIsDisplayed().assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
         tiles.forEach {
             assertEquals(code.width, it.width)
             assertEquals(it.width, it.height)
@@ -90,8 +92,8 @@ class DigitalReadoutTest {
         axes.forEach { assertEquals(code.size, it.size) }
         val inset = axes.first().left - panel.left
         assertEquals(axes.first().left, tiles.first().left)
-        assertEquals(inset, panel.right - tiles.last().right, absoluteTolerance = 1f)
-        val gaps = tiles.zipWithNext { left, right -> right.left - left.right }
+        assertEquals(inset, panel.right - selector.right, absoluteTolerance = 1f)
+        val gaps = (tiles + selector).zipWithNext { left, right -> right.left - left.right }
         assertTrue(gaps.max() - gaps.min() <= 1f)
         assertEquals(inset, panel.bottom - axes.last().bottom, absoluteTolerance = 1f)
         axes.chunked(2).forEach { (left, right) ->

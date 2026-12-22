@@ -62,10 +62,11 @@ class MdiModeTest {
             fixture.report("<Idle|MPos:12,5,3|WCO:2,1,0|WCS:G54>")
             val menu = onNodeWithContentDescription("Extended work coordinate systems")
             waitUntilExactlyOneExists(readoutText("10.000"), timeoutMillis = 5_000)
-            menu.assertDoesNotExist()
+            val initialBounds = menu.assertIsDisplayed().assertIsNotEnabled().fetchSemanticsNode().boundsInRoot
             fixture.receive("[G59.1:1,2,3]")
             fixture.receive("[G59.3:4,5,6]")
-            waitUntilExactlyOneExists(hasContentDescription("Extended work coordinate systems"), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasContentDescription("Extended work coordinate systems") and isEnabled(), timeoutMillis = 5_000)
+            assertEquals(initialBounds, menu.fetchSemanticsNode().boundsInRoot)
             val panel = onNodeWithTag("mdi-dro").fetchSemanticsNode().boundsInRoot
             val key = onNodeWithTag("keypad-CODE-0").fetchSemanticsNode().boundsInRoot
             val gap = onNodeWithTag("keypad-CODE-1").fetchSemanticsNode().boundsInRoot.left - key.right

@@ -68,7 +68,7 @@ internal fun digitalReadoutHeight(workspaceHeight: Dp): Dp {
     return maxOf(workspaceHeight * .40f, minimum)
 }
 
-/** Reserve the extended selector even before firmware metadata arrives. */
+/** Keep all seven WCS keys visible. */
 @Composable
 internal fun digitalReadoutWidth(height: Dp): Dp {
     val rowWidth = minimumRowWidth(7) + readoutPadding * 2
@@ -242,12 +242,12 @@ private fun CoordinateSystems(
 ) {
     val size = LocalGridUnit.current
     val (direct, extended) = systems.partition { it <= WorkCoordinateSystem.G59 }
-    val count = direct.size + if (extended.isEmpty()) 0 else 1
+    val menuEnabled = enabled && extended.any { it.code != activeSystem }
     val screenActive = LocalScreenActive.current
     var expanded by remember(screenActive, enabled, extended, activeSystem) { mutableStateOf(false) }
 
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).widthIn(min = minimumRowWidth(count)),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).widthIn(min = minimumRowWidth(direct.size + 1)),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         direct.forEach { system ->
@@ -256,38 +256,36 @@ private fun CoordinateSystems(
                 onSelect?.invoke(system)
             }
         }
-        if (extended.isNotEmpty()) {
-            val active = extended.firstOrNull { it.code == activeSystem }
-            Box {
-                CoordinateTile(active?.code.orEmpty(), active != null, enabled, onSelect != null, expanded) {
-                    expanded = !expanded
-                }
-                // The popup owns a separate input layer outside the screen stack.
-                if (!screenActive) return@Box
-                val menuWidth = 160.dp
-                DropdownMenu(
-                    offset = DpOffset(size - menuWidth, 4.dp),
-                    modifier = Modifier.width(menuWidth),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, ShellColors.accent),
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false },
-                    containerColor = ShellColors.header,
-                ) {
-                    extended.forEach { system ->
-                        val current = system == active
-                        DropdownMenuItem(
-                            contentPadding = PaddingValues(horizontal = size / 2),
-                            text = { Text(system.code, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
-                            enabled = enabled && !current,
-                            modifier = Modifier.heightIn(min = maxOf(size, 64.dp))
-                                .semantics { selected = current },
-                            onClick = {
-                                expanded = false
-                                onSelect?.invoke(system)
-                            },
-                        )
-                    }
+        val active = extended.firstOrNull { it.code == activeSystem }
+        Box {
+            CoordinateTile(active?.code.orEmpty(), active != null, menuEnabled, onSelect != null, expanded) {
+                expanded = !expanded
+            }
+            // The popup owns a separate input layer outside the screen stack.
+            if (!screenActive || !menuEnabled) return@Box
+            val menuWidth = 160.dp
+            DropdownMenu(
+                offset = DpOffset(size - menuWidth, 4.dp),
+                modifier = Modifier.width(menuWidth),
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, ShellColors.accent),
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = ShellColors.header,
+            ) {
+                extended.forEach { system ->
+                    val current = system == active
+                    DropdownMenuItem(
+                        contentPadding = PaddingValues(horizontal = size / 2),
+                        text = { Text(system.code, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
+                        enabled = enabled && !current,
+                        modifier = Modifier.heightIn(min = maxOf(size, 64.dp))
+                            .semantics { selected = current },
+                        onClick = {
+                            expanded = false
+                            onSelect?.invoke(system)
+                        },
+                    )
                 }
             }
         }
@@ -328,7 +326,8 @@ private fun CoordinateTile(
             Text(
                 if (expanded) "\u25B2" else "\u25BC",
                 Modifier.align(if (active) Alignment.BottomCenter else Alignment.Center),
-                color = color, fontSize = (size.value * if (active) .20f else .32f).sp,
+                color = if (enabled) ShellColors.text else ShellColors.muted,
+                fontSize = (size.value * if (active) .20f else .32f).sp,
             )
         }
     }

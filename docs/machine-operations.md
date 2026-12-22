@@ -137,7 +137,8 @@ style. The WCS row distributes square one-unit keys evenly between the
 left and right insets, with at least the standard
 [keypad spacing](layout-grid-unit.md) between buttons. The frame
 reserves room for seven keys, six individually rounded gaps and the side
-padding even before the extended selector appears.
+padding. The arrow to the right of G59 stays visible and is dimmed and disabled
+when selection is unavailable or no other extended system can be selected.
 
 Axes appear in firmware order, two to a row when space permits. Each group
 contains a square one-unit axis key, a prominent work coordinate, and its machine coordinate
@@ -168,7 +169,7 @@ shows unavailable data. A failed or closed connection counts as disconnected.
 No axis labels are inferred from position counts or carried across sessions.
 
 G54–G59 are direct choices. When firmware reports an extended system in
-`supportedWCOs` or as active, an arrow to the right of G59 opens a popup
+`supportedWCOs` or as active, the arrow opens a popup
 menu listing the observed G59.1–G59.3 choices. The menu opens below the
 arrow, aligned with its right edge, and overlays the coordinates without
 moving them. The arrow tile shows the active extended code.
