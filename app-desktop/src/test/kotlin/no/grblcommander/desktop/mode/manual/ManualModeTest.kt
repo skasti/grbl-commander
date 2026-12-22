@@ -20,6 +20,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -55,6 +56,7 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest.Axis
 
 @OptIn(ExperimentalTestApi::class)
@@ -309,7 +311,15 @@ class ManualModeTest {
             }
             runOnIdle { jogging.enabled = false }
             onNodeWithText("↑ Y+").assertIsNotEnabled()
-            onNodeWithText("Stop").performClick()
+            val stop = onNodeWithText("Stop").assertIsNotEnabled()
+            fixture.transport.autoStatus = false
+            runBlocking { fixture.transport.emit("<Run>\n") }
+            waitUntil(timeoutMillis = 5_000) { fixture.owner.state.value.inState(ControllerStateType.RUN) }
+            stop.assertIsNotEnabled().performTouchInput { click(center) }
+            runOnIdle { assertEquals(0, jogging.cancels) }
+            runBlocking { fixture.transport.emit("<Jog>\n") }
+            waitUntilExactlyOneExists(hasText("Stop") and isEnabled(), timeoutMillis = 5_000)
+            stop.assertIsEnabled().performClick()
             runOnIdle { assertEquals(1, jogging.cancels) }
         }
     }
@@ -470,7 +480,7 @@ class ManualModeTest {
             wheel.assertIsEnabled()
             onNodeWithText("Program").assertIsEnabled()
             screenshot("manual-jog-cancel-unconfirmed")
-            assertEquals(initialStop, stop.assertIsEnabled().fetchSemanticsNode().boundsInRoot)
+            assertEquals(initialStop, stop.fetchSemanticsNode().boundsInRoot)
             assertTrue(error.bottom <= initialStop.top)
             val increment = onNodeWithTag("manual-increment-value").fetchSemanticsNode().boundsInRoot
             assertEquals(setup.left, error.left)

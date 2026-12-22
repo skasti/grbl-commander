@@ -79,9 +79,12 @@ one [grid unit](layout-grid-unit.md) in each dimension. The jog buttons use
 0.3-unit gaps within each group and 0.6 units between groups.
 Each click or tap selects that axis for the wheel
 and requests one signed step. Holding a button does not repeat the step.
-Directions require a confirmed axis and an enabled handler. While connected
-and outside wheel capture, the central **Stop** button requests Jog Cancel
-even when the handler cannot accept a step.
+Directions require a confirmed axis and an enabled handler. Outside wheel
+capture, the central **Stop** button requests Jog Cancel only for a fresh
+Jog report on the current connection. The button rechecks this on activation
+because [Jog Cancel can discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
+It stays disabled until the controller reports Jog, including while a step
+is awaiting its first Jog report. It is not a program stop.
 
 During a wheel gesture, the axis and increment stay fixed and the
 [exclusive pointer input](screen-stack.md#exclusive-pointer-input) contract
