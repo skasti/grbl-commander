@@ -385,6 +385,70 @@ class JogHandlerTest {
         assertEquals(1, s.cancels)
     }
 
+    @Test fun `five rapid steps submit five finite moves without renewal`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        repeat(5) { jog.step(1f) }
+        assertEquals(1, s.moves.size)
+        jog.axis = Axis.Z
+        jog.feedRate = 240f
+        reply.complete(Unit)
+        advanceTimeBy(1.seconds)
+        assertEquals(List(5) { JogRequest(Axis.X, 1.0, 600.0) }, s.moves)
+        assertEquals(0, s.cancels)
+    }
+
+    @Test fun `finite step overflow keeps only five waiting and expires old requests`() = scenario { _, s, jog ->
+        val first = CompletableDeferred<Unit>()
+        s.reply = first
+        repeat(20) { jog.step(1f) }
+        assertEquals(1, s.moves.size)
+        first.complete(Unit)
+        runCurrent()
+        assertEquals(6, s.moves.size)
+
+        val next = CompletableDeferred<Unit>()
+        s.reply = next
+        repeat(3) { jog.step(1f) }
+        advanceTimeBy(200.milliseconds)
+        jog.step(1f)
+        next.complete(Unit)
+        runCurrent()
+        assertEquals(8, s.moves.size)
+    }
+
+    @Test fun `reversal and switching input discard unsent steps without sharing pulse cadence`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        repeat(3) { jog.step(1f) }
+        jog.step(-1f)
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(1.0, -1.0), s.moves.map { it.distanceMm })
+
+        val next = CompletableDeferred<Unit>()
+        s.reply = next
+        jog.stepLength = 1f
+        jog.pulse(1)
+        repeat(3) { jog.step(1f) }
+        jog.pulse(1)
+        next.complete(Unit)
+        advanceTimeBy(1.seconds)
+        assertEquals(listOf(1.0, -1.0, 1.0, 1.0), s.moves.map { it.distanceMm })
+        assertEquals(0, s.cancels)
+    }
+
+    @Test fun `Stop discards queued button steps`() = scenario { _, s, jog ->
+        val reply = CompletableDeferred<Unit>()
+        s.reply = reply
+        repeat(5) { jog.step(1f) }
+        jog.jogCancel()
+        reply.complete(Unit)
+        runCurrent()
+        assertEquals(1, s.moves.size)
+        assertEquals(1, s.cancels)
+    }
+
     @Test fun `slow replies allow one active and at most five waiting incremental pulses`() = scenario { _, s, jog ->
         val reply = CompletableDeferred<Unit>()
         s.reply = reply
@@ -607,6 +671,7 @@ class JogHandlerTest {
         controller.connect(replacement)
         assertFalse(controller.jogging.jogging.value)
         controller.jogging.step()
+        assertEquals(1, replacement.moves.size)
         s.report()
         reply.complete(Unit)
         runCurrent()

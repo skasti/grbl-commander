@@ -18,7 +18,11 @@ interface JogHandler {
     var axis: JogRequest.Axis
     var feedRate: Float
 
-    /** Per-call overrides leave the pulse settings unchanged. Only the sign selects direction in continuous mode. */
+    /**
+     * Per-call overrides leave pulse settings unchanged. Finite steps share the bounded
+     * incremental queue and can expire or be dropped. Only pulses trigger automatic renewal.
+     * In explicit continuous mode only the sign of the length selects direction.
+     */
     fun step(
         length: Float = stepLength,
         axis: JogRequest.Axis = this.axis,

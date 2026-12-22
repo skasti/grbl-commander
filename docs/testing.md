@@ -95,7 +95,8 @@ $env:GRBLHAL_SIMULATOR = 'C:\path\to\grblHal_sim.exe'
 .\gradlew.bat :core:simulatorTest
 ```
 
-The core tests exercise single-axis displacement, incremental wheel pulses, continuous jogging with
+The core tests exercise single-axis displacement, five rapid 1 mm steps,
+incremental wheel pulses, continuous jogging with
 explicit cancellation and automatic cancellation on pulse inactivity through
 `Controller.jogging`. The cancellation scenarios request 30 mm/min, matching
 the infrastructure TCP cancellation test. At 600 mm/min the pinned Linux

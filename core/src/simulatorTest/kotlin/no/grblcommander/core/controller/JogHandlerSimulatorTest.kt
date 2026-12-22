@@ -57,6 +57,16 @@ class JogHandlerSimulatorTest {
         assertEquals(start.drop(1), end.drop(1))
     }
 
+    @Test fun `five rapid one millimetre steps move X five millimetres`() = scenario {
+        val start = assertNotNull(queryStatus().machinePosition)
+        repeat(5) { jogging.step(length = 1f) }
+        jogging.jogging.first { !it }
+        val end = assertNotNull(queryStatus().machinePosition)
+        assertEquals(5, sent().count { it.startsWith("\$J=") })
+        assertEquals(5.0, end.first() - start.first(), 0.001)
+        assertEquals(start.drop(1), end.drop(1))
+    }
+
     @Test fun `incremental wheel pulses move one step per tick`() = scenario {
         val start = assertNotNull(queryStatus().machinePosition)
         jogging.stepLength = 0.1f

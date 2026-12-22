@@ -26,8 +26,8 @@ import no.grblcommander.machine.session.RealtimeOutcome
 
 private val segmentDuration = 200.milliseconds
 private val cancelConfirmationTimeout = 1.seconds
-private val maxPulseAge = 200.milliseconds
-private const val MAX_PENDING_PULSES = 5
+private val maxStepAge = 200.milliseconds
+private const val MAX_PENDING_STEPS = 5
 
 internal class DefaultJogHandler(
     private val scope: CoroutineScope,
@@ -35,13 +35,13 @@ internal class DefaultJogHandler(
     private val session: StateFlow<MachineSession?>,
     clock: TimeSource = TimeSource.Monotonic,
 ) : JogHandler {
-    private class PulseSeries(val target: MachineSession, val epoch: Long, val request: JogRequest)
-    private data class Pulse(val series: PulseSeries, val arrival: Duration)
+    private class StepSeries(val target: MachineSession, val epoch: Long, val request: JogRequest, val fromPulse: Boolean)
+    private data class PendingStep(val series: StepSeries, val arrival: Duration)
 
     private val origin = clock.markNow()
     private val pulses = PulseWindow()
-    private val pending = Channel<Pulse>(MAX_PENDING_PULSES)
-    private var series: PulseSeries? = null
+    private val pending = Channel<PendingStep>(MAX_PENDING_STEPS)
+    private var series: StepSeries? = null
     private var worker: Job? = null
     private var renewal: Job? = null
     private var timeout: Job? = null
@@ -125,9 +125,27 @@ internal class DefaultJogHandler(
     override fun step(length: Float, axis: JogRequest.Axis, feedRate: Float, continuous: Boolean) {
         val request = request(length, axis, feedRate)
         synchronized(gate) {
-            stopInput()
-            dispatch(inputSession() ?: return, request, continuous)
+            val target = inputSession() ?: return
+            if (continuous) {
+                stopInput()
+                startContinuous(target, request, target.normalCommandEpoch)
+            } else {
+                val source = selectSeries(target, request, fromPulse = false) ?: return
+                enqueue(source, origin.elapsedNow())
+            }
         }
+    }
+
+    private fun selectSeries(target: MachineSession, request: JogRequest, fromPulse: Boolean): StepSeries? {
+        val epoch = target.normalCommandEpoch
+        val current = series?.takeIf { it.target === target && it.epoch == epoch }
+        if (current?.request == request && current.fromPulse == fromPulse) return current
+        if (fromPulse && timeout != null && current != null) {
+            jogCancel()
+            return null
+        }
+        stopInput()
+        return StepSeries(target, epoch, request, fromPulse).also { series = it }
     }
 
     override fun pulse(direction: Int) {
@@ -135,45 +153,51 @@ internal class DefaultJogHandler(
         synchronized(gate) {
             val target = inputSession() ?: return
             val request = request(direction * stepLength, axis, feedRate)
-            val epoch = target.normalCommandEpoch
-            val current = series?.takeIf { it.target === target && it.epoch == epoch }
-            val source = if (current?.request == request) current else {
-                if (timeout != null && current != null) return jogCancel()
-                stopInput()
-                PulseSeries(target, epoch, request).also { series = it }
-            }
+            val source = selectSeries(target, request, fromPulse = true) ?: return
             val interval = PulseWindow.interval(stepLength, feedRate)
             val fast = pulses.record(origin.elapsedNow(), interval)
             if (timeout != null) return
             if (fast) {
                 discardPending()
-                // An undispatched jog can be rejected before dispatch returns.
+                // An undispatched jog can be rejected before startContinuous returns.
                 timeout = monitorPulses(source, PulseWindow.timeout(interval))
-                dispatch(target, request, continuous = true, epoch = epoch)
+                startContinuous(target, request, source.epoch)
             } else {
-                // Keep the existing FIFO when full. Never suspend the input caller.
-                if (pending.trySend(Pulse(source, pulses.lastPulse)).isFailure) return
-                if (worker?.isActive != true) {
-                    worker = scope.launch(start = CoroutineStart.UNDISPATCHED) { consumePulses() }
-                }
+                enqueue(source, pulses.lastPulse)
             }
         }
     }
 
-    private suspend fun consumePulses() {
-        for ((source, arrival) in pending) {
-            val admitted = synchronized(gate) {
-                if (series !== source || timeout != null || origin.elapsedNow() - arrival >= maxPulseAge) {
-                    return@synchronized false
+    private fun enqueue(source: StepSeries, arrival: Duration) {
+        // Keep the existing FIFO when full. Never suspend the input caller.
+        if (pending.trySend(PendingStep(source, arrival)).isFailure) return
+        if (worker?.isActive != true) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                worker = coroutineContext[Job]
+                consumeSteps()
+            }
+        }
+    }
+
+    private suspend fun CoroutineScope.consumeSteps() {
+        while (true) {
+            val source = synchronized(gate) {
+                if (worker !== coroutineContext[Job]) return
+                // Retire under the same gate as enqueue so the next idle step starts immediately.
+                val (source, arrival) = pending.tryReceive().getOrNull() ?: run {
+                    worker = null
+                    return
+                }
+                if (series !== source || timeout != null || origin.elapsedNow() - arrival >= maxStepAge) {
+                    return@synchronized null
                 }
                 if (!enabled || source.target.normalCommandEpoch != source.epoch) {
                     stopInput()
-                    return@synchronized false
+                    return@synchronized null
                 }
                 error.value = null
-                true
-            }
-            if (!admitted) continue
+                source
+            } ?: continue
             val failure = sendMove(source.target, source.request, source.epoch) ?: continue
             synchronized(gate) {
                 if (series === source) {
@@ -186,11 +210,11 @@ internal class DefaultJogHandler(
 
     private fun discardPending() {
         while (pending.tryReceive().isSuccess) {
-            // Drop each unsent pulse without closing the shared channel.
+            // Drop each unsent step without closing the shared channel.
         }
     }
 
-    private fun monitorPulses(source: PulseSeries, limit: Duration) = scope.launch {
+    private fun monitorPulses(source: StepSeries, limit: Duration) = scope.launch {
         while (true) {
             val remaining = synchronized(gate) {
                 if (!isActive || series !== source) return@launch
@@ -258,30 +282,23 @@ internal class DefaultJogHandler(
         }
     }
 
-    private fun dispatch(
-        target: MachineSession,
-        request: JogRequest,
-        continuous: Boolean,
-        epoch: Long = target.normalCommandEpoch,
-    ) {
+    private fun startContinuous(target: MachineSession, request: JogRequest, epoch: Long) {
         error.value = null
-        val move = if (continuous) {
-            val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
-            request.copy(distanceMm = distance.withSign(request.distanceMm))
-        } else request
+        val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
+        val move = request.copy(distanceMm = distance.withSign(request.distanceMm))
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            if (continuous) renewal = coroutineContext[Job]
+            renewal = coroutineContext[Job]
             do {
                 sendMove(target, move, epoch)?.let { failure ->
                     synchronized(gate) {
-                        if (continuous && renewal !== coroutineContext[Job]) return@launch
-                        if (continuous && failure.reason == Reason.REJECTED) stopInput()
+                        if (renewal !== coroutineContext[Job]) return@launch
+                        if (failure.reason == Reason.REJECTED) stopInput()
                         error.value = failure
                     }
                     return@launch
                 }
-                if (continuous) delay(segmentDuration)
-            } while (continuous && enabled && target.normalCommandEpoch == epoch)
+                delay(segmentDuration)
+            } while (enabled && target.normalCommandEpoch == epoch)
         }
     }
 
@@ -313,13 +330,13 @@ internal class DefaultJogHandler(
         return result
     }
 
-    private fun stopJogging() {
+    fun stopJogging() {
         worker?.cancel()
         worker = null
         stopInput()
     }
 
-    fun stopInput() {
+    private fun stopInput() {
         timeout?.cancel()
         timeout = null
         renewal?.cancel()
