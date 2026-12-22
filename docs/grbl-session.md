@@ -347,8 +347,19 @@ close a usable transport. Close cancels owned coroutines.
 `awaitClosed()` joins them. Parent cancellation closes the owned session.
 
 There is no generic resynchronization guarantee from a status report, delay, empty line or
-diagnostic request because ordinary responses have no request IDs. Unsolicited
-acknowledgments with no owner require explicit reset. See
+diagnostic request because ordinary responses have no request IDs. In a connected
+session an unowned `error:n` requires explicit reset. An unowned `ok` stays in
+the traffic log only. It neither changes the command epoch nor clears any
+recovery requirement. A pending line, including an abandoned one, still owns
+the next ordinary response.
+
+This allows a program to continue after Cycle Start when a legacy grblHAL
+filesystem macro emits extra successful replies. The
+[legacy plugin's EOF handler](https://github.com/skasti/grblHal-Plugin_SD_card/blob/fa60b71756cc44fb0b59739263472513418f6298/macros.c#L111-L157)
+can report success for an inner file while the outer macro is still running.
+If a line is pending, an early `ok` is indistinguishable from its real reply.
+Dispatch can advance early and later errors can be attributed to the wrong
+line. Ignoring surplus replies cannot restore that correlation. See
 [grblHAL alarm protocol](grbl-alarms.md) for categories, recovery considerations,
 pinned source findings and simulator versus in-memory verification coverage.
 

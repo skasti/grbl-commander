@@ -398,13 +398,36 @@ class GrblMachineSessionRecoveryTest {
         }
     }
 
-    @Test fun `unsolicited acknowledgment blocks only normal traffic and status cannot resynchronize it`() = runBlocking<Unit> {
+    @Test fun `surplus ok lines remain in traffic without acknowledging future commands`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
-                transport.emit("ok\n")
-                session.state.first { !it.normalCommandsSynchronized }
+                val epoch = session.normalCommandEpoch
+                val sequence = session.state.value.reportSequence
+                transport.emit("ok\nok\n<Idle>\n")
+                val state = session.state.first { it.reportSequence > sequence }
+                assertEquals(2, session.recentCommunication.count { it.text == "ok" })
+                assertEquals(epoch, state.commandEpoch)
+                assertTrue(state.normalCommandsSynchronized)
+                assertFalse(state.resetRequired)
+                val next = async { session.executeLine("G21") }
+                assertEquals("G21\n", transport.writes.receive())
+                assertFalse(next.isCompleted)
+                transport.emit("error:20\n")
+                assertEquals(20, next.await().errorCode)
+            } finally { session.close(); session.awaitClosed() }
+        }
+    }
+
+    @Test fun `unowned error blocks normal traffic and neither ok nor status resynchronizes it`() = runBlocking<Unit> {
+        withTimeout(SESSION_TEST_TIMEOUT) {
+            val transport = InMemoryTransport()
+            val session = connected(this, transport)
+            try {
+                val sequence = session.state.value.reportSequence
+                transport.emit("error:20\nok\n<Idle>\n")
+                assertTrue(session.state.first { it.reportSequence > sequence }.resetRequired)
                 assertEquals(Connection.CONNECTED, session.state.value.connection)
                 assertFailsWith<CommandCorrelationException> { session.executeLine("\$I") }
                 session.queryStatus()
