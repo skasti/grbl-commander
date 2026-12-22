@@ -53,8 +53,8 @@ class ZeroAxisSimulatorTest {
                     onNodeWithText("3.000").assertIsDisplayed()
                     onNodeWithText("4.000").assertIsDisplayed()
                     waitUntil(timeoutMillis = 5_000) { controller.activeOperation.value == null }
-                    window.requestCoordinate(
-                        "X", WorkCoordinateSystem.G55, requireNotNull(controller.sessionIdentity.value),
+                    editWorkCoordinate(
+                        window, "X", WorkCoordinateSystem.G55, requireNotNull(controller.sessionIdentity.value),
                         controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"),
                     )
                     waitUntil(timeoutMillis = 5_000) {

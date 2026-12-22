@@ -46,7 +46,6 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
-import no.grblcommander.desktop.ui.canZeroAxis
 import no.grblcommander.desktop.ui.components.dialogs.WorkCoordinateDialog
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
@@ -113,14 +112,14 @@ internal fun DigitalReadout(
             enabled = inputEnabled && session != null && controller.changeWCS.enabled,
             onSelect = { target -> if (session != null) controller.requestWCS(target, session) },
             onZero = if (zeroEnabled && session != null && system != null) {
-                { axis -> controller.requestZero(axis, system, session) }
+                { axis -> zeroWorkAxis(controller, axis, system, session) }
             } else null,
             onEdit = if (zeroEnabled && session != null && system != null && parent != null) {
                 { axis, displayed ->
                     val initial = requireNotNull(axis.work)
                     WorkCoordinateDialog(axis.label, system, displayed).open(parent) { value ->
-                        if (value != null) controller.requestCoordinate(
-                            axis.label, system, session, snapshot.commandEpoch, initial, value,
+                        if (value != null) editWorkCoordinate(
+                            controller, axis.label, system, session, snapshot.commandEpoch, initial, value,
                         )
                     }
                 }

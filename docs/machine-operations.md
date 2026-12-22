@@ -236,7 +236,9 @@ Other axes are read-only. The button requires a live, finite work coordinate,
 a known WCS and a connected, synchronized controller in Idle or Tool with
 no alarm, reset or active operation. An exclusive MPG gesture blocks input.
 
-The window calls `Controller.executeLine` with `G10 L20`, the displayed WCS
+The shared DRO builds the command and checks its admission conditions.
+It uses `ComposableController.request` for window-scoped execution and
+failure reporting. The DRO calls `Controller.executeLine` with `G10 L20`, the displayed WCS
 as P1–P9 (G54–G59.3) and one axis word, for example `G10 L20 P2 Z0` for G55.
 Admission rechecks the session, WCS, axis and controller state. The command
 requests no motion. Firmware accounts for G92 and tool length compensation
@@ -261,7 +263,7 @@ opposite edge. If X reads 13.700, R1 previews 6.85. Confirming places
 work zero halfway between the touches. Approaching from the other
 direction gives −6.85 for a reading of −13.700.
 
-For a nonzero value the window queries `$13` for report units and `$G`
+For a nonzero value the DRO queries `$13` for report units and `$G`
 for program units. It converts the target when they differ, preserving
 the controller's modal units. Missing or rejected unit reports block the
 write. The [grblHAL settings](https://github.com/grblHAL/core/blob/bf39ad25b71159b59b8ad602e3c36f0767b57b48/settings.h)
