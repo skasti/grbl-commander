@@ -60,6 +60,9 @@ resolves both softkey banks against that same stack.
 The host exposes `LocalScreenActive` to each composed screen. Only the top
 entry of the active, uncovered stack receives `true`. Screens can use this
 to limit ongoing work such as audio playback to the active screen.
+Popups with their own input layer must leave composition when their screen
+becomes inactive. The extended WCS menu stays closed when the screen
+becomes active again.
 
 ### Exclusive pointer input
 

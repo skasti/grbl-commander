@@ -49,6 +49,7 @@ import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.layout.softkeyFace
 import no.grblcommander.desktop.ui.layout.standardKeyGapRatio
+import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 
@@ -213,7 +214,8 @@ private fun CoordinateSystems(
     val size = LocalGridUnit.current
     val (direct, extended) = systems.partition { it <= WorkCoordinateSystem.G59 }
     val gap = size * standardKeyGapRatio
-    var expanded by remember(enabled, extended, activeSystem) { mutableStateOf(false) }
+    val screenActive = LocalScreenActive.current
+    var expanded by remember(screenActive, enabled, extended, activeSystem) { mutableStateOf(false) }
 
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -231,6 +233,8 @@ private fun CoordinateSystems(
                 CoordinateTile(active?.code.orEmpty(), active != null, enabled, onSelect != null, expanded) {
                     expanded = !expanded
                 }
+                // The popup owns a separate input layer outside the screen stack.
+                if (!screenActive) return@Box
                 val menuWidth = 160.dp
                 DropdownMenu(
                     offset = DpOffset(size - menuWidth, 4.dp),
