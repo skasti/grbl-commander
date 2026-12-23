@@ -71,7 +71,10 @@ class GCodeEditorTest {
 
     @Test fun `wrapped source stays aligned across a digit boundary`() {
         val wrapped = "; " + "long comment ".repeat(6)
-        editorTest(List(10000) { if (it == 9998) wrapped else "X$it" }) { editor ->
+        editorTest(
+            List(10000) { if (it == 9998) wrapped else "X$it" },
+            decorations = { GCodeLineDecorations(sentLine = 9999) },
+        ) { editor ->
             runOnIdle { editor.lastLine() }
             fun bounds(text: String) = onNode(
                 hasText(text) and hasAnyAncestor(hasTestTag("gcode-buffer")), useUnmergedTree = true,
@@ -80,6 +83,9 @@ class GCodeEditorTest {
             val last = bounds("X9999")
             assertTrue(comment.height > last.height)
             assertEquals(comment.left, last.left)
+            val marker = bounds("↳")
+            assertTrue(bounds("9999").right <= marker.left && marker.right <= comment.left)
+            assertEquals(comment.top, marker.top)
             assertEquals(comment.top, bounds("9999").top)
             assertEquals(last.top, bounds("10000").top)
         }

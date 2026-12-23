@@ -77,12 +77,12 @@ fun GCodeEditor.Render(
 
     val shape = RoundedCornerShape(6.dp)
     val codeStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace)
-    val digits = lines.size.toString().length.coerceAtLeast(3)
+    val digits = lines.size.toString().length.coerceAtLeast(2)
     val numberPixels = rememberTextMeasurer().measure("0".repeat(digits), codeStyle).size.width
     val numberWidth = with(LocalDensity.current) { numberPixels.toDp() }
     val markerWidth = 16.dp
     val inset = 8.dp
-    val gutterWidth = markerWidth * 2 + numberWidth + inset * 3
+    val gutterWidth = numberWidth + markerWidth * 2 + inset
 
     val target = decorations.executingLine?.takeIf { followExecutingLine && it in 1..lines.size }
     if (target != null) {
@@ -130,8 +130,12 @@ fun GCodeEditor.Render(
                         }
                         .testTag("gcode-line-$lineNumber"),
                 ) {
-                    Row(Modifier.width(gutterWidth).padding(inset)) {
-                        // Reserve the first column for future breakpoint markers.
+                    Row(Modifier.width(gutterWidth).padding(start = inset, top = inset, bottom = inset)) {
+                        Text(
+                            lineNumber.toString(), Modifier.weight(1f), style = codeStyle,
+                            color = ShellColors.muted, textAlign = TextAlign.End, softWrap = false,
+                        )
+                        // Reserve the first marker column for future breakpoint markers.
                         Spacer(Modifier.width(markerWidth))
                         Box(Modifier.width(markerWidth)) {
                             when {
@@ -141,10 +145,6 @@ fun GCodeEditor.Render(
                                     color = sentMarker, style = codeStyle)
                             }
                         }
-                        Text(
-                            lineNumber.toString(), Modifier.weight(1f), style = codeStyle,
-                            color = ShellColors.muted, textAlign = TextAlign.End, softWrap = false,
-                        )
                     }
                     val line = lines[index]
                     Text(

@@ -8,8 +8,9 @@ and are independent of G-code `N` words.
 
 Program and MDI use the same framed source panel in both editing and read-only
 views. The lighter gutter spans the viewport, with a continuous divider beside
-the source. Right-aligned row numbers reserve at least three digits and expand
-to fit the total row count. Numbers and markers align with the first visual
+the source. Right-aligned row numbers come first, with space for at least two
+digits and enough for the total row count. The marker columns sit between the
+numbers and the divider. Numbers and markers align with the first visual
 line of each row. Wrapped text stays in the source column, where selection
 and execution backgrounds cover the full row height.
 
@@ -111,5 +112,6 @@ even with the executing marker hidden and leaves selection and drafts intact.
 Manual scrolling remains available between updates. Without a valid executing
 position, Follow leaves the viewport alone.
 
-The first gutter column is reserved for breakpoint markers. The caller owns
-execution progress, source matching and stale-status interpretation.
+The first marker column after the row number is reserved for breakpoints.
+The caller owns execution progress, source matching and stale-status
+interpretation.
