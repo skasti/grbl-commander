@@ -55,7 +55,7 @@ class ZeroAxisSimulatorTest {
                     waitUntil(timeoutMillis = 5_000) { controller.activeOperation.value == null }
                     editWorkCoordinate(
                         window, "X", WorkCoordinateSystem.G55, requireNotNull(controller.sessionIdentity.value),
-                        controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"),
+                        controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"), index = 0,
                     )
                     waitUntil(timeoutMillis = 5_000) {
                         controller.state.value.status?.workPosition == listOf(1.5, 4.0, 0.0)

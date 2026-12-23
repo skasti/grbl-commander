@@ -120,6 +120,7 @@ internal fun DigitalReadout(
                     WorkCoordinateDialog(axis.label, system, displayed).open(parent) { value ->
                         if (value != null) editWorkCoordinate(
                             controller, axis.label, system, session, snapshot.commandEpoch, initial, value,
+                            index = state.axes.indexOf(axis),
                         )
                     }
                 }
@@ -365,7 +366,7 @@ private fun AxisCoordinates(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val supported = axis.label in setOf("X", "Y", "Z")
+        val supported = axis.label.isCoordinateWord()
         val enabled = supported && onZero != null && axis.work?.isFinite() == true
         CoordinateTile(axis.label, false, enabled, supported, clickLabel = "Zero ${axis.label}") {
             onZero?.invoke(axis.label)
