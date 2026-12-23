@@ -39,6 +39,7 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 
 private val SIMULATOR_POLL_INTERVAL = 25.milliseconds
+private val JOG_STATUS_INTERVAL = 200.milliseconds
 
 class GrblHalSimulatorTest {
     @TempDir lateinit var directory: Path
@@ -257,6 +258,13 @@ class GrblHalSimulatorTest {
         }
     }
 
+    private fun CoroutineScope.pollJogStatus(session: GrblMachineSession) = launch {
+        while (isActive) {
+            delay(JOG_STATUS_INTERVAL)
+            session.sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
+        }
+    }
+
     @Test fun `relative jog inherits the active linear units`() = runBlocking<Unit> {
         Simulator(directory).use { simulator ->
             val session = simulator.connect(this)
@@ -268,13 +276,18 @@ class GrblHalSimulatorTest {
                         assertTrue(session.executeLine("$mode G90").accepted)
                         val start = assertNotNull(session.queryStatus().machinePosition).first()
                         assertTrue(session.jog(JogRequest(JogRequest.Axis.X, -0.5, 30.0)).accepted)
-                        var x: Double
-                        do {
-                            delay(SIMULATOR_POLL_INTERVAL)
-                            val status = session.queryStatus()
-                            x = assertNotNull(status.machinePosition).first()
-                        } while (status.executionState != "Idle" || x == start)
-                        assertEquals(start - travel, x, 0.01)
+                        // Wait for completed travel, independently of any one realtime status request.
+                        val poller = pollJogStatus(session)
+                        val end = try {
+                            session.state.first { snapshot ->
+                                val status = snapshot.status
+                                val x = status?.machinePosition?.firstOrNull()
+                                status?.executionState == "Idle" && x != null && x != start
+                            }
+                        } finally {
+                            poller.cancelAndJoin()
+                        }
+                        assertEquals(start - travel, assertNotNull(end.status?.machinePosition).first(), 0.01)
                         assertTrue(session.executeLine("\$G").responseLines.any { " $mode " in it })
                     }
                 }
@@ -304,12 +317,7 @@ class GrblHalSimulatorTest {
                         while (session.queryStatus().executionState != "Jog") delay(SIMULATOR_POLL_INTERVAL)
                     }
                     // This session has no Controller to poll during deceleration.
-                    val poller = launch {
-                        while (isActive) {
-                            delay(200.milliseconds)
-                            session.sendRealtime(RealtimeCommand.STATUS_QUERY).getOrThrow()
-                        }
-                    }
+                    val poller = pollJogStatus(session)
                     val cancelled = try {
                         assertIs<RealtimeOutcome.Success>(session.jogCancel())
                     } finally {
