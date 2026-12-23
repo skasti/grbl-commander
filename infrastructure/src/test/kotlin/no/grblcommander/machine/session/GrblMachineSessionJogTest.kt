@@ -56,6 +56,14 @@ class GrblMachineSessionJogTest {
         }
     }
 
+    @Test fun `extra axis words preserve signed distance and feed`() {
+        for (axis in JogRequest.Axis.entries) {
+            assertEquals("\$J=G91 ${axis.name}-1 F2", JogRequest(axis, -1.0, 2.0).command())
+        }
+        assertFailsWith<IllegalArgumentException> { JogRequest.Axis.valueOf("F") }
+        assertFailsWith<IllegalArgumentException> { JogRequest.Axis.valueOf("A1 X") }
+    }
+
     @Test fun `invalid JogRequest is rejected`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             assertFailsWith<IllegalArgumentException> {

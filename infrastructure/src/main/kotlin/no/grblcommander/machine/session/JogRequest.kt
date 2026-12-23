@@ -8,12 +8,7 @@ data class JogRequest(
     val distance: Double,
     val feedRate: Double,
 ) {
-    enum class Axis { X, Y, Z }
-
-    // Compatibility for core callers until they use the unit-neutral fields.
-    val distanceMm get() = distance
-    val feedMmPerMinute get() = feedRate
-    fun copy(distanceMm: Double) = JogRequest(axis, distanceMm, feedRate)
+    enum class Axis { X, Y, Z, A, B, C, U, V, W }
 
     init {
         require(distance.isFinite() && distance.toFloat().isFinite() && distance.toFloat() != 0f)

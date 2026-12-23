@@ -344,6 +344,12 @@ class JogHandlerTest {
         assertEquals(GCodeOperation.Phase.COMPLETED, program.progress.value.phase)
     }
 
+    @Test fun `step forwards the selected extra axis to the session`() = scenario { c, s, _ ->
+        c.jogging.step(-1f, Axis.A, 2f)
+        runCurrent()
+        assertEquals(listOf(JogRequest(Axis.A, -1.0, 2.0)), s.moves)
+    }
+
     @Test fun `successive steps need no intervening status report`() = scenario { c, s, _ ->
         c.jogging.step(-0.1f, Axis.Y, 240f)
         c.jogging.step()
