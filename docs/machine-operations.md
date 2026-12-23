@@ -255,7 +255,7 @@ Tap a confirmed work value under the same conditions as zeroing to open
 the numeric editor. Machine coordinates in parentheses are read-only.
 The field starts with the displayed value selected. Enter a signed number
 in DRO units using up to nine digits and a decimal point or comma.
-R1 (Center ÷ 2) halves the field without writing to the controller. F8 cancels.
+R1 **Center (÷ 2)** halves the field without writing to the controller. F8 cancels.
 F1 or keypad Enter applies the field with the same single-axis G10 L20
 command as zeroing. Relative adjustments are planned.
 
