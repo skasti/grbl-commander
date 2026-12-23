@@ -576,13 +576,13 @@ class MdiModeTest {
         }
     }
 
-    @Test fun `Idle with an unowned reply shows why Cycle Start is blocked`() = runAtScreenshotSizes { screenshot ->
+    @Test fun `Idle with an unowned error shows why Cycle Start is blocked`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             openMdi(fixture)
             saveLine("G0 X1")
             val start = onNodeWithTag("softkey-F1")
             start.assertIsEnabled()
-            fixture.receive("ok")
+            fixture.receive("error:20")
             waitUntilExactlyOneExists(hasText("Controller reset is required before sending commands."), timeoutMillis = 5_000)
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isNotEnabled(), timeoutMillis = 5_000)
             assertEquals("Idle", fixture.owner.state.value.status?.executionState)

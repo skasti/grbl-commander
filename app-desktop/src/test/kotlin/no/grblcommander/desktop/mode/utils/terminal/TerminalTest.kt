@@ -257,7 +257,7 @@ class TerminalTest {
             runOnIdle { f.terminal.prompt = TextFieldValue("G0 X1\nG0 X2") }
             onNodeWithTag("terminal-prompt").performImeAction()
             runOnIdle { assertContains(f.terminal.localError.orEmpty(), "ASCII"); assertContains(f.terminal.prompt.text, "\n") }
-            runBlocking { f.transport.emit("ok\n") } // Unowned acknowledgment invalidates correlation.
+            runBlocking { f.transport.emit("error:20\n") } // An unowned error requires reset.
             waitUntil(timeoutMillis = 5_000) { !f.owner.state.value.normalCommandsSynchronized }
             runOnIdle { f.terminal.prompt = TextFieldValue("\$I") }
             onNodeWithTag("terminal-prompt").performImeAction()
