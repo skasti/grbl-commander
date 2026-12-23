@@ -1,12 +1,5 @@
 package no.grblcommander.core.controller
 
-import java.io.IOException
-import java.time.Instant
-import kotlin.test.*
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.core.CONTROLLER_SCENARIO_TIMEOUT
@@ -20,6 +13,13 @@ import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
+import java.io.IOException
+import java.time.Instant
+import kotlin.test.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 class ControllerTest {
     private fun scenario(block: suspend CoroutineScope.(DefaultController, ConnectionTestTransport) -> Unit) = runBlocking {
@@ -262,6 +262,33 @@ class ControllerTest {
         controller.activeOperation.first { it == null }
     }
 
+    @Test fun legacyMacroRepliesAllowTheSameProgramToContinueAfterCycleStart() = scenario { controller, transport ->
+        transport.autoStatus = false
+        val lines = listOf("G65 P200", "G90", "G17", "G21")
+        val operation = GCodeOperation(lines, CommandSource.Program("macro.nc"))
+        controller.run(operation)
+        assertEquals("N1 G65 P200\n", transport.nextNonStatusWrite())
+        // Nested files reach EOF while the outer macro is still running.
+        transport.emit("ok\n")
+        assertEquals("N2 G90\n", transport.nextNonStatusWrite())
+        transport.emit("ok\n")
+        assertEquals("N3 G17\n", transport.nextNonStatusWrite())
+        report(controller, transport, "Hold:0")
+        controller.sendRealtime(RealtimeCommand.CYCLE_START)
+        assertEquals("~", transport.nextNonStatusWrite())
+        transport.emit("ok\nok\nok\n")
+        assertEquals("N4 G21\n", transport.nextNonStatusWrite())
+        // No further line can own the last reply, regardless of dispatch timing.
+        transport.emit("ok\nok\n")
+        report(controller, transport, "Run")
+        operation.progress.first { it.acknowledged == lines.size }
+        assertSame(operation, controller.activeOperation.value)
+        report(controller, transport, "Idle")
+        controller.activeOperation.first { it == null }
+        assertEquals(GCodeOperation.Phase.COMPLETED, operation.progress.value.phase)
+        assertTrue(transport.drainWrites().all { it == "?" })
+    }
+
     @Test fun machineReportedHoldAllowsQueuedProgramDispatch() = scenario { controller, transport ->
         transport.autoStatus = false
         val operation = GCodeOperation(listOf("G0 X0", "G0 X1"), CommandSource.Program("program.nc"), bufferCapacity = 1)
@@ -457,7 +484,7 @@ class ControllerTest {
                 report(controller, transport, "Run")
                 assertFails { controller.run(operation) }
                 report(controller, transport, "Idle")
-                transport.emit("ok\n")
+                transport.emit("error:20\n")
                 controller.state.first { !it.normalCommandsSynchronized }
                 assertFails { controller.run(operation) }
                 assertEquals(GCodeOperation.Phase.READY, operation.progress.value.phase)

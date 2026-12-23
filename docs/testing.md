@@ -117,7 +117,11 @@ acknowledgment after a six-second dwell, Stop during a dwell followed by ordinar
 [alarm recovery](grbl-alarms.md#verification-coverage) and
 [controller storage](filesystem.md#grblhal-controller-storage) on a PosixFs
 mount over TCP, including text loading, CRLF normalization and the next
-command after lease release.
+command after lease release. The core macro test mounts two nested files with
+`-d`, resumes the outer `M0` with Cycle Start and verifies the following
+units change with `$G`. The in-memory replay injects the extra `ok` replies
+associated with legacy macros because the pinned simulator suppresses
+successful internal replies while a file stream remains active.
 
 The desktop task runs headless Compose tests tagged `simulator` with isolated
 JSON configuration files. Program mode opens a temporary file through File Explorer,

@@ -1,12 +1,5 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
-import java.time.Instant
-import java.util.*
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +13,13 @@ import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.transport.ExclusiveTransportLease
 import no.grblcommander.machine.transport.MachineTransport
 import no.grblcommander.machine.transport.TransportLease
+import java.io.IOException
+import java.time.Instant
+import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private val HANDSHAKE_POLL_INTERVAL = 150.milliseconds
 
@@ -875,6 +875,8 @@ class GrblMachineSession(
                 mutableState.value = state.value.copy(lastMessage = errorCode?.let { "error:$it" } ?: "ok")
                 return
             }
+            // Legacy nested macros can emit surplus ok lines at EOF. Traffic already records them.
+            if (errorCode == null) return
             commandEpoch++
             unownedAcknowledgment = true
             refreshSynchronization()
