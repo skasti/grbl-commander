@@ -64,16 +64,22 @@ It targets 60 dp of clearance from the readout and the bottom and right
 workspace edges. The margins shrink to preserve a 307 dp diameter at the
 minimum window size, where the wheel aligns with the readout's right edge.
 
-To jog with the wheel, select a confirmed X, Y or Z axis and an increment in millimetres in
+To jog with the wheel, select a confirmed axis and an increment in controller units in
 **Jog setup**, then drag the wheel. The axis choice belongs to the controller
 session. The increment belongs to the Manual workspace. The five shortcuts
-select powers of ten from 0.001 to 10 mm. The read-only field shows the active
+select powers of ten from 0.001 to 10. The read-only field shows the active
 increment. The − and + buttons step through 1, 2 and 5 per decade within
-those limits (for example, 0.01, 0.02, 0.05, 0.1 mm). The wheel requires a
+those limits (for example, 0.01, 0.02, 0.05, 0.1). The wheel requires a
 confirmed axis and an enabled [jog handler](machine-operations.md#jogging).
 Turning the wheel forwards signed ticks to the handler.
 
-Below Jog setup, the X/Y arrow cluster and Z pair use the same increment
+The selector follows firmware order. Additional confirmed axes have a pair
+of direction keys beside Z in that order. Scroll the selector or the pairs
+horizontally when needed. XY and Stop stay fixed. Check the active parser
+mode before jogging. The same increment represents inches in G20 and
+millimetres in G21 for linear axes. See [feed and rotary units](grbl-session.md#jogging-and-cancellation).
+
+Below Jog setup, all direction keys use the same increment
 and feed as the wheel. Jog and increment adjustment buttons measure at least
 one [grid unit](layout-grid-unit.md) in each dimension. The jog buttons use
 0.3-unit gaps within each group and 0.6 units between groups.
