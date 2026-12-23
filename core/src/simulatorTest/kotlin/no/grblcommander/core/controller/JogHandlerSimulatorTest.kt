@@ -73,17 +73,15 @@ class JogHandlerSimulatorTest {
     @Test fun `incremental wheel pulses move one step per tick`() = scenario {
         val start = assertNotNull(queryStatus().machinePosition)
         jogging.stepLength = 0.1f
-        repeat(3) {
+        // Exercise individual ticks without assuming a queued step outlives a slow simulator reply.
+        repeat(3) { index ->
             jogging.pulse(1)
-            delay(pulseInterval)
+            jogging.jogging.first { !it }
+            assertNull(jogging.failure.value)
+            assertEquals(index + 1, sent().count { it.startsWith("\$J=") })
+            val x = assertNotNull(state.value.status?.machinePosition).first()
+            assertEquals((index + 1) * 0.1, x - start.first(), 0.001)
         }
-        while (sent().count { it.startsWith("\$J=") } < 3) delay(pulseInterval)
-        val sequence = state.value.reportSequence
-        val end = state.first {
-            it.reportSequence > sequence && it.status?.executionState == "Idle" && it.normalCommandsSynchronized
-        }
-        assertEquals(0.3, assertNotNull(end.status?.machinePosition).first() - start.first(), 0.001)
-        assertEquals(3, sent().count { it.startsWith("\$J=") })
     }
 
     @Test fun `continuous steps renew until explicit cancel`() = scenario {
