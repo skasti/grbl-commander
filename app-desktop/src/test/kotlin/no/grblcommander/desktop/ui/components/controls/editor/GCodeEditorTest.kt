@@ -69,6 +69,22 @@ class GCodeEditorTest {
         block(editor)
     }
 
+    @Test fun `wrapped source stays aligned across a digit boundary`() {
+        val wrapped = "; " + "long comment ".repeat(6)
+        editorTest(List(10000) { if (it == 9998) wrapped else "X$it" }) { editor ->
+            runOnIdle { editor.lastLine() }
+            fun bounds(text: String) = onNode(
+                hasText(text) and hasAnyAncestor(hasTestTag("gcode-buffer")), useUnmergedTree = true,
+            ).fetchSemanticsNode().boundsInRoot
+            val comment = bounds(wrapped)
+            val last = bounds("X9999")
+            assertTrue(comment.height > last.height)
+            assertEquals(comment.left, last.left)
+            assertEquals(comment.top, bounds("9999").top)
+            assertEquals(last.top, bounds("10000").top)
+        }
+    }
+
     @Test fun `the keypad delivers the first mouse letter without prior hover`() = editorTest { _ ->
         onNodeWithTag("keypad-CODE-2").performMouseInput { click() }
         onNodeWithTag("gcode-input").assert(

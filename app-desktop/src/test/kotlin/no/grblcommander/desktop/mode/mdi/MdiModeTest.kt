@@ -292,9 +292,10 @@ class MdiModeTest {
             input.performKeyInput { pressKey(Key.Enter) }
             onNodeWithText("Use one ASCII line without embedded real-time commands").assertExists()
             onNodeWithTag("gcode-line-1").assertDoesNotExist()
-            input.performTextReplacement("G1X100F500")
+            val block = "G1X100.125Y45.250Z-1.500A90.000F500"
+            input.performTextReplacement(block)
             onNodeWithTag("keypad-NUM+-15").assertIsDisplayed().performClick()
-            onNodeWithTag("gcode-line-1").assertTextContains("G1 X100 F500")
+            onNodeWithTag("gcode-line-1").assertTextContains("G1 X100.125 Y45.250 Z-1.500 A90.000 F500")
             onNodeWithTag("gcode-input").performTextInput("M2")
             onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("M2")))
             val workspace = onNodeWithTag("mdi-workspace").fetchSemanticsNode().boundsInRoot

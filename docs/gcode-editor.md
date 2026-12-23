@@ -6,6 +6,13 @@ source, viewport position, editing actions and softkeys. The Compose extension
 workspace and adds a single-line input when editing. Row numbers start at one
 and are independent of G-code `N` words.
 
+Program and MDI use the same framed source panel in both editing and read-only
+views. The lighter gutter spans the viewport, with a continuous divider beside
+the source. Right-aligned row numbers reserve at least three digits and expand
+to fit the total row count. Numbers and markers align with the first visual
+line of each row. Wrapped text stays in the source column, where selection
+and execution backgrounds cover the full row height.
+
 ## Source and input
 
 Initialize the state with source lines or call `replaceSource(lines)` to load a

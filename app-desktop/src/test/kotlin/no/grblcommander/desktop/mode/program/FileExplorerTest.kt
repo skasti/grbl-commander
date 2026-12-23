@@ -269,7 +269,10 @@ class FileExplorerTest {
         val denied = TestFolder("Protected", mount, readable = false)
         val unreadable = TestFile("locked.nc", mount, readable = false)
         val broken = TestFile("broken.nc", mount, readError = IOException("Media removed."))
-        val valid = TestFile("valid.nc", mount, "; Program\nG0 X0")
+        val valid = TestFile(
+            "valid.nc", mount,
+            "; Program - Check the work offset and tool clearance before starting the finishing pass.\nG0 X0",
+        )
         mount.entries = listOf(denied, unreadable, broken, valid)
         ControllerFixture().use { fixture ->
             val program = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(mount), fixture.controller))
