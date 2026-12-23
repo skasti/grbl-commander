@@ -46,7 +46,7 @@ class GrblMachineSessionJogTest {
             try {
                 identify(session, transport)
                 val move = async { session.jog(JogRequest(JogRequest.Axis.X, -0.25, 100.0)) }
-                assertEquals("\$J=G91 G21 X-0.25 F100\n", transport.writes.receive())
+                assertEquals("\$J=G91 X-0.25 F100\n", transport.writes.receive())
                 transport.emit("ok\n")
                 assertTrue(move.await().accepted)
             } finally {
@@ -74,7 +74,7 @@ class GrblMachineSessionJogTest {
                 transport.onWrite = { if (it.startsWith("\$J=")) finishWrite.await() }
                 val request = JogRequest(JogRequest.Axis.Y, 1.0, 20.0)
                 val jog = async { runCatching { session.jog(request) } }
-                assertEquals("\$J=G91 G21 Y1 F20\n", transport.writes.receive())
+                assertEquals("\$J=G91 Y1 F20\n", transport.writes.receive())
                 val queued = async(start = CoroutineStart.UNDISPATCHED) { runCatching { session.executeLine("\$G") } }
                 val cancel = async { session.jogCancel() }
                 session.state.first { !it.normalCommandsSynchronized }
@@ -136,7 +136,7 @@ class GrblMachineSessionJogTest {
             try {
                 identify(session, transport)
                 val jog = async { runCatching { session.jog(JogRequest(JogRequest.Axis.X, 1.0, 10.0)) } }
-                assertEquals("\$J=G91 G21 X1 F10\n", transport.writes.receive())
+                assertEquals("\$J=G91 X1 F10\n", transport.writes.receive())
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
                 assertIs<CommandCorrelationException>(jog.await().exceptionOrNull())
                 assertFalse(session.state.value.normalCommandsSynchronized)
@@ -157,7 +157,7 @@ class GrblMachineSessionJogTest {
             try {
                 identify(session, transport)
                 val jog = async { session.jog(JogRequest(JogRequest.Axis.Z, 0.1, 10.0)) }
-                assertEquals("\$J=G91 G21 Z0.1 F10\n", transport.writes.receive())
+                assertEquals("\$J=G91 Z0.1 F10\n", transport.writes.receive())
                 transport.emit("ok\n")
                 assertTrue(jog.await().accepted)
                 assertIs<RealtimeOutcome.Unavailable>(session.jogCancel(session.normalCommandEpoch - 1))
@@ -182,7 +182,7 @@ class GrblMachineSessionJogTest {
             try {
                 identify(session, transport)
                 val jog = async { runCatching { session.jog(JogRequest(JogRequest.Axis.X, 1.0, 10.0)) } }
-                assertEquals("\$J=G91 G21 X1 F10\n", transport.writes.receive())
+                assertEquals("\$J=G91 X1 F10\n", transport.writes.receive())
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
                 assertEquals(RealtimeCommand.JOG_CANCEL.encodeAsString(),transport.writes.receive())
                 assertEquals(RealtimeCommand.STATUS_QUERY.encodeAsString(),transport.writes.receive())
