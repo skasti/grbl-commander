@@ -289,8 +289,8 @@ internal class DefaultJogHandler(
 
     private fun startContinuous(target: MachineSession, request: JogRequest, epoch: Long) {
         error.value = null
-        val distance = request.feedMmPerMinute * segmentDuration.inWholeMilliseconds / 60_000.0
-        val move = request.copy(distanceMm = distance.withSign(request.distanceMm))
+        val distance = request.feedRate * segmentDuration.inWholeMilliseconds / 60_000.0
+        val move = request.copy(distance = distance.withSign(request.distance))
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             renewal = coroutineContext[Job]
             do {

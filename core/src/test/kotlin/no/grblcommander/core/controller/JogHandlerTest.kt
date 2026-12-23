@@ -376,7 +376,7 @@ class JogHandlerTest {
 
         c.jogging.step(length = -1f)
         runCurrent()
-        assertEquals(listOf(2.0, -1.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(2.0, -1.0), s.moves.map { it.distance })
     }
 
     @Test fun `reset before pulse expiry retires the timer without cancelling the new epoch`() = scenario { c, s, jog ->
@@ -384,7 +384,7 @@ class JogHandlerTest {
         jog.pulse(1)
         advanceTimeBy(5.milliseconds)
         jog.pulse(1)
-        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distance })
 
         s.report("Jog")
         assertIs<RealtimeOutcome.Success>(c.sendRealtime(RealtimeCommand.SOFT_RESET))
@@ -397,7 +397,7 @@ class JogHandlerTest {
         advanceTimeBy(5.milliseconds)
         jog.pulse(1)
         advanceTimeBy(1.seconds)
-        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distance })
         assertEquals(1, s.cancels)
     }
 
@@ -440,7 +440,7 @@ class JogHandlerTest {
         jog.step(-1f)
         reply.complete(Unit)
         runCurrent()
-        assertEquals(listOf(1.0, -1.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(1.0, -1.0), s.moves.map { it.distance })
 
         val next = CompletableDeferred<Unit>()
         s.reply = next
@@ -450,7 +450,7 @@ class JogHandlerTest {
         jog.pulse(1)
         next.complete(Unit)
         advanceTimeBy(1.seconds)
-        assertEquals(listOf(1.0, -1.0, 1.0, 1.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(1.0, -1.0, 1.0, 1.0), s.moves.map { it.distance })
         assertEquals(0, s.cancels)
     }
 
@@ -500,7 +500,7 @@ class JogHandlerTest {
         assertEquals(1, s.moves.size)
         reply.complete(Unit)
         runCurrent()
-        assertEquals(List(6) { 0.01 }, s.moves.map { it.distanceMm })
+        assertEquals(List(6) { 0.01 }, s.moves.map { it.distance })
         assertEquals(0, s.cancels)
     }
 
@@ -527,7 +527,7 @@ class JogHandlerTest {
         assertEquals(1, s.moves.size)
         reply.complete(Unit)
         runCurrent()
-        assertEquals(listOf(0.01, -0.01), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.01, -0.01), s.moves.map { it.distance })
     }
 
     @Test fun `cancel and reset discard buffered pulses`() = scenario { _, s, jog ->
@@ -593,7 +593,7 @@ class JogHandlerTest {
         s.errorCode = null
         jog.pulse(1)
         runCurrent()
-        assertEquals(listOf(0.01, 0.01), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.01, 0.01), s.moves.map { it.distance })
         assertNull(jog.failure.value)
     }
 
@@ -604,7 +604,7 @@ class JogHandlerTest {
         s.errorCode = 15
         jog.pulse(1)
         advanceTimeBy(1.seconds)
-        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.1, 2.0), s.moves.map { it.distance })
         assertEquals(0, s.cancels)
         assertEquals(Reason.REJECTED, jog.failure.value?.reason)
     }
@@ -627,7 +627,7 @@ class JogHandlerTest {
         advanceTimeBy(5.milliseconds)
         jog.pulse(1)
         advanceTimeBy(40.milliseconds)
-        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.1, 2.0, 0.1, 2.0), s.moves.map { it.distance })
         assertNull(jog.failure.value)
         assertEquals(0, s.cancels)
         advanceTimeBy(20.milliseconds)
@@ -689,7 +689,7 @@ class JogHandlerTest {
         advanceTimeBy(49)
         runCurrent()
         assertEquals(0, s.cancels)
-        assertEquals(listOf(0.1, 2.0, 2.0), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.1, 2.0, 2.0), s.moves.map { it.distance })
         advanceTimeBy(1)
         runCurrent()
         assertEquals(1, s.cancels)
@@ -710,7 +710,7 @@ class JogHandlerTest {
         runCurrent()
         advanceTimeBy(300)
         assertEquals(1, s.cancels)
-        assertEquals(listOf(0.1, 2.0, -0.1), s.moves.map { it.distanceMm })
+        assertEquals(listOf(0.1, 2.0, -0.1), s.moves.map { it.distance })
     }
 
     @Test fun `rejection and unconfirmed cancellation are observable`() = scenario { _, s, jog ->

@@ -3,7 +3,7 @@ package no.grblcommander.core.controller
 import kotlinx.coroutines.flow.StateFlow
 import no.grblcommander.machine.session.JogRequest
 
-/** Manual motion inputs. Distances are millimetres and feed is millimetres per minute. */
+/** Manual motion inputs. Distance and feed use active controller units. */
 interface JogHandler {
     /** True in Idle, Jog and Tool, independently of any active operation. */
     val enabled: Boolean
