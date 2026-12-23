@@ -230,9 +230,10 @@ establish report precision. Feed, spindle and override readouts are planned.
 
 ### Zeroing a work axis
 
-In Manual, MDI and Program, tapping X, Y or Z requests zero for that work
+In Manual, MDI and Program, tapping a confirmed axis key requests zero for that work
 axis in the displayed coordinate system without a confirmation dialog.
-Other axes are read-only. The button requires a live, finite work coordinate,
+Firmware report order maps each position to its axis. Only grblHAL axis
+words (X, Y, Z, A, B, C, U, V, W) can be sent. The button requires a live, finite work coordinate,
 a known WCS and a connected, synchronized controller in Idle or Tool with
 no alarm, reset or active operation. An exclusive MPG gesture blocks input.
 
@@ -250,11 +251,11 @@ failures use the window's shared operator feedback.
 
 ### Editing a work coordinate
 
-Tap the X, Y or Z work value under the same conditions as zeroing to open
+Tap a confirmed work value under the same conditions as zeroing to open
 the numeric editor. Machine coordinates in parentheses are read-only.
 The field starts with the displayed value selected. Enter a signed number
 in DRO units using up to nine digits and a decimal point or comma.
-R1 (½) halves the field without writing to the controller. F8 cancels.
+R1 **1/2** halves the field without writing to the controller. F8 cancels.
 F1 or keypad Enter applies the field with the same single-axis G10 L20
 command as zeroing. Relative adjustments are planned.
 
@@ -264,8 +265,13 @@ work zero halfway between the touches. Approaching from the other
 direction gives −6.85 for a reading of −13.700.
 
 For a nonzero value the DRO queries `$13` for report units and `$G`
-for program units. It converts the target when they differ, preserving
-the controller's modal units. Missing or rejected unit reports block the
+for program units. When they differ, the DRO converts linear values and
+keeps rotary values in degrees. For the fourth and subsequent axes it
+reads `$376` only when conversion might be needed. Bit zero selects the
+fourth axis in report order, bit one the fifth, and so on
+([grblHAL](https://github.com/grblHAL/core/blob/bf39ad25/settings.c#L1847),
+[FlexiHAL](https://github.com/skasti/grblHal-core/blob/e22aa46c/settings.c#L1813)).
+An unavailable or invalid required mask blocks the write. Missing or rejected unit reports block the
 write. The [grblHAL settings](https://github.com/grblHAL/core/blob/bf39ad25b71159b59b8ad602e3c36f0767b57b48/settings.h)
 and [FlexiHAL settings](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/settings.h)
 define setting 13 as report inches. Each command rechecks the zeroing

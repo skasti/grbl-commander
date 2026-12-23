@@ -23,6 +23,81 @@ import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
+    @Test fun `fourth coordinate follows firmware order and rotary mask`() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            fixture.receive("[AXS:5:XYZBA]")
+            fixture.report("<Idle|MPos:1,2,3,90,51|WCO:0,0,0,0,0.2|WCS:G54>")
+            waitUntilExactlyOneExists(readoutText("B") and isEnabled(), timeoutMillis = 5_000)
+            onNode(readoutText("B")).performScrollTo()
+            screenshot("dro-extra-axis")
+            onNode(readoutText("B")).performClick()
+            expectCommand(fixture, "G10 L20 P1 B0")
+            fixture.receive("ok")
+            for ((reading, target) in listOf("90.000" to "B45", "50.800" to "A1")) {
+                val work = readoutText(reading) and hasClickAction()
+                waitUntilExactlyOneExists(work, timeoutMillis = 5_000)
+                onNode(work).performScrollTo().performClick()
+                onNodeWithTag("softkey-R1").performClick()
+                onNodeWithTag("softkey-F1").performClick()
+                expectCommand(fixture, "\$13")
+                fixture.receive("\$13=0")
+                fixture.receive("ok")
+                expectCommand(fixture, "\$G")
+                fixture.receive("[GC:G54 G20 G90]")
+                fixture.receive("ok")
+                expectCommand(fixture, "\$376")
+                fixture.receive("\$376=1")
+                fixture.receive("ok")
+                expectCommand(fixture, "G10 L20 P1 $target")
+                fixture.receive("ok")
+            }
+        }
+    }
+
+    @Test fun `missing rotary flags block ambiguous conversion`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            fixture.receive("[AXS:4:XYZA]")
+            fixture.report("<Idle|MPos:1,2,3,90|WCO:0,0,0,0|WCS:G54>")
+            val work = readoutText("90.000") and hasClickAction()
+            waitUntilExactlyOneExists(work, timeoutMillis = 5_000)
+            onNode(work).performScrollTo().performClick()
+            onNodeWithTag("softkey-F1").performClick()
+            expectCommand(fixture, "\$13")
+            fixture.receive("\$13=1")
+            fixture.receive("ok")
+            expectCommand(fixture, "\$G")
+            fixture.receive("[GC:G54 G21 G90]")
+            fixture.receive("ok")
+            expectCommand(fixture, "\$376")
+            fixture.receive("error:3")
+            waitUntilExactlyOneExists(hasText("The command was not sent.", substring = true), timeoutMillis = 5_000)
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+    }
+
+    @Test fun `changing axis order during an edit blocks the write`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            fixture.receive("[AXS:5:XYZAB]")
+            fixture.report("<Idle|MPos:1,2,3,10,10|WCO:0,0,0,0,0|WCS:G54>")
+            val work = readoutText("10.000") and hasClickAction()
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(work).fetchSemanticsNodes().size == 2 }
+            onAllNodes(work)[0].performScrollTo().performClick()
+            onNodeWithTag("softkey-F1").performClick()
+            expectCommand(fixture, "\$13")
+            fixture.receive("[AXS:5:XYZBA]")
+            fixture.receive("\$13=0")
+            fixture.receive("ok")
+            waitUntilExactlyOneExists(hasText("The command was not sent.", substring = true), timeoutMillis = 5_000)
+            assertTrue(fixture.transport.drainWrites().all { it == "?" })
+        }
+    }
+
     @Test fun `DRO entry uses report units and refuses obsolete edits`() = runComposeUiTest {
         ControllerFixture().use { fixture ->
             openMdi(fixture)
@@ -64,7 +139,7 @@ class MdiModeTest {
             onNode(work).performClick()
             val input = onNodeWithTag("coordinate-input")
             input.assertTextContains("13.7")
-            onNodeWithTag("softkey-R1").performClick()
+            onNodeWithTag("softkey-R1").assertTextContains("1/2").performClick()
             input.assertTextContains("6.85")
             val field = input.fetchSemanticsNode().boundsInRoot
             val firstKey = onNodeWithTag("keypad-NUM-0")

@@ -29,6 +29,7 @@ data class SoftKeyDefinition(
     /** Machine actions can opt out of OS key-repeat until physical key release. */
     val repeatable: Boolean = true,
     val tone: SoftKeyTone = SoftKeyTone.DEFAULT,
+    val largeLabel: Boolean = false,
 ) : SoftKeyOverride {
     companion object {
         val Blank = SoftKeyDefinition(label = "", enabled = { false })

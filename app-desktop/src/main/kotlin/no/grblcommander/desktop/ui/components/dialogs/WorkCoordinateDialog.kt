@@ -64,7 +64,9 @@ internal class WorkCoordinateDialog(
         BottomSoftKeySlot.F8 to SoftKeyDefinition("Cancel", action = { finish(null) }, repeatable = false),
     )
     override val rightKeys = mapOf(
-        RightSoftKeySlot.R1 to SoftKeyDefinition("½", action = ::halve, enabled = { number != null }, repeatable = false),
+        RightSoftKeySlot.R1 to SoftKeyDefinition(
+            "1/2", action = ::halve, enabled = { number != null }, repeatable = false, largeLabel = true,
+        ),
     )
 
     @Composable override fun Content() {
