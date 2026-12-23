@@ -139,7 +139,7 @@ class MdiModeTest {
             onNode(work).performClick()
             val input = onNodeWithTag("coordinate-input")
             input.assertTextContains("13.7")
-            onNodeWithTag("softkey-R1").performClick()
+            onNodeWithTag("softkey-R1").assertTextContains("Center\n÷ 2").performClick()
             input.assertTextContains("6.85")
             val field = input.fetchSemanticsNode().boundsInRoot
             val firstKey = onNodeWithTag("keypad-NUM-0")
