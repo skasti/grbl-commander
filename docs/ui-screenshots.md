@@ -62,6 +62,7 @@ when changing visible UI.
 | `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
 | `mdi-rejected` | Controller rejection identifying the failed MDI line, with Cycle Start available for retry |
 | `mdi-start-blocked` | Idle controller with Cycle Start blocked by a required reset |
+| `dro-zero-axis`, `dro-coordinate-half`, `dro-coordinate-invalid` | Axis zeroing, midpoint preview and invalid coordinate entry in MDI |
 | `dro-wcs-menu`, `dro-wcs-extended`, `dro-wcs-rejected` | MDI with reported extended choices open, confirmed extended selection and command rejection |
 | `dro-live`, `dro-stale`, `dro-disconnected`, `dro-unavailable` | Standalone DRO above the MDI keypads, including square WCS tiles, six axes, retained stale readings, missing values and unavailable states |
 | `connection-serial-defaults`, `connection-tcp-draft` | Serial defaults and retained TCP form |

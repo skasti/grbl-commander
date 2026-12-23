@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.Controller
 import no.grblcommander.desktop.ui.components.dialogs.ToolChangeDialog
@@ -28,9 +29,11 @@ internal class ManualToolChangeHost {
     @Composable
     fun rememberDialog(controller: Controller, report: (String, RealtimeOutcome) -> Unit): ScreenStack? {
         // Stop can retire the operation before its firmware confirmation arrives.
-        val window = rememberCoroutineScope()
+        // Keep Stop's session wait off Skiko's flush dispatcher. The session can
+        // resume a waiting collector while it holds the lock that Stop needs.
+        val window = rememberCoroutineScope { Dispatchers.Main }
         val current = prompt ?: return null
-        val snapshot by controller.state.collectAsState()
+        val snapshot by controller.state.collectAsState(context = Dispatchers.Main)
         if (!snapshot.changingTool()) {
             LaunchedEffect(current) { if (prompt === current) prompt = null }
             return null

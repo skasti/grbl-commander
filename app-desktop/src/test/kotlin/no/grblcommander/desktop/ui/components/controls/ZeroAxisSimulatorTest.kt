@@ -1,6 +1,7 @@
 package no.grblcommander.desktop.ui.components.controls
 
 import androidx.compose.ui.test.*
+import java.math.BigDecimal
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,7 @@ import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.machine.Simulator
+import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.io.TempDir
 
@@ -50,6 +52,14 @@ class ZeroAxisSimulatorTest {
                     }
                     onNodeWithText("3.000").assertIsDisplayed()
                     onNodeWithText("4.000").assertIsDisplayed()
+                    waitUntil(timeoutMillis = 5_000) { controller.activeOperation.value == null }
+                    editWorkCoordinate(
+                        window, "X", WorkCoordinateSystem.G55, requireNotNull(controller.sessionIdentity.value),
+                        controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"),
+                    )
+                    waitUntil(timeoutMillis = 5_000) {
+                        controller.state.value.status?.workPosition == listOf(1.5, 4.0, 0.0)
+                    }
                     assertEquals(before.machinePosition, controller.state.value.status?.machinePosition)
                 }
             } finally {

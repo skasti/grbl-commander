@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Bounds of the dialog's opaque foreground, separate from its full-workspace scrim. */
@@ -28,11 +29,12 @@ internal val DialogPanel = SemanticsPropertyKey<Unit>("DialogPanel") { parent, _
 fun BaseDialog(
     title: String,
     modifier: Modifier = Modifier,
+    maxPanelWidth: Dp = 680.dp,
     content: @Composable () -> Unit,
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().semantics { this[DialogPanel] = Unit },
+            modifier = Modifier.widthIn(max = maxPanelWidth).fillMaxWidth().semantics { this[DialogPanel] = Unit },
             shape = MaterialTheme.shapes.large,
             tonalElevation = 6.dp,
             shadowElevation = 8.dp,

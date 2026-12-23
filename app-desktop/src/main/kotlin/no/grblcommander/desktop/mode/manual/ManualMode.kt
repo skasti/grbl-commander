@@ -466,6 +466,7 @@ internal class ManualMode(
                             controller,
                             Modifier.size(droWidth, droHeight).testTag("manual-dro"),
                             inputEnabled = exclusivePointer == null,
+                            parent = this@ManualMode,
                         )
                         // A session or supported-axis change ends the current wheel gesture.
                         key(session, selectedAxis, snapshot.commandEpoch, gestureCancellation) {

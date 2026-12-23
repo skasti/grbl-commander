@@ -224,8 +224,8 @@ The MPG gesture lock disables the controls. Choosing the active system sends
 nothing. Acknowledgment alone leaves the highlight unchanged. The window
 reports command failures through its shared operator feedback.
 
-Report units are unknown to the
-desktop, so the readout uses its three-place default. Modal G20/G21 cannot
+Status reports do not identify their units, so the readout uses its
+three-place default. Modal G20/G21 cannot
 establish report precision. Feed, spindle and override readouts are planned.
 
 ### Zeroing a work axis
@@ -236,7 +236,9 @@ Other axes are read-only. The button requires a live, finite work coordinate,
 a known WCS and a connected, synchronized controller in Idle or Tool with
 no alarm, reset or active operation. An exclusive MPG gesture blocks input.
 
-The window calls `Controller.executeLine` with `G10 L20`, the displayed WCS
+The shared DRO builds the command and checks its admission conditions.
+It uses `ComposableController.request` for window-scoped execution and
+failure reporting. The DRO calls `Controller.executeLine` with `G10 L20`, the displayed WCS
 as P1–P9 (G54–G59.3) and one axis word, for example `G10 L20 P2 Z0` for G55.
 Admission rechecks the session, WCS, axis and controller state. The command
 requests no motion. Firmware accounts for G92 and tool length compensation
@@ -246,19 +248,30 @@ when calculating the stored offset for the specified axis
 The readout follows controller reports even after acknowledgment. Command
 failures use the window's shared operator feedback.
 
-### Planned coordinate editing
+### Editing a work coordinate
 
-Where permitted, operators will be able to edit coordinates through
-context-sensitive actions such as
+Tap the X, Y or Z work value under the same conditions as zeroing to open
+the numeric editor. Machine coordinates in parentheses are read-only.
+The field starts with the displayed value selected. Enter a signed number
+in DRO units using up to nine digits and a decimal point or comma.
+R1 (½) halves the field without writing to the controller. F8 cancels.
+F1 or keypad Enter applies the field with the same single-axis G10 L20
+command as zeroing. Relative adjustments are planned.
 
-- Set to a specified value.
-- Halve the displayed coordinate value.
-- Apply a relative adjustment.
+To locate a midpoint, zero the axis at the first edge and touch the
+opposite edge. If X reads 13.700, R1 previews 6.85. Confirming places
+work zero halfway between the touches. Approaching from the other
+direction gives −6.85 for a reading of −13.700.
 
-Editing a work coordinate changes the appropriate coordinate offset. It must not
-implicitly request machine movement.
-
-Machine coordinates are read-only during normal operation.
+For a nonzero value the DRO queries `$13` for report units and `$G`
+for program units. It converts the target when they differ, preserving
+the controller's modal units. Missing or rejected unit reports block the
+write. The [grblHAL settings](https://github.com/grblHAL/core/blob/bf39ad25b71159b59b8ad602e3c36f0767b57b48/settings.h)
+and [FlexiHAL settings](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/settings.h)
+define setting 13 as report inches. Each command rechecks the zeroing
+conditions, original session, command epoch, WCS and selected work
+position against the latest report. These are separate command admissions,
+so keep the machine stationary and avoid concurrent changes from other senders.
 
 ## Planned workspaces
 
