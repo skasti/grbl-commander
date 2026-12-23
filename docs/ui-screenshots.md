@@ -36,6 +36,7 @@ when changing visible UI.
 | `manual-tool-change`, `manual-tool-change-generic` | Window-level prompt with and without an identified tool |
 | `welcome` | Program welcome screen at startup |
 | `manual-disconnected`, `manual-connected`, `manual-mpg-active` | Manual workspace with the wheel unavailable, ready, and held with ordinary UI controls locked, including a confirmed G59.1 selection |
+| `manual-extra-axis` | Manual with A beside Z and a four-axis selector |
 | `manual-increment` | Manual step adjustment between shortcuts, with the value field aligned to the − and + buttons |
 | `manual-jog-rejected`, `manual-jog-cancel-unconfirmed` | A rejected jog during wheel capture and stacked failure notifications below the logo, clear of the direction buttons and Stop |
 | `virtual-mpg-replay-collage` | Single-size MPG diagnostic showing the eight replay paths and measured tick events |

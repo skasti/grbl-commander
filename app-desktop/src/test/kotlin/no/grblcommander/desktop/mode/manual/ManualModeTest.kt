@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.waitUntilDoesNotExist
@@ -163,8 +164,8 @@ class ManualModeTest {
             onNodeWithTag("softkey-F5").assertTextContains("Home")
             onNodeWithTag("softkey-F6").assertTextContains("Unlock")
             onNodeWithTag("softkey-F7").assertTextContains("Soft Reset", substring = true)
-            onNodeWithText("No confirmed linear axes").assertIsDisplayed()
-            onNodeWithText("Increment (mm)").assertIsDisplayed()
+            onNodeWithText("No confirmed axes").assertIsDisplayed()
+            onNodeWithText("Increment (controller units)").assertIsDisplayed()
             onNodeWithTag("manual-increment-0.001").assertIsSelected()
             onNodeWithTag("manual-mpg").assertIsDisplayed().assertIsNotEnabled()
             screenshot("manual-disconnected")
@@ -280,6 +281,23 @@ class ManualModeTest {
         }
     }
 
+    @Test fun `fourth axis fits beside Z`() = runAtScreenshotSizes { screenshot ->
+        ManualJogFixture().use { fixture ->
+            fixture.transport.statusReport = "<Idle|MPos:12,5,3,45|WCO:2,1,0,0|WCS:G54>"
+            setContent { CommanderApp(fixture.connection, fixture.settings) { emptyList() } }
+            onNodeWithText("Manual").performClick()
+            fixture.connect()
+            runBlocking { fixture.transport.emit("[AXS:4:XYZA]\n") }
+            waitUntilExactlyOneExists(hasTestTag("manual-axis-A"), timeoutMillis = 5_000)
+            val z = onNodeWithText("↑ Z+").fetchSemanticsNode().boundsInRoot
+            val a = onNodeWithText("↑ A+").fetchSemanticsNode().boundsInRoot
+            assertTrue(a.left > z.right)
+            assertEquals(z.size, a.size)
+            onNodeWithTag("manual-axis-A").performClick().assertIsSelected()
+            screenshot("manual-extra-axis")
+        }
+    }
+
     @Test
     fun `Direction buttons select the wheel axis and request single signed steps`() = runAtScreenshotSizes(capture = false) { _ ->
         ManualJogFixture().use { fixture ->
@@ -295,12 +313,19 @@ class ManualModeTest {
             runBlocking { fixture.transport.emit("[AXS:3:XYZ]\n") }
             waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
             onNodeWithTag("manual-increment-0.1").performClick()
+            runBlocking { fixture.transport.emit("[AXS:4:XYZA]\n") }
+            waitUntilExactlyOneExists(hasTestTag("manual-axis-A"), timeoutMillis = 5_000)
+            runBlocking { fixture.transport.emit("[AXS:5:XYZAB]\n") }
+            waitUntilExactlyOneExists(hasTestTag("manual-axis-B"), timeoutMillis = 5_000)
             for ((label, step) in listOf(
                 "↑ Y+" to (Axis.Y to 0.1f), "↓ Y−" to (Axis.Y to -0.1f),
                 "← X−" to (Axis.X to -0.1f), "→ X+" to (Axis.X to 0.1f),
                 "↑ Z+" to (Axis.Z to 0.1f), "↓ Z−" to (Axis.Z to -0.1f),
+                "↑ A+" to (Axis.A to 0.1f), "↓ B−" to (Axis.B to -0.1f),
             )) {
-                onNodeWithText(label).assertIsDisplayed().performClick()
+                val button = onNodeWithText(label)
+                if (step.first == Axis.A || step.first == Axis.B) button.performScrollTo()
+                button.assertIsDisplayed().performClick()
                 onNodeWithTag("manual-axis-${step.first}").assertIsSelected()
                 runOnIdle {
                     assertEquals(step, jogging.steps.single())
@@ -612,7 +637,7 @@ class ManualModeTest {
         }
 
     @Test
-    fun `A replacement session exposes only its own confirmed linear axes`() = runAtScreenshotSizes(capture = false) { _ ->
+    fun `A replacement session exposes only its own confirmed axes`() = runAtScreenshotSizes(capture = false) { _ ->
         ConnectionSettingsFixture().use { fixture ->
             val endpoint = ControllerEndpoint.Tcp("localhost", 4321, noPostConnectActions())
             setContent { CommanderApp(fixture.owner, fixture.settings) { emptyList() } }
@@ -627,7 +652,7 @@ class ManualModeTest {
             runOnIdle { assertEquals(Axis.Z, fixture.owner.jogging.axis) }
 
             runBlocking { fixture.owner.disconnect() }
-            waitUntilExactlyOneExists(hasText("No confirmed linear axes"), timeoutMillis = 5_000)
+            waitUntilExactlyOneExists(hasText("No confirmed axes"), timeoutMillis = 5_000)
             onNodeWithTag("manual-axis-Z").assertDoesNotExist()
 
             runBlocking {
@@ -636,7 +661,8 @@ class ManualModeTest {
             }
             waitUntilExactlyOneExists(hasTestTag("manual-axis-X"), timeoutMillis = 5_000)
             onNodeWithTag("manual-axis-Z").assertDoesNotExist()
-            onNodeWithTag("manual-axis-A").assertDoesNotExist()
+            onNodeWithTag("manual-axis-A").assertIsDisplayed()
+            onNodeWithText("↑ A+").assertIsEnabled()
             onNodeWithTag("manual-axis-X").assertIsSelected()
             runOnIdle { assertEquals(Axis.X, fixture.owner.jogging.axis) }
         }

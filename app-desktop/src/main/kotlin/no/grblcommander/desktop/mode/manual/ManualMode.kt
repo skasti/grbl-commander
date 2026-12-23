@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -79,15 +80,15 @@ import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.session.JogRequest.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
-private val initialLinearAxes = setOf("X", "Y", "Z")
-private val jogIncrementsMm = listOf(
+private val jogWords = Axis.entries.map { it.name }.toSet()
+private val jogIncrements = listOf(
     0.001f, 0.002f, 0.005f,
     0.01f, 0.02f, 0.05f,
     0.1f, 0.2f, 0.5f,
     1f, 2f, 5f,
     10f,
 )
-private val shortcutIndices = jogIncrementsMm.indices step 3
+private val shortcutIndices = jogIncrements.indices step 3
 
 internal class MpgPulseLog(private val onPulse: () -> Unit = {}) {
     private var count = 0L
@@ -180,6 +181,7 @@ private fun JogButtons(
     keyWidth: Dp,
     gap: Dp,
     axes: List<String>,
+    extraAxes: List<Axis>,
     enabled: Boolean,
     stopEnabled: Boolean,
     onStop: () -> Unit,
@@ -215,9 +217,14 @@ private fun JogButtons(
             }
             direction(Axis.Y, -1, "↓")
         }
-        Column(verticalArrangement = spacing) {
-            direction(Axis.Z, 1, "↑")
-            direction(Axis.Z, -1, "↓")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = spacing) {
+            val columns = listOf(Axis.Z) + extraAxes
+            columns.forEach { axis ->
+                Column(verticalArrangement = spacing) {
+                    direction(axis, 1, "↑")
+                    direction(axis, -1, "↓")
+                }
+            }
         }
     }
 }
@@ -303,7 +310,7 @@ internal class ManualMode(
             controller.sessionIdentity.value == session && latest.connection == Connection.CONNECTED &&
             latest.commandEpoch == snapshot.commandEpoch
         ) {
-            reportedAxes.filter(initialLinearAxes::contains)
+            reportedAxes.filter(jogWords::contains)
         } else {
             emptyList()
         }
@@ -317,13 +324,13 @@ internal class ManualMode(
             if (axes.isNotEmpty() && requestedAxis?.let { it !in axes } == true) requestedAxis = null
         }
         var incrementIndex by remember { mutableIntStateOf(0) }
-        val incrementMm = jogIncrementsMm[incrementIndex]
+        val increment = jogIncrements[incrementIndex]
         SideEffect {
             if (selectedAxis != null) {
                 val axis = Axis.valueOf(selectedAxis)
                 if (jogging.axis != axis) jogging.axis = axis
             }
-            if (jogging.stepLength != incrementMm) jogging.stepLength = incrementMm
+            if (jogging.stepLength != increment) jogging.stepLength = increment
         }
 
         val tickAudio = remember(session) { MpgTickAudio() }
@@ -344,12 +351,20 @@ internal class ManualMode(
                 val wheelMargin = ((belowReadout - minimumWheelSize) / 2).coerceIn(verticalInset, 60.dp)
                 val wheelEnd = (wheelMargin - horizontalInset).coerceAtLeast(0.dp)
                 val wheelSize = minOf(belowReadout - wheelMargin * 2, droWidth - wheelEnd)
-                val keyWidth = maxOf(72.dp, LocalGridUnit.current)
+                val extraAxes = axes.map(Axis::valueOf).filter { it != Axis.X && it != Axis.Y && it != Axis.Z }
+                // Leave room for both fourth-axis buttons at both compact workspace heights.
+                val keyWidth = maxOf(if (extraAxes.isEmpty()) 72.dp else 60.dp, LocalGridUnit.current)
                 val gap = LocalGridUnit.current * standardKeyGapRatio
                 // Match the individually rounded X−, Stop, X+ and Z keys and their gaps.
-                val setupWidth = with(LocalDensity.current) {
+                val baseWidth = with(LocalDensity.current) {
                     (4 * keyWidth.roundToPx() + 2 * gap.roundToPx() + (gap * 2).roundToPx()).toDp()
                 }
+                // Keep XY and Stop fixed. Scroll the remaining pairs if the console runs out of space.
+                val available = maxWidth - horizontalInset * 2 - droWidth - 32.dp - 72.dp
+                val desiredWidth = with(LocalDensity.current) {
+                    baseWidth + ((keyWidth.roundToPx() + gap.roundToPx()) * extraAxes.size).toDp()
+                }
+                val setupWidth = desiredWidth.coerceIn(baseWidth, maxOf(baseWidth, available))
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = horizontalInset, vertical = verticalInset),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -358,9 +373,9 @@ internal class ManualMode(
                         Text("Jog setup", style = MaterialTheme.typography.titleLarge)
                         Text("Axis", style = MaterialTheme.typography.titleMedium)
                         if (axes.isEmpty()) {
-                            Text("No confirmed linear axes", Modifier.heightIn(min = 48.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No confirmed axes", Modifier.heightIn(min = 48.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 axes.forEach { axis ->
                                     FilterChip(
                                         selected = selectedAxis == axis,
@@ -372,13 +387,13 @@ internal class ManualMode(
                                 }
                             }
                         }
-                        Text("Increment (mm)", style = MaterialTheme.typography.titleMedium)
+                        Text("Increment (controller units)", style = MaterialTheme.typography.titleMedium)
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 shortcutIndices.forEach { index ->
-                                    val step = jogIncrementsMm[index]
+                                    val step = jogIncrements[index]
                                     FilterChip(
-                                        selected = incrementMm == step,
+                                        selected = increment == step,
                                         onClick = { if (exclusivePointer == null) incrementIndex = index },
                                         enabled = exclusivePointer == null,
                                         label = { Text(step.toString()) },
@@ -398,7 +413,7 @@ internal class ManualMode(
                                     modifier = Modifier.testTag("manual-increment-minus"),
                                 )
                                 BasicTextField(
-                                    value = incrementMm.toString(),
+                                    value = increment.toString(),
                                     onValueChange = {},
                                     readOnly = true,
                                     singleLine = true,
@@ -417,9 +432,9 @@ internal class ManualMode(
                                 IncrementButton(
                                     increase = true,
                                     onClick = {
-                                        if (exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex) incrementIndex++
+                                        if (exclusivePointer == null && incrementIndex < jogIncrements.lastIndex) incrementIndex++
                                     },
-                                    enabled = exclusivePointer == null && incrementIndex < jogIncrementsMm.lastIndex,
+                                    enabled = exclusivePointer == null && incrementIndex < jogIncrements.lastIndex,
                                     modifier = Modifier.testTag("manual-increment-plus"),
                                 )
                             }
@@ -429,6 +444,7 @@ internal class ManualMode(
                             keyWidth = keyWidth,
                             gap = gap,
                             axes = axes,
+                            extraAxes = extraAxes,
                             enabled = jogAvailable && exclusivePointer == null,
                             stopEnabled = jogActive && exclusivePointer == null,
                             onStop = {
@@ -443,7 +459,7 @@ internal class ManualMode(
                             ) {
                                 requestedAxis = axis.name
                                 jogging.axis = axis
-                                jogging.step(length = sign * incrementMm, axis = axis)
+                                jogging.step(length = sign * increment, axis = axis)
                             }
                         }
                         if (!jogAvailable) {
@@ -472,8 +488,13 @@ internal class ManualMode(
                         key(session, selectedAxis, snapshot.commandEpoch, gestureCancellation) {
                             VirtualMpg(
                                 onTicks = { ticks ->
-                                    pulseLog.record(ticks)
-                                    submitMpgTicks(ticks)
+                                    if (session == controller.sessionIdentity.value &&
+                                        snapshot.commandEpoch == controller.state.value.commandEpoch &&
+                                        selectedAxis != null && selectedAxis in controller.firmwareInfo.axes
+                                    ) {
+                                        pulseLog.record(ticks)
+                                        submitMpgTicks(ticks)
+                                    }
                                 },
                                 modifier = Modifier.padding(end = wheelEnd, bottom = wheelMargin - verticalInset)
                                     .size(wheelSize).testTag("manual-mpg"),

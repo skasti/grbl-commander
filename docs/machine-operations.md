@@ -36,7 +36,7 @@ independently. The caller translates device events into these inputs.
 | `jogCancel()` | Clear pulse history and stop renewal. Request Jog Cancel even without a tracked jog. |
 
 The [desktop Manual workspace](ui-layout.md#operator-interaction-and-modes)
-shares the handler's axis, increment and feed between the direction buttons
+offers confirmed jog axes in firmware order and shares the handler's axis, increment and feed between the direction buttons
 and the wheel. Each direction activation selects the axis and calls `step()`
 with a signed length. Each virtual MPG tick calls `pulse()`. Manual calls
 `jogCancel()` on **Stop** or when a gesture that submitted pulses ends or
