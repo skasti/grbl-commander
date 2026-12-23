@@ -352,7 +352,8 @@ internal class ManualMode(
                 val wheelEnd = (wheelMargin - horizontalInset).coerceAtLeast(0.dp)
                 val wheelSize = minOf(belowReadout - wheelMargin * 2, droWidth - wheelEnd)
                 val extraAxes = axes.map(Axis::valueOf).filter { it != Axis.X && it != Axis.Y && it != Axis.Z }
-                val keyWidth = maxOf(if (extraAxes.isEmpty()) 72.dp else 64.dp, LocalGridUnit.current)
+                // Leave room for both fourth-axis buttons at both compact workspace heights.
+                val keyWidth = maxOf(if (extraAxes.isEmpty()) 72.dp else 60.dp, LocalGridUnit.current)
                 val gap = LocalGridUnit.current * standardKeyGapRatio
                 // Match the individually rounded X−, Stop, X+ and Z keys and their gaps.
                 val baseWidth = with(LocalDensity.current) {
