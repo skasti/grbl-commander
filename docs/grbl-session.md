@@ -365,10 +365,16 @@ pinned source findings and simulator versus in-memory verification coverage.
 
 ## Jogging and cancellation
 
-`jog(JogRequest(...))` submits one relative X, Y or Z move with a signed
+`jog(JogRequest(...))` submits one relative single-axis move with a signed
 distance and positive feed, for example `$J=G91 X-0.25 F100`. The session
 sends both numbers unchanged. The active parser mode at execution determines
 linear units (G20 inches or G21 millimetres), independently of DRO settings.
+The caller chooses from the active firmware axes. The request represents
+[grblHAL axis words](https://github.com/grblHAL/core/blob/bf39ad25/nuts_bolts.h)
+X, Y, Z, A, B, C, U, V and W. Rotary distances stay in degrees. Under G20
+the parser still scales F by 25.4 even for rotary jogs
+([upstream](https://github.com/grblHAL/core/blob/bf39ad25/gcode.c#L2485),
+[FlexiHAL](https://github.com/skasti/grblHal-core/blob/e22aa46c/gcode.c#L1742)).
 Changing from G21 to G20 multiplies requested linear travel and feed by 25.4
 for the same numbers, including when a program changes modes.
 See [grblHAL](https://github.com/grblHAL/core/blob/bf39ad25/gcode.c#L1386)
