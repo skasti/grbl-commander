@@ -158,7 +158,8 @@ A touch target in the workspace can also invoke the same action as a softkey.
 `BottomSoftKeySlot` (F1–F8) and `RightSoftKeySlot` (R1–R8). Values implement
 `SoftKeyOverride`: immutable `SoftKeyDefinition` values hold a label, optional
 Compose `ImageVector`, nullable bound action, and enabled/active predicates
-(default true/false). `SoftKeyDefinition.Blank` has no label, icon or action
+(default true/false). `SoftKeyDefinition.largeLabel` enlarges short text such as the DRO
+midpoint key. `SoftKeyDefinition.Blank` has no label, icon or action
 and is disabled. There is no visibility flag. Disabled labelled definitions
 retain their content. `SoftKeyModifier` transforms a definition, typically with
 `copy`, preserving callbacks and predicates unless explicitly replaced.

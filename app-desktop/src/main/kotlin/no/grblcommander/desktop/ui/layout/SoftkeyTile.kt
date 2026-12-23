@@ -81,9 +81,9 @@ internal fun SoftkeyTile(
                 Text(
                     definition.label,
                     color = foreground,
-                    fontSize = 11.sp,
+                    fontSize = if (definition.largeLabel) 24.sp else 11.sp,
                     letterSpacing = 0.sp,
-                    lineHeight = 12.sp,
+                    lineHeight = if (definition.largeLabel) 28.sp else 12.sp,
                     textAlign = TextAlign.Center,
                     maxLines = if (definition.icon == null) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
