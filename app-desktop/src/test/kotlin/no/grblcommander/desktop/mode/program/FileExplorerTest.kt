@@ -21,6 +21,7 @@ import java.nio.file.attribute.FileTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -432,9 +433,17 @@ class FileExplorerTest {
             onNodeWithTag("softkey-R8").assertIsSelected()
             onNodeWithTag("gcode-line-2").assertIsSelected()
             onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
+            val workspace = onNodeWithTag("program-workspace").fetchSemanticsNode().boundsInRoot
+            val buffer = onNodeWithTag("gcode-buffer")
+            val view = buffer.fetchSemanticsNode().boundsInRoot
+            assertTrue(view.width <= workspace.width * 0.4f + 1f)
+            assertTrue(view.right < bounds.left)
             screenshot("program-editor-view")
             edit.performClick().assertIsSelected()
             assertEquals(bounds, dro.fetchSemanticsNode().boundsInRoot)
+            val editing = buffer.fetchSemanticsNode().boundsInRoot
+            assertTrue(editing.width <= view.width)
+            assertTrue(editing.right < onNodeWithTag("keypad-CODE-0").fetchSemanticsNode().boundsInRoot.left)
             input.performTextReplacement("M2")
             input.performTextInputSelection(TextRange(1))
             onNodeWithTag("keypad-CODE-next").performClick()

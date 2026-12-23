@@ -309,6 +309,7 @@ class MdiModeTest {
             assertEquals(lastNumber.right, dro.right)
             assertTrue(dro.width >= dro.height * (4f / 3f) - 1.5f)
             assertEquals(firstLetter.top, firstNumber.top)
+            assertTrue(buffer.width <= workspace.width * 0.4f + 1f)
             assertTrue(buffer.right < firstLetter.left)
             assertEquals(firstLetter.width, firstNumber.left - lastLetter.right)
             assertTrue(dro.bottom < firstNumber.top)

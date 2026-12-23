@@ -214,8 +214,12 @@ private fun Workspace(
             val droHeight = digitalReadoutHeight(maxHeight)
             val droWidth = digitalReadoutWidth(droHeight)
             val gridUnit = LocalGridUnit.current
+            val editorMaxWidth = minOf(maxWidth * 0.4f, 600.dp)
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().wrapContentWidth(Alignment.Start).widthIn(max = editorMaxWidth),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     header()
                     editor.Render(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
