@@ -41,7 +41,7 @@ when changing visible UI.
 | `manual-jog-rejected`, `manual-jog-cancel-unconfirmed` | A rejected jog during wheel capture and stacked failure notifications below the logo, clear of the direction buttons and Stop |
 | `virtual-mpg-replay-collage` | Single-size MPG diagnostic showing the eight replay paths and measured tick events |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
-| `program-editor`, `program-editor-read-error` | Read-only file without write access and a failed read retaining the selected row |
+| `program-editor`, `program-editor-read-error` | A wrapped comment in a read-only file, then a failed read retaining the selected row |
 | `program-editor-view`, `program-editor-edit` | Writable program with Edit, Follow, Format, Executing and Sent off, then all on with modified source and second keypad pages |
 | `program-line-cleared`, `program-line-deleted` | Enter preserves a blank first row and selects the next row. Backspace removes the blank row and selects the remaining row. |
 | `program-insert`, `program-destination`, `program-filename` | Untitled insertion, destination folder and filename for first save |
@@ -54,7 +54,7 @@ when changing visible UI.
 | `terminal-realtime-unavailable`, `terminal-realtime-unconfirmed` | Window-level realtime failure dialogs for an unsent control and an unconfirmed control over Connection Settings |
 | `terminal-acknowledged` | Command acknowledged while simulated execution is Run |
 | `terminal-idle-first-letter` | Idle following Run and the first post-command keypress |
-| `mdi` | New-line draft and saved MDI line with live work and machine readings, selected G55 and first keypad pages |
+| `mdi` | New-line draft and long formatted MDI line with live work and machine readings, selected G55 and first keypad pages |
 | `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings with a stale header, and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |

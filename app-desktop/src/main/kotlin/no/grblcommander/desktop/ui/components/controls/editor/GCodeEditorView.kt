@@ -1,13 +1,16 @@
 package no.grblcommander.desktop.ui.components.controls.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -18,15 +21,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import no.grblcommander.desktop.ui.layout.ShellColors
 
 /** One-based source positions resolved by the caller. */
 data class GCodeLineDecorations(val executingLine: Int? = null, val sentLine: Int? = null)
@@ -64,6 +75,15 @@ fun GCodeEditor.Render(
     val selected = selectedLine
     val editable = !readOnly
 
+    val shape = RoundedCornerShape(6.dp)
+    val codeStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace)
+    val digits = lines.size.toString().length.coerceAtLeast(2)
+    val numberPixels = rememberTextMeasurer().measure("0".repeat(digits), codeStyle).size.width
+    val numberWidth = with(LocalDensity.current) { numberPixels.toDp() }
+    val markerWidth = 16.dp
+    val inset = 8.dp
+    val gutterWidth = numberWidth + markerWidth * 2 + inset
+
     val target = decorations.executingLine?.takeIf { followExecutingLine && it in 1..lines.size }
     if (target != null) {
         LaunchedEffect(target, autoFormat) {
@@ -82,6 +102,12 @@ fun GCodeEditor.Render(
     Column(modifier.onPreviewKeyEvent(::handleNavigation), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("gcode-buffer")
+                .clip(shape).background(ShellColors.frame).border(1.dp, ShellColors.outline, shape)
+                .drawBehind {
+                    val width = gutterWidth.roundToPx().toFloat()
+                    drawRect(ShellColors.header, size = Size(width, size.height))
+                    drawRect(ShellColors.outline, Offset(width, 0f), Size(1.dp.toPx(), size.height))
+                }
                 .then(if (editable) Modifier else Modifier.focusRequester(focus).focusable())
                 .pointerInput(this@Render) { detectTapGestures { selectLine(null) } },
             state = listState,
@@ -97,27 +123,35 @@ fun GCodeEditor.Render(
                     else -> Color.Transparent
                 }
                 Row(
-                    Modifier.fillMaxWidth().background(background)
+                    Modifier.fillMaxWidth()
                         .selectable(selected = editing) {
                             selectLine(if (editing) null else lineNumber)
                             focus.requestFocus()
                         }
-                        .testTag("gcode-line-$lineNumber").padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .testTag("gcode-line-$lineNumber"),
                 ) {
-                    // Reserve the first column for future breakpoint markers.
-                    Spacer(Modifier.width(16.dp))
-                    Box(Modifier.width(16.dp)) {
-                        when {
-                            executing -> Text("•", Modifier.testTag("gcode-executing-line"),
-                                color = executionMarker, fontFamily = FontFamily.Monospace)
-                            sent -> Text("↳", Modifier.testTag("gcode-sent-line"),
-                                color = sentMarker, fontFamily = FontFamily.Monospace)
+                    Row(Modifier.width(gutterWidth).padding(start = inset, top = inset, bottom = inset)) {
+                        Text(
+                            lineNumber.toString(), Modifier.weight(1f), style = codeStyle,
+                            color = ShellColors.muted, textAlign = TextAlign.End, softWrap = false,
+                        )
+                        // Reserve the first marker column for future breakpoint markers.
+                        Spacer(Modifier.width(markerWidth))
+                        Box(Modifier.width(markerWidth)) {
+                            when {
+                                executing -> Text("•", Modifier.testTag("gcode-executing-line"),
+                                    color = executionMarker, style = codeStyle)
+                                sent -> Text("↳", Modifier.testTag("gcode-sent-line"),
+                                    color = sentMarker, style = codeStyle)
+                            }
                         }
                     }
-                    Text(lineNumber.toString())
                     val line = lines[index]
-                    Text(if (autoFormat) formatLine(line) else line, fontFamily = FontFamily.Monospace)
+                    Text(
+                        if (autoFormat) formatLine(line) else line,
+                        Modifier.weight(1f).padding(start = 1.dp).background(background).padding(inset),
+                        style = codeStyle, color = ShellColors.text,
+                    )
                 }
             }
         }
