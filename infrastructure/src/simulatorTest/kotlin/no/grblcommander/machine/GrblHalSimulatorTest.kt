@@ -257,6 +257,34 @@ class GrblHalSimulatorTest {
         }
     }
 
+    @Test fun `relative jog inherits the active linear units`() = runBlocking<Unit> {
+        Simulator(directory).use { simulator ->
+            val session = simulator.connect(this)
+            try {
+                withTimeout(15.seconds) {
+                    if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                    assertTrue(session.executeLine("\$13=0").accepted)
+                    for ((mode, travel) in listOf("G21" to 0.5, "G20" to 12.7)) {
+                        assertTrue(session.executeLine("$mode G90").accepted)
+                        val start = assertNotNull(session.queryStatus().machinePosition).first()
+                        assertTrue(session.jog(JogRequest(JogRequest.Axis.X, -0.5, 30.0)).accepted)
+                        var x: Double
+                        do {
+                            delay(SIMULATOR_POLL_INTERVAL)
+                            val status = session.queryStatus()
+                            x = assertNotNull(status.machinePosition).first()
+                        } while (status.executionState != "Idle" || x == start)
+                        assertEquals(start - travel, x, 0.01)
+                        assertTrue(session.executeLine("\$G").responseLines.any { " $mode " in it })
+                    }
+                }
+            } finally {
+                session.close()
+                withContext(NonCancellable) { session.awaitClosed() }
+            }
+        }
+    }
+
     @Test fun `jog cancel observes Idle and preserves work coordinates and modal state on TCP`() = runBlocking<Unit> {
         Simulator(directory).use { simulator ->
             val session = simulator.connect(this)

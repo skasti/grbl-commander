@@ -2,21 +2,26 @@ package no.grblcommander.machine.session
 
 import java.math.BigDecimal
 
-/** One relative linear displacement, not a continuous-motion policy. */
+/** One relative displacement, not a continuous-motion policy. */
 data class JogRequest(
     val axis: Axis,
-    val distanceMm: Double,
-    val feedMmPerMinute: Double,
+    val distance: Double,
+    val feedRate: Double,
 ) {
     enum class Axis { X, Y, Z }
 
+    // Compatibility for core callers until they use the unit-neutral fields.
+    val distanceMm get() = distance
+    val feedMmPerMinute get() = feedRate
+    fun copy(distanceMm: Double) = JogRequest(axis, distanceMm, feedRate)
+
     init {
-        require(distanceMm.isFinite() && distanceMm.toFloat().isFinite() && distanceMm.toFloat() != 0f)
-        require(feedMmPerMinute.isFinite() && feedMmPerMinute.toFloat().isFinite() && feedMmPerMinute.toFloat() > 0f)
+        require(distance.isFinite() && distance.toFloat().isFinite() && distance.toFloat() != 0f)
+        require(feedRate.isFinite() && feedRate.toFloat().isFinite() && feedRate.toFloat() > 0f)
     }
 
     internal fun command(): String =
-        $$"$J=G91 G21 $${axis.name}$${decimal(distanceMm)} F$${decimal(feedMmPerMinute)}"
+        $$"$J=G91 $${axis.name}$${decimal(distance)} F$${decimal(feedRate)}"
 
     private fun decimal(value: Double) = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 }

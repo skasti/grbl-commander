@@ -365,8 +365,14 @@ pinned source findings and simulator versus in-memory verification coverage.
 
 ## Jogging and cancellation
 
-`jog(JogRequest(...))` submits one relative X, Y or Z move in millimetres
-with a positive feed in mm/min, for example `$J=G91 G21 X-0.25 F100`.
+`jog(JogRequest(...))` submits one relative X, Y or Z move with a signed
+distance and positive feed, for example `$J=G91 X-0.25 F100`. The session
+sends both numbers unchanged. The active parser mode at execution determines
+linear units (G20 inches or G21 millimetres), independently of DRO settings.
+Changing from G21 to G20 multiplies requested linear travel and feed by 25.4
+for the same numbers, including when a program changes modes.
+See [grblHAL](https://github.com/grblHAL/core/blob/bf39ad25/gcode.c#L1386)
+and [FlexiHAL](https://github.com/skasti/grblHal-core/blob/e22aa46c/gcode.c#L823).
 The ordinary line acknowledgment reports acceptance or rejection. Motion can
 continue after `ok`. The caller owns input policy, exclusive use of the
 session for the gesture and the decision to request another bounded move.
