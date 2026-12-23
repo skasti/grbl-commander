@@ -104,6 +104,9 @@ stays visible until the machine leaves Tool or disconnects. Completion of
 a Terminal command does not dismiss it. The dialog buttons share the actions and enabled state of
 **F1 Cycle Start** and **F7 Abort**. Escape and outside
 clicks cannot complete a tool change. Realtime failures appear above it.
+The host collects controller state and runs Cycle Start and Abort on
+`Dispatchers.Main`. This keeps the wait for Stop confirmation outside
+Skiko's composition dispatcher while the session publishes status under lock.
 
 ## Controller action failure dialogs
 
