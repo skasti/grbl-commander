@@ -25,7 +25,7 @@ existing one.
 ## Jogging
 
 `controller.jogging` exposes one core `JogHandler`. Its defaults are X,
-0.01 mm per step and 600 mm/min. Select the axis, step length and feed
+a step of 0.01 and F600 in [controller units](grbl-session.md#jogging-and-cancellation). Select the axis, step length and feed
 independently. The caller translates device events into these inputs.
 
 | Input | Behavior |
@@ -88,7 +88,7 @@ The operator can request another move in Jog or on return to Tool without
 waiting for Idle. The session handles command ordering and reply correlation.
 
 A finite step forwards the signed displacement. Continuous input requests
-200 ms of travel at the selected feed per segment (2 mm at 600 mm/min).
+200 ms of travel at the selected feed per segment (2 units at F600).
 After acceptance the handler delays 200 ms before requesting the next
 segment while enabled. All segments of a continuous jog use the session's
 normal-command epoch captured at the start of that jog. An epoch change
@@ -105,7 +105,7 @@ The handler drops incoming steps when full and discards waiting steps aged
 200 ms or more. These limits do not bound travel already submitted to the
 session or accepted by the controller.
 
-Five rapid 1 mm steps request five separate moves if replies arrive before
+Five rapid single-unit steps request five separate moves if replies arrive before
 the queued steps expire. Explicit steps never contribute to pulse cadence.
 Switching between steps and pulses or changing direction, axis, length or
 feed on the next request discards waiting steps. Continuous jogging,
