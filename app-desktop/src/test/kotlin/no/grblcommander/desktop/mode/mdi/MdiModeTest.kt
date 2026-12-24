@@ -26,7 +26,6 @@ class MdiModeTest {
     @Test fun `fourth coordinate follows firmware order and rotary mask`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             openMdi(fixture)
-            fixture.transport.autoStatus = false
             fixture.receive("[AXS:5:XYZBA]")
             fixture.report("<Idle|MPos:1,2,3,90,51|WCO:0,0,0,0,0.2|WCS:G54>")
             waitUntilExactlyOneExists(readoutText("B") and isEnabled(), timeoutMillis = 5_000)
