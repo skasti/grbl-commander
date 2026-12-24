@@ -98,6 +98,29 @@ class GCodeEditorTest {
         )
     }
 
+    @Test fun `clearing and deleting an inserted row preserves the following source and selection`() =
+        editorTest(listOf("M2")) { editor ->
+            onNodeWithTag("gcode-line-1").performClick()
+            runOnIdle { editor.insertAbove() }
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("G90")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            runOnIdle { assertEquals(listOf("G90", "M2"), editor.source) }
+
+            onNodeWithTag("gcode-line-1").performClick()
+            input.performTextReplacement("")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            runOnIdle { assertEquals(listOf("", "M2"), editor.source) }
+            onNodeWithTag("gcode-line-2").assertIsSelected()
+            input.assertTextContains("M2")
+
+            onNodeWithTag("gcode-line-1").performClick()
+            onNodeWithTag("keypad-NUM+-3").performClick()
+            runOnIdle { assertEquals(listOf("M2"), editor.source) }
+            onNodeWithTag("gcode-line-1").assertIsSelected()
+            input.assertTextContains("M2")
+        }
+
     @Test fun `Enter appends an empty row and can clear a selected row`() = editorTest(listOf("M2")) { editor ->
         val input = onNodeWithTag("gcode-input")
         input.performKeyInput { pressKey(Key.Enter) }

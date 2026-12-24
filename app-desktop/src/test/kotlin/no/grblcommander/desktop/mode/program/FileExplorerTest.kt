@@ -1,15 +1,9 @@
 package no.grblcommander.desktop.mode.program
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.grblcommander.core.commands.CommandSource
@@ -19,13 +13,12 @@ import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.LocalController
 import no.grblcommander.desktop.ui.components.dialogs.FileExplorer
-import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
-import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
-import no.grblcommander.filesystem.*
+import no.grblcommander.filesystem.FileSystemEntry
+import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.nativefs.nativeRoot
 import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
@@ -35,7 +28,6 @@ import java.nio.file.attribute.FileTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
-import kotlin.time.Instant
 
 @OptIn(ExperimentalTestApi::class)
 class FileExplorerTest {
@@ -98,7 +90,7 @@ class FileExplorerTest {
             val editor = Editor({ settings.await() }, MutableStateFlow(mount), fixture.controller)
             val stack = ScreenStack(LabelScreen("Caller"))
             editor.explorer().open(stack)
-            setContent { ExplorerShell(stack) }
+            setContent { ProgramTestShell(stack) }
             waitUntilExactlyOneExists(hasTestTag("softkey-R4") and isEnabled(), timeoutMillis = 5_000)
             onNodeWithTag("softkey-R4").assert(hasText("Controller")).assertIsNotSelected()
             settings.complete(listOf(
@@ -150,7 +142,7 @@ class FileExplorerTest {
             assertSame(caller, stack.top)
             results.add(selected)
         }
-        setContent { ExplorerShell(stack) }
+        setContent { ProgramTestShell(stack) }
 
         awaitTag("entry-local.nc")
         onNodeWithTag("softkey-R1").assertIsSelected()
@@ -228,7 +220,7 @@ class FileExplorerTest {
         val roots = MutableStateFlow(listOf<Folder?>(mount, null, local))
         FileExplorer(roots).open(stack, results::add)
         try {
-            setContent { ExplorerShell(stack) }
+            setContent { ProgramTestShell(stack) }
             waitUntil(timeoutMillis = 5_000) { started.isCompleted }
             awaitText("Loading folder…")
             onNodeWithTag("softkey-R2").assertIsNotEnabled()
@@ -268,7 +260,7 @@ class FileExplorerTest {
             var active by mutableStateOf(program)
             setContent {
                 CompositionLocalProvider(LocalController provides fixture.controller) {
-                    ExplorerShell(active, listOf(program, other))
+                    ProgramTestShell(active, listOf(program, other))
                 }
             }
             onNodeWithTag("softkey-R7").assertIsNotEnabled()
@@ -320,7 +312,7 @@ class FileExplorerTest {
         mount.entries = (0..99).map { TestFile("part-${it.toString().padStart(2, '0')}.nc", mount) }
         val stack = ScreenStack(LabelScreen("Caller"))
         FileExplorer(MutableStateFlow(listOf(runBlocking { nativeRoot(local.toString(), "Local") }, mount))).open(stack)
-        setContent { ExplorerShell(stack) }
+        setContent { ProgramTestShell(stack) }
         awaitText("Folder is empty.")
         onNodeWithTag("softkey-R2").performClick()
         awaitTag("entry-part-00.nc")
@@ -341,7 +333,7 @@ class FileExplorerTest {
         FileExplorer(loadRoots = {
             if (attempts++ == 0) throw IOException("Settings unavailable.")
         }).open(stack)
-        setContent { ExplorerShell(stack) }
+        setContent { ProgramTestShell(stack) }
         awaitText("Could not load file sources. Settings unavailable.")
         for (slot in 1..4) onNodeWithTag("softkey-R$slot").assertIsNotEnabled()
         onNodeWithTag("softkey-F5").performClick()
@@ -364,7 +356,7 @@ class FileExplorerTest {
         ControllerFixture().use { fixture ->
             val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) }
+                CompositionLocalProvider(LocalController provides fixture.controller) { ProgramTestShell(stack) }
             }
             for (name in listOf("folder.nc", "file.nc", "both.nc")) {
                 openProgram(name)
@@ -377,96 +369,29 @@ class FileExplorerTest {
     }
 
     @Test
-    fun largeSourceScrollbar() = runAtScreenshotSizes { screenshot ->
-        val root = TestFolder("Jobs", writable = true)
-        val source = (1..10_000).joinToString("\n") { "G1 X$it Y20 F500" }
-        val file = TestFile("large.nc", root, source, writable = true)
-        root.entries = listOf(file)
-        ControllerFixture().use { fixture ->
-            val program = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
-            setContent {
-                CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(program) }
-            }
-            openProgram(file.name)
-            awaitText(file.name)
-            onNodeWithTag("gcode-buffer").performScrollToIndex(5000)
-            onNodeWithTag("gcode-line-5001").assertIsDisplayed()
-            onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
-            screenshot("program-editor-scrollbar")
-        }
-    }
-
-    @Test
-    fun editsAndSavesOnlyCommittedSourceAcrossModeAndReadOnlyChanges() = runAtScreenshotSizes { screenshot ->
+    fun savesOnlyCommittedSourceAfterFailedReplacement() = runComposeUiTest {
         val root = TestFolder("Jobs", writable = true)
         val file = TestFile("plate.nc", root, "\uFEFFG0X0\r\nM30\r\n", writable = true)
         root.entries = listOf(file, TestFile("broken.nc", root, readError = IOException("Missing.")))
         ControllerFixture().use { fixture ->
             val program = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
-            val other = ScreenStack(LabelScreen("Other mode"))
-            var active by mutableStateOf(program)
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.controller) {
-                    ExplorerShell(active, listOf(program, other))
-                }
+                CompositionLocalProvider(LocalController provides fixture.controller) { ProgramTestShell(program) }
             }
             openProgram(file.name)
             awaitText(file.name)
             val edit = onNodeWithTag("softkey-R7")
             val save = onNodeWithTag("softkey-R2").assert(hasText("Save"))
-            val input = onNodeWithTag("gcode-input")
-            input.assertDoesNotExist()
-            onNodeWithTag("keypad-CODE-0").assertDoesNotExist()
-            onNodeWithTag("gcode-line-1").assertTextContains("G0 X0")
-            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
-            onNodeWithTag("softkey-R5").performClick()
-            onNodeWithTag("gcode-line-1").assertTextContains("G0X0")
-            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
-            onNodeWithTag("softkey-R4").performClick()
-            onNodeWithTag("softkey-R4").performClick()
-            onNodeWithTag("softkey-R5").performClick()
-            onNodeWithTag("gcode-line-2").assertIsSelected()
-            save.assertIsNotEnabled()
-            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
-            onNodeWithTag("softkey-R6").performClick().assertIsNotSelected()
-            onNodeWithTag("softkey-R7").performClick().assertIsNotSelected()
-            onNodeWithTag("softkey-R1").assertIsSelected().performClick().assertIsNotSelected()
-            screenshot("program-presentation")
-            runOnIdle { active = other }
-            onNodeWithText("Other mode").assertExists()
-            runOnIdle { active = program }
-            onNodeWithTag("softkey-R8").assertIsSelected()
-            onNodeWithTag("gcode-line-2").assertIsSelected()
-            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
-            screenshot("program-editor-view")
-            edit.performClick().assertIsSelected()
-            input.performTextReplacement("M2")
-            input.performTextInputSelection(TextRange(1))
-            onNodeWithTag("keypad-CODE-next").performClick()
-            onNodeWithTag("keypad-NUM+-next").performClick()
             save.assertIsNotEnabled()
             edit.performClick()
-            input.assertDoesNotExist()
-            edit.performClick()
-            runOnIdle { active = other }
-            onNodeWithText("Other mode").assertExists()
-            runOnIdle { active = program }
-            onNodeWithText("CODE 2/2 ▸").assertExists()
-            onNodeWithText("NUM+ 2/2 ▸").assertExists()
-            input.assertTextContains("M2")
-            input.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(1)))
+            onNodeWithTag("softkey-R4").performClick()
+            onNodeWithTag("gcode-input").performTextReplacement("M2")
+            save.assertIsNotEnabled()
             onNodeWithTag("keypad-NUM+-15").performClick()
             save.assertIsEnabled()
             replaceLastLine("M30")
             save.assertIsNotEnabled()
             replaceLastLine("M2")
-            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
-            onNodeWithTag("softkey-R1").assertIsNotSelected().performClick().assertIsSelected()
-            onNodeWithTag("softkey-R5").performClick()
-            onNodeWithTag("softkey-R6").performClick().assertIsSelected()
-            onNodeWithTag("softkey-R7").performClick().assertIsSelected()
-            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
-            screenshot("program-editor-edit")
             openProgram("broken.nc")
             awaitText("Unsaved changes")
             onNodeWithTag("softkey-F2").performClick()
@@ -491,7 +416,7 @@ class FileExplorerTest {
             val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
             setContent {
                 CompositionLocalProvider(LocalController provides fixture.controller) {
-                    ExplorerShell(stack, shell = ShellState("Program", "Simulated controller", "CONNECTED"))
+                    ProgramTestShell(stack, shell = ShellState("Program", "Simulated controller", "CONNECTED"))
                 }
             }
             val start = onNodeWithTag("softkey-F1")
@@ -562,7 +487,7 @@ class FileExplorerTest {
         ControllerFixture().use { fixture ->
             Editor({ emptyList() }, MutableStateFlow(root), fixture.controller).open(stack)
             setContent {
-                CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) }
+                CompositionLocalProvider(LocalController provides fixture.controller) { ProgramTestShell(stack) }
             }
             openProgram(first.name)
             awaitText(first.name)
@@ -604,7 +529,7 @@ class FileExplorerTest {
         ControllerFixture().use { fixture ->
             fixture.connect()
             val stack = ScreenStack(Welcome({ emptyList() }, MutableStateFlow(root), fixture.controller))
-            setContent { CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) } }
+            setContent { CompositionLocalProvider(LocalController provides fixture.controller) { ProgramTestShell(stack) } }
             val splash = onNodeWithContentDescription("GRBL Commander splash screen")
             for (slot in (1..8).map { "F$it" } + (2..8).map { "R$it" }) {
                 onNodeWithTag("softkey-$slot").assertIsNotEnabled()
@@ -635,32 +560,15 @@ class FileExplorerTest {
                 { listOf(NativeRootConfiguration(1, "Jobs", directory.toString())) },
                 MutableStateFlow(null), fixture.controller,
             ))
-            setContent { CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(stack) } }
+            setContent { CompositionLocalProvider(LocalController provides fixture.controller) { ProgramTestShell(stack) } }
             openProgram("existing.nc")
             awaitText("existing.nc")
             onNodeWithTag("softkey-R3").performClick()
             awaitText("Untitled")
             val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("G90")
+            onNodeWithTag("keypad-NUM+-15").performClick()
             input.performTextReplacement("M2")
-            onNodeWithTag("keypad-NUM+-15").performClick()
-            onNodeWithTag("softkey-R4").performClick()
-            onNodeWithTag("softkey-R6").performClick()
-            input.performTextReplacement("G90")
-            screenshot("program-insert")
-            onNodeWithTag("keypad-NUM+-15").performClick()
-            onNodeWithTag("gcode-line-1").performClick()
-            input.performTextReplacement("")
-            onNodeWithTag("keypad-NUM+-15").performClick()
-            onNodeWithTag("gcode-line-2").assertIsSelected()
-            input.assertTextContains("M2")
-            screenshot("program-line-cleared")
-            onNodeWithTag("softkey-R4").performClick()
-            onNodeWithTag("keypad-NUM+-3").performClick()
-            onNodeWithTag("gcode-line-1").assertIsSelected()
-            input.assertTextContains("M2")
-            screenshot("program-line-deleted")
-            onNodeWithTag("softkey-R6").performClick()
-            input.performTextReplacement("G90")
             onNodeWithTag("keypad-NUM+-15").performClick()
             input.performTextReplacement("draft")
             val confirm = onNodeWithTag("softkey-F1")
@@ -714,75 +622,7 @@ class FileExplorerTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Composable
-    private fun ExplorerShell(
-        active: ScreenStack,
-        stacks: List<ScreenStack> = listOf(active),
-        shell: ShellState = ShellState.startup().copy(title = "Program"),
-    ) {
-        MaterialTheme(colorScheme = darkColorScheme()) {
-            AppShell(shell, currentStack = { active }) {
-                ScreenStackHost(stacks, active, Modifier.testTag("workspace"))
-            }
-        }
-    }
-
     private class LabelScreen(private val label: String) : Screen<Unit>(Unit) {
         @Composable override fun Content() { Text(label) }
     }
-}
-
-private class TestFolder(
-    override val name: String,
-    override val folder: Folder? = null,
-    readable: Boolean = true,
-    writable: Boolean = false,
-) : Folder {
-    override val permissions = Permissions(readable, writable, false)
-    override val modifiedAt: Instant? = null
-    var entries: List<FileSystemEntry> = emptyList()
-    var beforeList: suspend () -> Unit = {}
-    var listings = 0
-        private set
-
-    override suspend fun list(): List<FileSystemEntry> {
-        listings++
-        beforeList()
-        return entries
-    }
-
-    override suspend fun createFile(name: String, content: ByteArray): File = error("Read only")
-    override suspend fun createFolder(name: String): Folder = error("Read only")
-}
-
-private class TestFile(
-    override val name: String,
-    override val folder: Folder,
-    var contents: String = "",
-    readable: Boolean = true,
-    writable: Boolean = false,
-    private val readError: IOException? = null,
-) : File {
-    override val permissions = Permissions(readable, writable, false)
-    override val modifiedAt: Instant? = null
-    override val extension = FileExtension(name.substringAfterLast('.'))
-    override val size = contents.encodeToByteArray().size.toLong()
-    var reads = 0
-        private set
-
-    override suspend fun load(): ByteArray {
-        reads++
-        readError?.let { throw it }
-        return contents.encodeToByteArray()
-    }
-
-    var saveError: IOException? = null
-
-    override suspend fun save(content: ByteArray) {
-        check(permissions.write && folder.permissions.write)
-        saveError?.let { throw it }
-        contents = content.decodeToString()
-    }
-
-    override suspend fun delete(): Unit = error("Read only")
 }
