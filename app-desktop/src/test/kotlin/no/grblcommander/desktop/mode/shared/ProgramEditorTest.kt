@@ -38,24 +38,13 @@ class ProgramEditorTest {
     }
 
     @Test
-    fun largeSourceScrollbar() = runAtScreenshotSizes { screenshot ->
-        ControllerFixture().use { fixture ->
-            val source = (1..10_000).joinToString("\n") { "G1 X$it Y20 F500" }
-            val program = loadedProgram(fixture, "large.nc", source)
-            setContent {
-                CompositionLocalProvider(LocalController provides fixture.controller) { ProgramTestShell(program) }
-            }
-            onNodeWithTag("gcode-buffer").performScrollToIndex(5000)
-            onNodeWithTag("gcode-line-5001").assertIsDisplayed()
-            onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
-            screenshot("program-editor-scrollbar")
-        }
-    }
-
-    @Test
     fun retainsPresentationSelectionAndKeypadsAcrossModeChanges() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
-            val program = loadedProgram(fixture, "plate.nc", "G0X0\nM30")
+            val root = TestFolder("Jobs", writable = true)
+            val editor = Editor({ emptyList() }, MutableStateFlow(root), fixture.controller)
+            val source = (1..10_000).joinToString("\n") { "G1X${it}Y20F500" }
+            editor.load(TestFile("plate.nc", root, source, writable = true))
+            val program = ScreenStack(editor)
             val other = ScreenStack(object : Screen<Unit>(Unit) {
                 @Composable override fun Content() { Text("Other mode") }
             })
@@ -69,15 +58,18 @@ class ProgramEditorTest {
             val input = onNodeWithTag("gcode-input")
             input.assertDoesNotExist()
             onNodeWithTag("keypad-CODE-0").assertDoesNotExist()
-            onNodeWithTag("gcode-line-1").assertTextContains("G0 X0")
+            onNodeWithTag("gcode-buffer").performScrollToIndex(5000)
+            onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
+            val line = onNodeWithTag("gcode-line-5003")
+            line.assertIsDisplayed().assertTextContains("G1 X5003 Y20 F500")
             onNodeWithTag("softkey-R8").performClick().assertIsSelected()
             onNodeWithTag("softkey-R5").performClick()
-            onNodeWithTag("gcode-line-1").assertTextContains("G0X0")
+            line.assertTextContains("G1X5003Y20F500")
             onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
-            onNodeWithTag("softkey-R4").performClick()
+            line.performClick()
             onNodeWithTag("softkey-R4").performClick()
             onNodeWithTag("softkey-R5").performClick()
-            onNodeWithTag("gcode-line-2").assertIsSelected()
+            line.assertIsSelected()
             onNodeWithTag("softkey-R8").performClick().assertIsSelected()
             onNodeWithTag("softkey-R6").performClick().assertIsNotSelected()
             onNodeWithTag("softkey-R7").performClick().assertIsNotSelected()
@@ -87,11 +79,11 @@ class ProgramEditorTest {
             onNodeWithText("Other mode").assertExists()
             runOnIdle { active = program }
             onNodeWithTag("softkey-R8").assertIsSelected()
-            onNodeWithTag("gcode-line-2").assertIsSelected()
+            line.assertIsDisplayed().assertIsSelected()
             onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
             screenshot("program-editor-view")
             edit.performClick().assertIsSelected()
-            input.performTextReplacement("M2")
+            input.performTextReplacement("G1X5003Y25F500")
             input.performTextInputSelection(TextRange(1))
             onNodeWithTag("keypad-CODE-next").performClick()
             onNodeWithTag("keypad-NUM+-next").performClick()
@@ -103,7 +95,7 @@ class ProgramEditorTest {
             runOnIdle { active = program }
             onNodeWithText("CODE 2/2 ▸").assertExists()
             onNodeWithText("NUM+ 2/2 ▸").assertExists()
-            input.assertTextContains("M2")
+            input.assertTextContains("G1X5003Y25F500")
             input.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(1)))
             onNodeWithTag("keypad-NUM+-15").performClick()
             onNodeWithTag("softkey-R8").performClick().assertIsSelected()
@@ -144,13 +136,6 @@ class ProgramEditorTest {
             input.assertTextContains("M2")
             screenshot("program-line-deleted")
         }
-    }
-
-    private suspend fun loadedProgram(fixture: ControllerFixture, name: String, source: String): ScreenStack {
-        val root = TestFolder("Jobs", writable = true)
-        val editor = Editor({ emptyList() }, MutableStateFlow(root), fixture.controller)
-        editor.load(TestFile(name, root, source, writable = true))
-        return ScreenStack(editor)
     }
 
     private fun checkLayout(size: Size, expectedWidth: (Float) -> Float) = runSkikoComposeUiTest(size = size) {
