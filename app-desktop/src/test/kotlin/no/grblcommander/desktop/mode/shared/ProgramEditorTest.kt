@@ -1,17 +1,27 @@
 package no.grblcommander.desktop.mode.shared
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.flow.MutableStateFlow
+import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.mode.program.Editor
+import no.grblcommander.desktop.mode.program.ProgramTestShell
+import no.grblcommander.desktop.mode.program.TestFile
+import no.grblcommander.desktop.mode.program.TestFolder
+import no.grblcommander.desktop.ui.LocalController
+import no.grblcommander.desktop.ui.layout.AppShell
+import no.grblcommander.desktop.ui.layout.ShellState
+import no.grblcommander.desktop.ui.navigation.Screen
+import no.grblcommander.desktop.ui.navigation.ScreenStack
+import no.grblcommander.desktop.ui.navigation.ScreenStackHost
+import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import no.grblcommander.desktop.mode.ControllerFixture
-import no.grblcommander.desktop.ui.layout.AppShell
-import no.grblcommander.desktop.ui.layout.ShellState
-import no.grblcommander.desktop.ui.navigation.ScreenStack
-import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 
 @OptIn(ExperimentalTestApi::class)
 class ProgramEditorTest {
@@ -25,6 +35,107 @@ class ProgramEditorTest {
     fun editorStopsAt600DpOnWideScreens() = checkLayout(Size(1680f, 1050f)) { workspaceWidth ->
         assertTrue(workspaceWidth * 0.4f > 600f)
         600f
+    }
+
+    @Test
+    fun retainsPresentationSelectionAndKeypadsAcrossModeChanges() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            val root = TestFolder("Jobs", writable = true)
+            val editor = Editor({ emptyList() }, MutableStateFlow(root), fixture.controller)
+            val source = (1..10_000).joinToString("\n") { "G1X${it}Y20F500" }
+            editor.load(TestFile("plate.nc", root, source, writable = true))
+            val program = ScreenStack(editor)
+            val other = ScreenStack(object : Screen<Unit>(Unit) {
+                @Composable override fun Content() { Text("Other mode") }
+            })
+            var active by mutableStateOf(program)
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.controller) {
+                    ProgramTestShell(active, listOf(program, other))
+                }
+            }
+            val edit = onNodeWithTag("softkey-R7")
+            val input = onNodeWithTag("gcode-input")
+            input.assertDoesNotExist()
+            onNodeWithTag("keypad-CODE-0").assertDoesNotExist()
+            onNodeWithTag("gcode-buffer").performScrollToIndex(5000)
+            onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
+            val line = onNodeWithTag("gcode-line-5003")
+            line.assertIsDisplayed().assertTextContains("G1 X5003 Y20 F500")
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
+            onNodeWithTag("softkey-R5").performClick()
+            line.assertTextContains("G1X5003Y20F500")
+            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
+            line.performClick()
+            onNodeWithTag("softkey-R4").performClick()
+            onNodeWithTag("softkey-R5").performClick()
+            line.assertIsSelected()
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
+            onNodeWithTag("softkey-R6").performClick().assertIsNotSelected()
+            onNodeWithTag("softkey-R7").performClick().assertIsNotSelected()
+            onNodeWithTag("softkey-R1").assertIsSelected().performClick().assertIsNotSelected()
+            screenshot("program-presentation")
+            runOnIdle { active = other }
+            onNodeWithText("Other mode").assertExists()
+            runOnIdle { active = program }
+            onNodeWithTag("softkey-R8").assertIsSelected()
+            line.assertIsDisplayed().assertIsSelected()
+            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
+            screenshot("program-editor-view")
+            edit.performClick().assertIsSelected()
+            input.performTextReplacement("G1X5003Y25F500")
+            input.performTextInputSelection(TextRange(1))
+            onNodeWithTag("keypad-CODE-next").performClick()
+            onNodeWithTag("keypad-NUM+-next").performClick()
+            edit.performClick()
+            input.assertDoesNotExist()
+            edit.performClick()
+            runOnIdle { active = other }
+            onNodeWithText("Other mode").assertExists()
+            runOnIdle { active = program }
+            onNodeWithText("CODE 2/2 ▸").assertExists()
+            onNodeWithText("NUM+ 2/2 ▸").assertExists()
+            input.assertTextContains("G1X5003Y25F500")
+            input.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(1)))
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
+            onNodeWithTag("softkey-R1").assertIsNotSelected().performClick().assertIsSelected()
+            onNodeWithTag("softkey-R5").performClick()
+            onNodeWithTag("softkey-R6").performClick().assertIsSelected()
+            onNodeWithTag("softkey-R7").performClick().assertIsSelected()
+            onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
+            screenshot("program-editor-edit")
+        }
+    }
+
+    @Test
+    fun insertClearAndDeleteFromTheKeypad() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            val stack = ScreenStack(Editor({ emptyList() }, MutableStateFlow(null), fixture.controller))
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.controller) { ProgramTestShell(stack) }
+            }
+            onNodeWithTag("softkey-R3").performClick()
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("M2")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            onNodeWithTag("softkey-R4").performClick()
+            onNodeWithTag("softkey-R6").performClick()
+            input.performTextReplacement("G90")
+            screenshot("program-insert")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            input.performTextReplacement("")
+            onNodeWithTag("keypad-NUM+-15").performClick()
+            onNodeWithTag("gcode-line-2").assertIsSelected()
+            input.assertTextContains("M2")
+            screenshot("program-line-cleared")
+            onNodeWithTag("softkey-R4").performClick()
+            onNodeWithTag("keypad-NUM+-3").performClick()
+            onNodeWithTag("gcode-line-1").assertIsSelected()
+            input.assertTextContains("M2")
+            screenshot("program-line-deleted")
+        }
     }
 
     private fun checkLayout(size: Size, expectedWidth: (Float) -> Float) = runSkikoComposeUiTest(size = size) {
