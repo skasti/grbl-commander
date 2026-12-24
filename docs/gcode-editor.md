@@ -8,7 +8,10 @@ and are independent of G-code `N` words.
 
 Program and MDI use the same framed source panel in both editing and read-only
 views. The lighter gutter spans the viewport, with a continuous divider beside
-the source. Right-aligned row numbers come first, with space for at least two
+the source. When the source exceeds the viewport height, a vertical scrollbar
+appears at the right edge of the source panel. Dragging it scrolls the same list as touch
+and mouse-wheel input, preserving the selection, draft, markers and Follow
+setting. Right-aligned row numbers have space for at least two
 digits and enough for the total row count. The marker columns sit between the
 numbers and the divider. Numbers and markers align with the first visual
 line of each row. Wrapped text stays in the source column, where selection

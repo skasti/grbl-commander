@@ -20,14 +20,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import java.awt.datatransfer.StringSelection
-import kotlin.test.*
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps
 import no.grblcommander.desktop.ui.components.controls.KeypadAction
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
+import java.awt.datatransfer.StringSelection
+import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
 class GCodeEditorTest {
@@ -395,6 +395,32 @@ class GCodeEditorTest {
         keyDown(Key.CtrlLeft)
         pressKey(Key.V)
         keyUp(Key.CtrlLeft)
+    }
+
+    @Test fun `dragging the scrollbar preserves the selected draft and follows the next execution update`() {
+        val markers = mutableStateOf(GCodeLineDecorations(executingLine = 1))
+        editorTest(List(10_000) { "G1 X$it" }, { markers.value }) { editor ->
+            onNodeWithTag("gcode-line-2").performClick()
+            onNodeWithTag("gcode-input").performTextReplacement("G1 X42")
+            val draft = runOnIdle { editor.input }
+            val scrollbar = onNodeWithTag("gcode-scrollbar")
+            val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
+            assertEquals(buffer.right, scrollbar.fetchSemanticsNode().boundsInRoot.left)
+            scrollbar.performMouseInput {
+                moveTo(Offset(center.x, 10f))
+                press()
+                moveTo(center)
+                release()
+            }
+            runOnIdle {
+                assertTrue(editor.listState.firstVisibleItemIndex > 1000)
+                assertEquals(2, editor.selectedLine)
+                assertEquals(draft, editor.input)
+                markers.value = GCodeLineDecorations(executingLine = 3)
+            }
+            onNodeWithTag("gcode-line-3").assertIsDisplayed()
+            onNodeWithTag("gcode-executing-line", useUnmergedTree = true).assertIsDisplayed()
+        }
     }
 
     @Test fun `follow centers the executing row independently of selection and marker visibility`() {

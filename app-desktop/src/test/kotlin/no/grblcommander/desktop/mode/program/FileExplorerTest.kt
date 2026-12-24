@@ -3,31 +3,15 @@ package no.grblcommander.desktop.mode.program
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.attribute.FileTime
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertSame
-import kotlin.time.Instant
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.core.filesystem.NativeRootConfiguration
@@ -41,13 +25,17 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
-import no.grblcommander.filesystem.File
-import no.grblcommander.filesystem.FileExtension
-import no.grblcommander.filesystem.FileSystemEntry
-import no.grblcommander.filesystem.Folder
-import no.grblcommander.filesystem.Permissions
+import no.grblcommander.filesystem.*
 import no.grblcommander.filesystem.nativefs.nativeRoot
 import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.time.Instant
 
 @OptIn(ExperimentalTestApi::class)
 class FileExplorerTest {
@@ -385,6 +373,26 @@ class FileExplorerTest {
                 if (name == "both.nc") edit.assertIsEnabled() else edit.assertIsNotEnabled()
                 onNodeWithTag("softkey-R2").assertIsNotEnabled()
             }
+        }
+    }
+
+    @Test
+    fun largeSourceScrollbar() = runAtScreenshotSizes { screenshot ->
+        val root = TestFolder("Jobs", writable = true)
+        val source = (1..10_000).joinToString("\n") { "G1 X$it Y20 F500" }
+        val file = TestFile("large.nc", root, source, writable = true)
+        root.entries = listOf(file)
+        ControllerFixture().use { fixture ->
+            val program = ScreenStack(Editor({ emptyList() }, MutableStateFlow(root), fixture.controller))
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.controller) { ExplorerShell(program) }
+            }
+            openProgram(file.name)
+            awaitText(file.name)
+            onNodeWithTag("gcode-buffer").performScrollToIndex(5000)
+            onNodeWithTag("gcode-line-5001").assertIsDisplayed()
+            onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
+            screenshot("program-editor-scrollbar")
         }
     }
 
