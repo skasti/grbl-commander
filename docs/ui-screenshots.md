@@ -7,7 +7,9 @@ Capture the welcome screen, Program, Terminal, MDI, DRO and connection settings 
 
 ```bash
 gradle :app-desktop:test -PuiScreenshots \
-  --tests 'no.grblcommander.desktop.mode.program.FileExplorerTest' \
+  --tests 'no.grblcommander.desktop.mode.program.WelcomeTest' \
+  --tests 'no.grblcommander.desktop.mode.program.EditorTest' \
+  --tests 'no.grblcommander.desktop.ui.components.dialogs.FileExplorerTest' \
   --tests 'no.grblcommander.desktop.mode.shared.ProgramEditorTest' \
   --tests 'no.grblcommander.desktop.mode.mdi.MdiModeTest' \
   --tests 'no.grblcommander.desktop.ui.components.controls.DigitalReadoutTest' \
