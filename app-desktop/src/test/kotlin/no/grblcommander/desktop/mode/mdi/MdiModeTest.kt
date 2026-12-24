@@ -23,22 +23,6 @@ import kotlin.time.TimeSource
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
-    @Test fun scrollableMdiBuffer() = runAtScreenshotSizes { screenshot ->
-        ControllerFixture().use { fixture ->
-            setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) { emptyList() } }
-            onNode(hasText("MDI") and hasClickAction()).performClick()
-            onNodeWithTag("gcode-scrollbar").assertDoesNotExist()
-            val input = onNodeWithTag("gcode-input")
-            repeat(30) {
-                input.performTextInput("G1 X$it")
-                input.performKeyInput { pressKey(Key.Enter) }
-            }
-            onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
-            onNodeWithTag("gcode-line-30").assertIsDisplayed()
-            screenshot("mdi-scrollbar")
-        }
-    }
-
     @Test fun `fourth coordinate follows firmware order and rotary mask`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             openMdi(fixture)
@@ -313,19 +297,28 @@ class MdiModeTest {
             onNodeWithTag("gcode-line-1").assertTextContains("G1 X100.125 Y45.250 Z-1.500 A90.000 F500")
             onNodeWithTag("gcode-input").performTextInput("M2")
             onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("M2")))
+            onNodeWithTag("gcode-scrollbar").assertDoesNotExist()
             screenshot("mdi")
+
+            // Keep the last line in view on both screen sizes while editing a scrollable buffer.
+            val moves = 24
+            input.performTextReplacement("")
+            repeat(moves) { saveLine("G1 X${it + 1}") }
+            input.performTextInput("M2")
+            val lastLine = moves + 2
             onNodeWithTag("keypad-CODE-next").performClick()
             onNodeWithTag("keypad-NUM+-next").assertIsDisplayed().performClick()
             onNodeWithText("CODE 2/2 ▸").assertExists()
             onNodeWithText("NUM+ 2/2 ▸").assertExists()
             onNodeWithTag("gcode-input").performKeyInput { pressKey(Key.Enter) }
             onNodeWithTag("softkey-R4").performClick()
-            onNodeWithTag("gcode-line-2").assertIsSelected()
+            onNodeWithTag("gcode-line-$lastLine").assertIsDisplayed().assertIsSelected()
             onNodeWithTag("gcode-input").performTextReplacement("M30")
+            onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
             screenshot("mdi-page-2")
             onNodeWithTag("keypad-NUM+-15").performClick()
-            onNodeWithTag("gcode-line-2").assertTextContains("M30").assertIsNotSelected()
-            onNodeWithTag("gcode-line-3").assertDoesNotExist()
+            onNodeWithTag("gcode-line-$lastLine").assertTextContains("M30").assertIsNotSelected()
+            onNodeWithTag("gcode-line-${lastLine + 1}").assertDoesNotExist()
             onNodeWithText("New line").assertExists()
             onNodeWithTag("gcode-input").assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
