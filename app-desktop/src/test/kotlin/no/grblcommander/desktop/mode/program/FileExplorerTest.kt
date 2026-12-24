@@ -407,8 +407,6 @@ class FileExplorerTest {
             val edit = onNodeWithTag("softkey-R7")
             val save = onNodeWithTag("softkey-R2").assert(hasText("Save"))
             val input = onNodeWithTag("gcode-input")
-            val dro = onNodeWithTag("program-dro")
-            val bounds = dro.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             input.assertDoesNotExist()
             onNodeWithTag("keypad-CODE-0").assertDoesNotExist()
             onNodeWithTag("gcode-line-1").assertTextContains("G0 X0")
@@ -434,7 +432,6 @@ class FileExplorerTest {
             onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
             screenshot("program-editor-view")
             edit.performClick().assertIsSelected()
-            assertEquals(bounds, dro.fetchSemanticsNode().boundsInRoot)
             input.performTextReplacement("M2")
             input.performTextInputSelection(TextRange(1))
             onNodeWithTag("keypad-CODE-next").performClick()

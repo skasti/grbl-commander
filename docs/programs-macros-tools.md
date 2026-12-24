@@ -50,6 +50,9 @@ the changes available for retry.
 Program and MDI each own an independent [G-code editor](gcode-editor.md).
 `mode.shared.ProgramEditor` lays out the editor and the upper-right
 [digital readout](machine-operations.md#digital-readout-and-work-coordinates).
+The left editor column uses up to 40% of the workspace width, capped at
+600 dp. It shrinks to fit beside the readout and visible keypads. Surplus
+space stays between the editor and the right-aligned controls.
 The readout occupies 40% of the workspace height or the space required for
 the WCS row and three axis rows with full padding, whichever is greater. Its width is at least
 four thirds of its height and accommodates the full WCS row.
