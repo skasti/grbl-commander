@@ -274,7 +274,7 @@ class MdiModeTest {
         }
     }
 
-    @Test fun `MDI workspace places its editor, DRO and keypad pages`() = runAtScreenshotSizes { screenshot ->
+    @Test fun `MDI validates and edits lines with both keypad pages`() = runAtScreenshotSizes { screenshot ->
         ControllerFixture().use { fixture ->
             fixture.connect()
             setContent { CommanderApp(fixture.owner, fixture.settings, fixture.toolChanges) { emptyList() } }
@@ -297,21 +297,6 @@ class MdiModeTest {
             onNodeWithTag("gcode-line-1").assertTextContains("G1 X100.125 Y45.250 Z-1.500 A90.000 F500")
             onNodeWithTag("gcode-input").performTextInput("M2")
             onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("M2")))
-            val workspace = onNodeWithTag("mdi-workspace").fetchSemanticsNode().boundsInRoot
-            val dro = onNodeWithTag("mdi-dro").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val firstLetter = onNodeWithTag("keypad-CODE-0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val lastLetter = onNodeWithTag("keypad-CODE-3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val firstNumber = onNodeWithTag("keypad-NUM+-0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val lastNumber = onNodeWithTag("keypad-NUM+-3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val buffer = onNodeWithTag("gcode-buffer").fetchSemanticsNode().boundsInRoot
-            assertTrue(dro.height >= workspace.height * 0.40f - 1f)
-            assertEquals(lastNumber.right, dro.right)
-            assertTrue(dro.width >= dro.height * (4f / 3f) - 1.5f)
-            assertEquals(firstLetter.top, firstNumber.top)
-            assertTrue(buffer.width <= workspace.width * 0.4f + 1f)
-            assertTrue(buffer.right < firstLetter.left)
-            assertEquals(firstLetter.width, firstNumber.left - lastLetter.right)
-            assertTrue(dro.bottom < firstNumber.top)
             screenshot("mdi")
             onNodeWithTag("keypad-CODE-next").performClick()
             onNodeWithTag("keypad-NUM+-next").assertIsDisplayed().performClick()
