@@ -7,11 +7,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.flow.MutableStateFlow
+import no.grblcommander.desktop.filesystem.TestFile
+import no.grblcommander.desktop.filesystem.TestFolder
 import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.mode.program.Editor
 import no.grblcommander.desktop.mode.program.ProgramTestShell
-import no.grblcommander.desktop.mode.program.TestFile
-import no.grblcommander.desktop.mode.program.TestFolder
 import no.grblcommander.desktop.ui.LocalController
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
