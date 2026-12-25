@@ -6,11 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -33,9 +29,7 @@ internal class Welcome(
     private val controllerRoot: StateFlow<Folder?>,
     private val controller: ComposableController,
 ) : Screen<Unit>(Unit) {
-    private fun newEditor() = Editor(loadNativeRoots, controllerRoot, controller)
-
-    private var editor = newEditor()
+    private val editor = Editor(loadNativeRoots, controllerRoot, controller)
     private var pending by mutableStateOf<File?>(null)
     private var error by mutableStateOf<String?>(null)
 
@@ -58,7 +52,6 @@ internal class Welcome(
             try {
                 editor.load(target)
                 editor.open(this@Welcome)
-                editor = newEditor()
             } catch (failure: Exception) {
                 ensureActive()
                 val detail = failure.localizedMessage?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName

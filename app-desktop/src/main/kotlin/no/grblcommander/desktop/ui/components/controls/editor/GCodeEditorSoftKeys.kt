@@ -3,6 +3,17 @@ package no.grblcommander.desktop.ui.components.controls.editor
 import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 
 class GCodeEditorSoftKeys internal constructor(editor: GCodeEditor) {
+    val selectLines = SoftKeyDefinition(
+        "Select lines", action = editor::toggleSelection,
+        enabled = { !editor.editingLocked && editor.source.isNotEmpty() }, repeatable = false,
+    )
+    val cancelSelection = SoftKeyDefinition(
+        "Cancel selection", action = editor::clearSelection, active = { true }, repeatable = false,
+    )
+    val copy = SoftKeyDefinition(
+        "Copy", action = editor::copyLines,
+        enabled = { editor.copySelection != null && editor.writeClipboard != null }, repeatable = false,
+    )
     val previousLine = SoftKeyDefinition(
         "↑\nPrevious", action = editor::previousLine, enabled = { editor.canSelectPrevious },
     )

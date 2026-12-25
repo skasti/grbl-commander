@@ -18,31 +18,46 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.syntax.LocalSyntax
+import java.awt.datatransfer.StringSelection
 
 /** One-based source positions resolved by the caller. */
 data class GCodeLineDecorations(val executingLine: Int? = null, val sentLine: Int? = null)
 
+private val copyBackground = Color(0xFF40304D)
+private val copyStripe = Color(0xFFE0A4FF)
 private val executionBackground = Color(0xFF20372A)
 private val executionMarker = Color(0xFF93D6A3)
 private val sentMarker = Color(0xFF8BD7FF)
 
 private fun GCodeEditor.handleNavigation(event: KeyEvent): Boolean {
-    if (event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return false
-    val action = when {
+    if (event.isAltPressed || event.isMetaPressed) return false
+    val extend = selecting && event.isShiftPressed && !event.isCtrlPressed
+    val action: () -> Unit = when {
+        extend && event.key == Key.DirectionUp -> ({ moveEndpoint(-1) })
+        extend && event.key == Key.DirectionDown -> ({ moveEndpoint(1) })
+        event.isShiftPressed -> return false
+        selecting && !event.isCtrlPressed && event.key == Key.Escape -> ::clearSelection
+        event.isCtrlPressed && event.key == Key.C && copySelection != null &&
+            (readOnly || input.selection.collapsed) -> ::copyLines
         !event.isCtrlPressed && event.key == Key.DirectionUp -> ::previousLine
         !event.isCtrlPressed && event.key == Key.DirectionDown -> ::nextLine
         event.isCtrlPressed && (event.key == Key.Home || event.key == Key.MoveHome) -> ::firstLine
@@ -60,6 +75,28 @@ fun GCodeEditor.Render(
     filename: String? = null,
 ) = key(this) {
     val focus = remember { FocusRequester() }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    DisposableEffect(clipboard, scope) {
+        writeClipboard = { text ->
+            val selection = checkNotNull(copySelection)
+            scope.launch {
+                if (copySelection !== selection) return@launch
+                try {
+                    clipboard.setClipEntry(ClipEntry(StringSelection(text)))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    copyFinished(selection, success = false)
+                    return@launch
+                }
+                copyFinished(selection, success = true)
+            }
+        }
+        onDispose { writeClipboard = null }
+    }
+    val range = copySelection?.range
+    val window = LocalWindowInfo.current
     val lines = source
     val tokens = highlighting.current(snapshot, filename)
     val theme = LocalSyntax.current.theme
@@ -104,25 +141,33 @@ fun GCodeEditor.Render(
                         drawRect(ShellColors.outline, Offset(width, 0f), Size(1.dp.toPx(), size.height))
                     }
                     .then(if (editable) Modifier else Modifier.focusRequester(focus).focusable())
-                    .pointerInput(this@Render) { detectTapGestures { selectLine(null) } },
+                    .pointerInput(this@Render) {
+                        detectTapGestures { if (selecting) clearSelection() else selectLine(null) }
+                    },
                 state = listState,
             ) {
                 items(lines.size) { index ->
                     val lineNumber = index + 1
                     val editing = selected == lineNumber
+                    val marked = range != null && lineNumber in range
                     val executing = showExecutingLine && decorations.executingLine == lineNumber
                     val sent = showSentLine && decorations.sentLine == lineNumber
                     val background = when {
                         editing -> MaterialTheme.colorScheme.secondaryContainer
                         executing -> executionBackground
+                        marked -> copyBackground
                         else -> Color.Transparent
                     }
                     Row(
                         Modifier.fillMaxWidth()
                             .selectable(selected = editing) {
-                                selectLine(if (editing) null else lineNumber)
+                                val shiftClick = !editingLocked && window.keyboardModifiers.isShiftPressed
+                                if (selecting || (shiftClick && selectedLine != null)) {
+                                    markLine(lineNumber, fromEditLine = shiftClick)
+                                } else selectLine(if (editing) null else lineNumber)
                                 focus.requestFocus()
                             }
+                            .semantics { if (marked) stateDescription = "Selected for copy" }
                             .testTag("gcode-line-$lineNumber"),
                     ) {
                         Row(Modifier.width(gutterWidth).padding(start = inset, top = inset, bottom = inset)) {
@@ -144,7 +189,10 @@ fun GCodeEditor.Render(
                         val line = lines[index]
                         Text(
                             displayLine(line, autoFormat, tokens?.get(index), theme),
-                            Modifier.weight(1f).padding(start = 1.dp).background(background).padding(inset),
+                            Modifier.weight(1f).padding(start = 1.dp).background(background)
+                                .drawBehind {
+                                    if (marked) drawRect(copyStripe, size = Size(3.dp.toPx(), size.height))
+                                }.padding(inset),
                             style = codeStyle, color = ShellColors.text,
                         )
                     }
@@ -163,19 +211,23 @@ fun GCodeEditor.Render(
                 )
             }
         }
+        if (copySelection?.failed == true) {
+            Text("Could not copy to clipboard. Try again.", color = MaterialTheme.colorScheme.error)
+        }
         if (!editable) {
-            LaunchedEffect(Unit) {
+            LaunchedEffect(selecting) {
                 withFrameNanos { }
                 focus.requestFocus()
             }
         } else {
-            LaunchedEffect(selected, lines.size, keypadFocusRequest) {
+            LaunchedEffect(selected, lines.size, keypadFocusRequest, selecting) {
                 // Let the text field lay out its updated draft before starting a focus session.
                 withFrameNanos { }
                 focus.requestFocus()
             }
+            val draft = input
             OutlinedTextField(
-                value = input,
+                value = draft,
                 onValueChange = ::edit,
                 singleLine = true,
                 label = { Text(selected?.let { "Edit line $it" } ?: "New line") },
@@ -184,6 +236,12 @@ fun GCodeEditor.Render(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { commit() }),
                 modifier = Modifier.fillMaxWidth().testTag("gcode-input").focusRequester(focus)
+                    .onFocusChanged { focusState ->
+                        // Compose collapses the selection when a row or softkey takes focus.
+                        if (!focusState.isFocused && !draft.selection.collapsed && input.selection.collapsed &&
+                            selectedLine == selected && input.text == draft.text
+                        ) edit(draft)
+                    }
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.Backspace) {
                             return@onPreviewKeyEvent event.type == KeyEventType.KeyDown && deleteEmptyLine()

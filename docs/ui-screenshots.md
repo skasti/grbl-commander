@@ -49,7 +49,7 @@ when changing visible UI.
 | `program-line-cleared`, `program-line-deleted` | Enter preserves a blank first row and selects the next row. Backspace removes the blank row and selects the remaining row. |
 | `program-insert`, `program-destination`, `program-filename` | Untitled insertion, destination folder and filename for first save |
 | `program-presentation` | Presentation Options with all four display toggles off |
-| `program-editor-running` | Program streaming a modified buffer with editing and replacement locked |
+| `program-editor-running` | Program streaming a modified buffer with editing, replacement and F8 Edit tools disabled |
 | `program-editor-confirm`, `program-editor-save-error` | Unsaved changes dialog and failed save retaining edits |
 | `terminal` | Util Terminal with the first letter and number pages |
 | `terminal-page-2` | Both second pages with a focused command draft |
@@ -60,10 +60,13 @@ when changing visible UI.
 | `mdi` | New-line draft and long formatted MDI line with live work and machine readings, selected G55 and first keypad pages |
 | `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings with a stale header, and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
-| `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
+| `program-edit-tools` | F8 Edit tools with Select lines available and Copy disabled before selection |
+| `program-copy-failed` | Clipboard write failure with the read-only range still selected and F2 available for retry |
+| `program-copy-lines`, `program-copy-during-mdi` | Copy range across an edit target and in a read-only file while MDI owns the active operation |
+| `mdi-running` | MDI with Edit tools disabled, machine controls visible and execution, last sent and edit selection on separate rows |
 | `mdi-running-display-on`, `mdi-running-display-off` | Highlighted MDI source with selected and executing rows and all four display toggles on and off |
 | `mdi-cycle-start-unavailable`, `mdi-cycle-start-paused-running`, `mdi-cycle-start-paused-idle` | Cycle Start rejection during Hold:1 and paused dispatch during Run and Idle |
-| `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
+| `mdi-held` | Controller Hold with Cycle Start available and Edit tools disabled |
 | `mdi-rejected` | Controller rejection identifying the failed MDI line, with Cycle Start available for retry |
 | `mdi-start-blocked` | Idle controller with Cycle Start blocked by a required reset |
 | `dro-extra-axis` | MDI with a confirmed fourth work coordinate available for editing |

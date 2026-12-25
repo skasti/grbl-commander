@@ -5,13 +5,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import java.util.*
-import kotlin.concurrent.schedule
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -21,6 +14,13 @@ import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.ScreenshotCheckpoint
 import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import java.util.*
+import kotlin.concurrent.schedule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
@@ -403,6 +403,12 @@ class MdiModeTest {
             highlightedLine(3)
             highlightedLine(6)
             screenshot("mdi-running")
+            val tools = onNodeWithTag("softkey-F8")
+            tools.assert(hasText("Edit tools")).assertIsNotEnabled().assertIsNotSelected()
+            buffer.performKeyInput { pressKey(Key.F8) }
+            tools.assertIsNotSelected()
+            onNodeWithTag("softkey-F2").assertTextContains("Feed Hold", substring = true).assertIsEnabled()
+            onNodeWithTag("gcode-line-6").assertIsSelected()
 
             onNodeWithTag("softkey-R8").performClick().assertIsSelected()
             val followKey = onNodeWithTag("softkey-R1").assertIsSelected()
@@ -445,6 +451,7 @@ class MdiModeTest {
             start.assertTextContains("Cycle Start", substring = true).assertIsEnabled()
             onNodeWithText("Held · Executing line 3", substring = true).assertExists()
             input.assertDoesNotExist()
+            tools.assertIsNotEnabled()
             screenshot("mdi-held")
             start.performClick()
             assertEquals("~", fixture.nextCommand())
@@ -464,6 +471,7 @@ class MdiModeTest {
             start.assertIsNotEnabled()
             fixture.report("<Idle>")
             waitUntilExactlyOneExists(hasText("Completed"), timeoutMillis = 5_000)
+            tools.assertIsEnabled().assertIsNotSelected()
             val finalSent = hasTestTag("gcode-sent-line") and hasAnyAncestor(hasTestTag("gcode-line-8"))
             onNode(finalSent, useUnmergedTree = true).assertTextEquals("↳")
             onNodeWithTag("gcode-line-6").assertIsSelected()
@@ -502,6 +510,7 @@ class MdiModeTest {
             fixture.report("<Idle>")
             waitUntilExactlyOneExists(hasTestTag("softkey-F1") and hasText("Cycle Start", substring = true) and isEnabled(), timeoutMillis = 5_000)
             assertTrue(fixture.transport.drainWrites().all { it == "?" })
+            onNodeWithTag("softkey-F8").assertIsNotEnabled()
             screenshot("mdi-cycle-start-paused-idle")
 
             start.performClick()
@@ -541,6 +550,7 @@ class MdiModeTest {
             onNodeWithTag("softkey-F7").assertTextContains("Abort", substring = true).assertIsEnabled()
             onNodeWithTag("softkey-R1").assertIsNotEnabled()
             onNode(hasText("MDI") and hasClickAction()).assertIsNotEnabled()
+            onNodeWithTag("softkey-F8").assertIsNotEnabled()
             screenshot("manual-tool-change")
             onNode(ready).performKeyInput { pressKey(Key.F1) }
             assertEquals("~", fixture.nextCommand())

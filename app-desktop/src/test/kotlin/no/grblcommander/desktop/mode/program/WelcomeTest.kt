@@ -7,12 +7,8 @@ import kotlinx.coroutines.runBlocking
 import no.grblcommander.desktop.filesystem.TestFile
 import no.grblcommander.desktop.filesystem.TestFolder
 import no.grblcommander.desktop.mode.ControllerFixture
-import no.grblcommander.desktop.ui.CommanderApp
-import no.grblcommander.desktop.ui.LocalController
-import no.grblcommander.desktop.ui.awaitTag
-import no.grblcommander.desktop.ui.awaitText
+import no.grblcommander.desktop.ui.*
 import no.grblcommander.desktop.ui.navigation.ScreenStack
-import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import java.io.IOException
 import kotlin.test.Test
 
@@ -88,8 +84,12 @@ class WelcomeTest {
             openProgram("ok.nc")
             awaitText("ok.nc")
             onNodeWithTag("gcode-input").assertDoesNotExist()
-            onNodeWithTag("softkey-F8").performClick()
-            splash.assertIsDisplayed()
+            val tools = onNodeWithTag("softkey-F8").assert(hasText("Edit tools"))
+            tools.performClick().assertIsSelected()
+            onNodeWithTag("softkey-F1").assert(hasText("Select lines"))
+            tools.performClick().assertIsNotSelected()
+            awaitText("ok.nc")
+            splash.assertDoesNotExist()
         }
     }
 }

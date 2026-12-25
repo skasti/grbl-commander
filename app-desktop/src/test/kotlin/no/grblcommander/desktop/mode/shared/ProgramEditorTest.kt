@@ -3,16 +3,19 @@ package no.grblcommander.desktop.mode.shared
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.grblcommander.desktop.filesystem.TestFile
 import no.grblcommander.desktop.filesystem.TestFolder
 import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.mode.mdi.MdiMode
 import no.grblcommander.desktop.mode.program.Editor
 import no.grblcommander.desktop.mode.program.ProgramTestShell
 import no.grblcommander.desktop.ui.LocalController
@@ -23,6 +26,12 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ProgramEditorTest {
@@ -115,6 +124,138 @@ class ProgramEditorTest {
             onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
             highlightedLine(5003)
             screenshot("program-editor-edit")
+            line.performClick().assertIsSelected()
+            input.performTextReplacement("G1X5003Y30F500")
+            input.performTextInputSelection(TextRange(7, 10))
+            val tools = onNodeWithTag("softkey-F8")
+            tools.assert(hasText("Edit tools")).performClick().assertIsSelected()
+            val select = onNodeWithTag("softkey-F1").assert(hasText("Select lines"))
+            val copy = onNodeWithTag("softkey-F2").assert(hasText("Copy"))
+            for (slot in 3..7) onNodeWithTag("softkey-F$slot").assertIsNotEnabled()
+            screenshot("program-edit-tools")
+            select.performClick().assertIsSelected()
+            copy.assertIsNotEnabled()
+            onNodeWithTag("gcode-line-5001").performClick()
+            onNodeWithTag("gcode-line-5004").performClick()
+            copy.assertIsEnabled()
+            line.assertIsSelected()
+            input.assertTextContains("G1X5003Y30F500")
+            input.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(7, 10)))
+            screenshot("program-copy-lines")
+            select.performClick().assertIsNotSelected()
+            copy.assertIsNotEnabled()
+            line.assertIsSelected()
+            onNodeWithTag("gcode-buffer").performScrollToIndex(0)
+            select.performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            onNodeWithTag("gcode-buffer").performScrollToIndex(9999)
+            onNodeWithTag("gcode-line-10000").performClick()
+            copy.assertTextContains("Copy\n(10000)")
+            onNodeWithTag("gcode-line-9999").assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected for copy"),
+            )
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
+            tools.performClick().assertIsNotSelected()
+            onNodeWithTag("softkey-R8").assertIsSelected()
+            select.assertTextContains("Cycle Start", substring = true)
+            copy.assertTextContains("Feed Hold", substring = true)
+            tools.performClick()
+            select.assert(hasText("Select lines"))
+            copy.assertIsNotEnabled()
+            input.assertTextContains("G1X5003Y30F500")
+        }
+    }
+
+    @Test
+    fun readOnlyProgramCanCopyWhileMdiOwnsTheOperation() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            fixture.connect()
+            val clipboard = ProgramClipboard()
+            val file = Editor({ emptyList() }, MutableStateFlow(null), fixture.controller)
+            file.load(TestFile("plate.nc", TestFolder("Jobs"), "G90\nG1X5"))
+            val program = ScreenStack(file)
+            val mdi = ScreenStack(MdiMode(fixture.controller))
+            var active by mutableStateOf(mdi)
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.controller, LocalClipboard provides clipboard) {
+                    ProgramTestShell(active, listOf(mdi, program), ShellState("Program", "Simulated controller", "CONNECTED"))
+                }
+            }
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("G21")
+            input.performKeyInput { pressKey(Key.Enter) }
+            val tools = onNodeWithTag("softkey-F8")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-F1").performClick()
+            tools.assertIsNotEnabled()
+            runOnIdle { active = program }
+            onNodeWithTag("softkey-R7").assertIsNotEnabled()
+            tools.assertIsEnabled().performClick()
+            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            onNodeWithTag("gcode-line-2").performClick()
+            val copy = onNodeWithTag("softkey-F2").assertTextContains("Copy\n(2)").assertIsEnabled()
+            highlightedLine(2)
+            screenshot("program-copy-during-mdi")
+            copy.performClick().assertIsNotEnabled()
+            assertEquals("G90\nG1X5", clipboard.nativeClipboard.getData(DataFlavor.stringFlavor))
+            runOnIdle { active = mdi }
+            tools.assertIsNotEnabled().assertIsNotSelected()
+            onNodeWithTag("softkey-F2").assertTextContains("Feed Hold", substring = true)
+        }
+    }
+
+    private class ProgramClipboard(private val beforeWrite: suspend () -> Unit = {}) : Clipboard {
+        override val nativeClipboard = java.awt.datatransfer.Clipboard("Program test").apply {
+            setContents(StringSelection("M30"), null)
+        }
+        override suspend fun getClipEntry() = nativeClipboard.getContents(null)?.let(::ClipEntry)
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+            beforeWrite()
+            nativeClipboard.setContents(clipEntry?.nativeClipEntry as Transferable, null)
+        }
+    }
+
+    @Test
+    fun busyClipboardKeepsReadOnlySelectionForRetry() = runAtScreenshotSizes { screenshot ->
+        val retry = CompletableDeferred<Unit>()
+        var busy = true
+        val clipboard = ProgramClipboard {
+            if (busy) throw IllegalStateException("Clipboard busy")
+            retry.await()
+        }
+        ControllerFixture().use { fixture ->
+            val root = TestFolder("Jobs")
+            val editor = Editor({ emptyList() }, MutableStateFlow(root), fixture.controller)
+            editor.load(TestFile("plate.nc", root, "G90\nG1X5"))
+            val stack = ScreenStack(editor)
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.controller, LocalClipboard provides clipboard) {
+                    ProgramTestShell(stack)
+                }
+            }
+            onNodeWithTag("softkey-F8").performClick()
+            val select = onNodeWithTag("softkey-F1")
+            val copy = onNodeWithTag("softkey-F2")
+            select.performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            onNodeWithTag("gcode-line-2").performClick()
+            copy.performClick()
+            val failure = onNodeWithText("Could not copy to clipboard. Try again.")
+            failure.assertIsDisplayed()
+            assertEquals("M30", clipboard.nativeClipboard.getData(DataFlavor.stringFlavor))
+            copy.assertIsEnabled().assertTextContains("Copy\n(2)")
+            highlightedLine(2)
+            screenshot("program-copy-failed")
+
+            runOnIdle { busy = false }
+            copy.performClick()
+            select.assertIsSelected()
+            runOnIdle { retry.complete(Unit) }
+            failure.assertDoesNotExist()
+            select.assertIsNotSelected()
+            copy.assertIsNotEnabled()
+            assertEquals("G90\nG1X5", clipboard.nativeClipboard.getData(DataFlavor.stringFlavor))
         }
     }
 

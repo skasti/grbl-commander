@@ -1,7 +1,9 @@
 package no.grblcommander.desktop.mode.shared
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -11,18 +13,12 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.appendVolatileContent
-import no.grblcommander.desktop.ui.components.controls.DigitalReadout
-import no.grblcommander.desktop.ui.components.controls.KeyCluster
-import no.grblcommander.desktop.ui.components.controls.KeyClusterState
-import no.grblcommander.desktop.ui.components.controls.Keymaps
-import no.grblcommander.desktop.ui.components.controls.digitalReadoutHeight
-import no.grblcommander.desktop.ui.components.controls.digitalReadoutWidth
+import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
@@ -33,6 +29,7 @@ import no.grblcommander.desktop.ui.volatileContent
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import java.time.Instant
 
 internal abstract class ProgramEditor(
     private val controller: ComposableController,
@@ -40,8 +37,7 @@ internal abstract class ProgramEditor(
 ) : Screen<Unit>(Unit) {
     protected val editor = GCodeEditor()
     protected abstract val commandSource: CommandSource?
-    protected var running by mutableStateOf(false)
-        private set
+    protected val running get() = editor.editingLocked
 
     protected fun replaceSource(lines: List<String>) {
         editor.replaceSource(lines)
@@ -58,16 +54,16 @@ internal abstract class ProgramEditor(
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
     protected open val programKeys: Map<RightSoftKeySlot, SoftKeyDefinition> = emptyMap()
-    private val pages by lazy {
+    private val rightPages by lazy {
         SoftKeyPages(
             listOf(editor.rightKeys + programKeys, editor.presentationKeys),
             RightSoftKeySlot.R8,
             nextLabel = "💄\nPresentation Options",
         )
     }
-    override val rightKeys get() = pages.keys
+    override val rightKeys get() = rightPages.keys
 
-    override val bottomKeys = mapOf(
+    private val operationKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),
@@ -76,6 +72,40 @@ internal abstract class ProgramEditor(
         BottomSoftKeySlot.F6 to controller.unlock.softKey(),
         BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
+
+    private val bottomPages = SoftKeyPages(
+        listOf(operationKeys, mapOf(
+            BottomSoftKeySlot.F1 to editor.softKeys.selectLines,
+            BottomSoftKeySlot.F2 to editor.softKeys.copy,
+        )),
+        BottomSoftKeySlot.F8,
+        nextLabel = "Edit tools",
+    )
+
+    override val bottomKeys by derivedStateOf {
+        val keys = bottomPages.keys.definitions()
+        if (bottomPages.pageIndex == 1 && editor.selecting) {
+            keys[BottomSoftKeySlot.F1] = editor.softKeys.cancelSelection
+            editor.copySelection?.range?.let { range ->
+                keys[BottomSoftKeySlot.F2] = editor.softKeys.copy.copy(label = "Copy\n(${range.last - range.first + 1})")
+            }
+        }
+        keys[BottomSoftKeySlot.F8] = keys.getValue(BottomSoftKeySlot.F8).copy(
+            enabled = { !running }, action = ::toggleEditTools,
+        )
+        keys
+    }
+
+    private fun toggleEditTools() {
+        if (running) return
+        if (bottomPages.pageIndex == 1) editor.clearSelection()
+        bottomPages.next()
+    }
+
+    private fun updateEditorAccess(readOnly: Boolean, editingLocked: Boolean) {
+        editor.updateAccess(readOnly, editingLocked)
+        if (editingLocked && bottomPages.pageIndex != 0) bottomPages.next()
+    }
 
     private val requestsRealtimeCycleStart get() =
         dispatchPaused || connectionState.inState(ControllerStateType.HOLD)
@@ -111,8 +141,7 @@ internal abstract class ProgramEditor(
             val run = GCodeOperation(editor.source, commandSource ?: return)
             controller.run(run)
             operation = run
-            running = controller.activeOperation.value === run
-            if (running) editor.readOnly = true
+            if (controller.activeOperation.value === run) updateEditorAccess(editor.readOnly, editingLocked = true)
         } catch (failure: Exception) {
             startError = failure.message ?: "Unable to start program"
         }
@@ -132,13 +161,16 @@ internal abstract class ProgramEditor(
         val run = operation
         val progress = run?.progress?.collectAsState(context = Dispatchers.Main)?.value
         val editingLocked = run != null && active === run
+        // Shift+click can start a range directly from the machine controls.
+        LaunchedEffect(editor.selecting) {
+            if (editor.selecting && bottomPages.pageIndex == 0) toggleEditTools()
+        }
         SideEffect {
             connectionState = currentConnection
             fresh = statusFresh
             busy = active != null
             dispatchPaused = editingLocked && progress?.dispatchPaused == true
-            running = editingLocked
-            editor.readOnly = readOnly || editingLocked
+            updateEditorAccess(readOnly, editingLocked)
         }
         val executingLine = progress?.executing?.takeIf { editingLocked && statusFresh && controller.activeOperation.value === run }
         val sentLine = progress?.sent?.takeIf { line ->
