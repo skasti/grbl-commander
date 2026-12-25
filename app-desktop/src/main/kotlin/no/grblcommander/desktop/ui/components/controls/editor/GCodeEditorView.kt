@@ -23,14 +23,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -100,7 +95,7 @@ fun GCodeEditor.Render(
         onDispose { writeClipboard = null }
     }
     val range = copySelection?.range
-    var shiftClick by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current
     val lines = source
     val tokens = highlighting.current(snapshot, filename)
     val theme = LocalSyntax.current.theme
@@ -146,14 +141,6 @@ fun GCodeEditor.Render(
                     }
                     .then(if (editable) Modifier else Modifier.focusRequester(focus).focusable())
                     .pointerInput(this@Render) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.type == PointerEventType.Press) shiftClick = event.keyboardModifiers.isShiftPressed
-                            }
-                        }
-                    }
-                    .pointerInput(this@Render) {
                         detectTapGestures { if (selecting) clearSelection() else selectLine(null) }
                     },
                 state = listState,
@@ -173,6 +160,7 @@ fun GCodeEditor.Render(
                     Row(
                         Modifier.fillMaxWidth()
                             .selectable(selected = editing) {
+                                val shiftClick = window.keyboardModifiers.isShiftPressed
                                 if (selecting || (shiftClick && selectedLine != null)) {
                                     markLine(lineNumber, fromEditLine = shiftClick)
                                 } else selectLine(if (editing) null else lineNumber)

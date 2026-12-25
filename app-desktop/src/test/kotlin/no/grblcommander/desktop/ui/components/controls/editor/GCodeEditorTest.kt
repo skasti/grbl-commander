@@ -9,10 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -103,6 +101,34 @@ class GCodeEditorTest {
             }
         }
         block(editor)
+    }
+
+    @Test
+    fun shiftClickDoesNotAffectRowActivationAfterCancellation() = runComposeUiTest {
+        val editor = GCodeEditor(listOf("G90", "G1X5", "M30"))
+        var shift = false
+        setContent {
+            val window = object : WindowInfo by LocalWindowInfo.current {
+                override val keyboardModifiers get() = PointerKeyboardModifiers(isShiftPressed = shift)
+            }
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                MaterialTheme { editor.Render(Modifier.requiredSize(400.dp, 320.dp)) }
+            }
+        }
+        onNodeWithTag("gcode-line-1").performClick()
+        runOnIdle { shift = true }
+        onNodeWithTag("gcode-line-3").performMouseInput { click() }
+        runOnIdle {
+            assertEquals("G90\nG1X5\nM30", editor.selectedSourceText())
+            shift = false
+        }
+        onNodeWithTag("gcode-input").performKeyInput { pressKey(Key.Escape) }
+        runOnIdle { assertFalse(editor.selecting) }
+        onNodeWithTag("gcode-line-2").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        runOnIdle {
+            assertFalse(editor.selecting)
+            assertEquals(2, editor.selectedLine)
+        }
     }
 
     @Test
