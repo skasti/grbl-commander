@@ -6,9 +6,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.grblcommander.desktop.filesystem.TestFile
 import no.grblcommander.desktop.filesystem.TestFolder
@@ -23,6 +20,9 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ProgramEditorTest {
@@ -115,6 +115,33 @@ class ProgramEditorTest {
             onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
             highlightedLine(5003)
             screenshot("program-editor-edit")
+            line.performClick().assertIsSelected()
+            input.performTextReplacement("G1X5003Y30F500")
+            input.performTextInputSelection(TextRange(7, 10))
+            val select = onNodeWithTag("softkey-F3")
+            val copy = onNodeWithTag("softkey-F4")
+            select.performClick().assertIsSelected()
+            copy.assertIsNotEnabled()
+            onNodeWithTag("gcode-line-5001").performClick()
+            onNodeWithTag("gcode-line-5004").performClick()
+            copy.assertIsEnabled()
+            line.assertIsSelected()
+            input.assertTextContains("G1X5003Y30F500")
+            input.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(7, 10)))
+            screenshot("program-copy-lines")
+            select.performClick().assertIsNotSelected()
+            copy.assertIsNotEnabled()
+            line.assertIsSelected()
+            onNodeWithTag("gcode-buffer").performScrollToIndex(0)
+            select.performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            onNodeWithTag("gcode-buffer").performScrollToIndex(9999)
+            onNodeWithTag("gcode-line-10000").performClick()
+            copy.assertTextContains("Copy\n(10000)")
+            onNodeWithTag("gcode-line-9999").assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected for copy"),
+            )
+            select.performClick()
         }
     }
 

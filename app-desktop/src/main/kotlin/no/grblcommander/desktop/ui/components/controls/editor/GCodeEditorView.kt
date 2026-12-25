@@ -17,8 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -158,7 +158,6 @@ fun GCodeEditor.Render(
                     }
                     Row(
                         Modifier.fillMaxWidth()
-                            .focusProperties { canFocus = !selecting && !shiftClick }
                             .selectable(selected = editing) {
                                 if (selecting || (shiftClick && selectedLine != null)) {
                                     markLine(lineNumber, fromEditLine = shiftClick)
@@ -220,8 +219,9 @@ fun GCodeEditor.Render(
                 withFrameNanos { }
                 focus.requestFocus()
             }
+            val draft = input
             OutlinedTextField(
-                value = input,
+                value = draft,
                 onValueChange = ::edit,
                 singleLine = true,
                 label = { Text(selected?.let { "Edit line $it" } ?: "New line") },
@@ -230,6 +230,12 @@ fun GCodeEditor.Render(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { commit() }),
                 modifier = Modifier.fillMaxWidth().testTag("gcode-input").focusRequester(focus)
+                    .onFocusChanged { focusState ->
+                        // Compose collapses the selection when a row or softkey takes focus.
+                        if (!focusState.isFocused && !draft.selection.collapsed && input.selection.collapsed &&
+                            selectedLine == selected && input.text == draft.text
+                        ) edit(draft)
+                    }
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.Backspace) {
                             return@onPreviewKeyEvent event.type == KeyEventType.KeyDown && deleteEmptyLine()
