@@ -317,6 +317,7 @@ class MdiModeTest {
             onNodeWithTag("gcode-line-$lastLine").assertIsDisplayed().assertIsSelected()
             onNodeWithTag("gcode-input").performTextReplacement("M30")
             onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
+            highlightedLine(lastLine)
             screenshot("mdi-page-2")
             onNodeWithTag("keypad-NUM+-15").performClick()
             onNodeWithTag("gcode-line-$lastLine").assertTextContains("M30").assertIsNotSelected()
@@ -483,6 +484,7 @@ class MdiModeTest {
             fixture.transport.autoStatus = false
             saveLine("N10 G1 X1")
             saveLine("N20 G1 X2")
+            highlightedLine(2)
             val start = onNodeWithTag("softkey-F1")
             start.assertTextContains("Cycle Start", substring = true).performClick()
             assertEquals("N10 G1 X1\n", fixture.nextCommand())
@@ -692,6 +694,7 @@ class MdiModeTest {
             openMdi(fixture)
             saveLine("N70 G0 X1")
             saveLine("N90 G0 X2")
+            highlightedLine(2)
             val start = onNodeWithTag("softkey-F1")
             // Keep the rejection capture free of transient pointer indication on F1.
             start.assertIsEnabled().performKeyInput { pressKey(Key.F1) }
@@ -730,6 +733,7 @@ class MdiModeTest {
         ControllerFixture().use { fixture ->
             openMdi(fixture)
             saveLine("G0 X1")
+            highlightedLine(1)
             val start = onNodeWithTag("softkey-F1")
             start.assertIsEnabled()
             fixture.receive("error:20")

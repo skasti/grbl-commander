@@ -109,6 +109,11 @@ Compose screenshot checkpoints for the affected UI as part of the same work.
   Standalone diagnostic images, such as the MPG test fixture, can use
   `runAtDiagnosticScreenshotSize` to capture once at 1680×1050. This does not
   replace the two-resolution checks for the app layout.
+- For [highlighted editor source](gcode-editor.md#displaying-highlighted-source),
+  wait with `highlightedLine(number)` on a visible nonempty row after loading
+  or editing the source and before the first capture. Do this before opening
+  an overlay that hides the row. One row suffices because the editor publishes
+  the whole index together. Empty buffers and plain text need no such wait.
 - Keep functional assertions for individual controls and their interactions.
   Grouping controls into fewer screenshots does not reduce behavioral test
   coverage, and screenshots do not replace assertions.

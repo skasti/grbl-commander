@@ -14,6 +14,7 @@ import no.grblcommander.desktop.ui.LabelScreen
 import no.grblcommander.desktop.ui.LocalController
 import no.grblcommander.desktop.ui.awaitTag
 import no.grblcommander.desktop.ui.awaitText
+import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
@@ -81,6 +82,7 @@ class EditorTest {
             awaitText("valid.nc")
             onNodeWithTag("gcode-line-2").assertTextContains("G0 X0")
             onNodeWithTag("softkey-R7").assertIsNotEnabled()
+            highlightedLine(2)
             screenshot("program-editor")
             onNodeWithTag("softkey-R4").performClick()
 
@@ -195,6 +197,7 @@ class EditorTest {
             edit.performClick()
             onNodeWithText("G55").assertIsEnabled()
             replaceLastLine("N10 G91")
+            highlightedLine(1)
             val input = onNodeWithTag("gcode-input")
             input.performTextReplacement("G90")
             start.assertIsEnabled().performClick()
@@ -263,6 +266,7 @@ class EditorTest {
             val back = onNodeWithTag("softkey-F8")
             edit.performClick()
             replaceLastLine("G1X5")
+            highlightedLine(1)
             back.performClick()
             awaitText("Unsaved changes")
             screenshot("program-editor-confirm")
@@ -312,6 +316,7 @@ class EditorTest {
             input.performTextReplacement("M2")
             onNodeWithTag("keypad-NUM+-15").performClick()
             input.performTextReplacement("draft")
+            highlightedLine(2)
             val confirm = onNodeWithTag("softkey-F1")
             val back = onNodeWithTag("softkey-F8")
             val save = onNodeWithTag("softkey-R2")
