@@ -45,7 +45,7 @@ when changing visible UI.
 | `virtual-mpg-replay-collage` | Single-size MPG diagnostic showing the eight replay paths and measured tick events |
 | `program-explorer`, `program-explorer-native`, `program-explorer-loading`, `program-explorer-unavailable` | Expanded multi-source explorer with a file selected, native file metadata, pending listing, and folder access failure |
 | `program-editor`, `program-editor-read-error` | A wrapped comment in a read-only file, then a failed read retaining the selected row |
-| `program-editor-view`, `program-editor-edit` | Writable program with Edit, Follow, Format, Executing and Sent off, then all on with modified source and second keypad pages |
+| `program-editor-view`, `program-editor-edit` | Writable program with comments, O-word control flow, a selected compact move and Edit, Follow, Format, Executing and Sent off, then all on with modified source and second keypad pages |
 | `program-line-cleared`, `program-line-deleted` | Enter preserves a blank first row and selects the next row. Backspace removes the blank row and selects the remaining row. |
 | `program-insert`, `program-destination`, `program-filename` | Untitled insertion, destination folder and filename for first save |
 | `program-presentation` | Presentation Options with all four display toggles off |
@@ -61,7 +61,7 @@ when changing visible UI.
 | `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings with a stale header, and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
-| `mdi-running-display-on`, `mdi-running-display-off` | Running MDI program with all four display toggles on and off |
+| `mdi-running-display-on`, `mdi-running-display-off` | Highlighted MDI source with selected and executing rows and all four display toggles on and off |
 | `mdi-cycle-start-unavailable`, `mdi-cycle-start-paused-running`, `mdi-cycle-start-paused-idle` | Cycle Start rejection during Hold:1 and paused dispatch during Run and Idle |
 | `mdi-held` | Controller Hold with Cycle Start available and an unknown active line |
 | `mdi-rejected` | Controller rejection identifying the failed MDI line, with Cycle Start available for retry |

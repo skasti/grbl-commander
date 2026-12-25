@@ -6,6 +6,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.grblcommander.desktop.filesystem.TestFile
 import no.grblcommander.desktop.filesystem.TestFolder
@@ -13,15 +16,13 @@ import no.grblcommander.desktop.mode.ControllerFixture
 import no.grblcommander.desktop.mode.program.Editor
 import no.grblcommander.desktop.mode.program.ProgramTestShell
 import no.grblcommander.desktop.ui.LocalController
+import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ProgramEditorTest {
@@ -42,7 +43,14 @@ class ProgramEditorTest {
         ControllerFixture().use { fixture ->
             val root = TestFolder("Jobs", writable = true)
             val editor = Editor({ emptyList() }, MutableStateFlow(root), fixture.controller)
-            val source = (1..10_000).joinToString("\n") { "G1X${it}Y20F500" }
+            val source = (1..10_000).joinToString("\n") {
+                when (it) {
+                    5001 -> "(Finishing pass)"
+                    5002 -> "o51 if [#<depth> LT 0]"
+                    5004 -> "o51 endif ; done"
+                    else -> "G1X${it}Y20F500"
+                }
+            }
             editor.load(TestFile("plate.nc", root, source, writable = true))
             val program = ScreenStack(editor)
             val other = ScreenStack(object : Screen<Unit>(Unit) {
@@ -74,6 +82,7 @@ class ProgramEditorTest {
             onNodeWithTag("softkey-R6").performClick().assertIsNotSelected()
             onNodeWithTag("softkey-R7").performClick().assertIsNotSelected()
             onNodeWithTag("softkey-R1").assertIsSelected().performClick().assertIsNotSelected()
+            highlightedLine(5003)
             screenshot("program-presentation")
             runOnIdle { active = other }
             onNodeWithText("Other mode").assertExists()
@@ -104,6 +113,7 @@ class ProgramEditorTest {
             onNodeWithTag("softkey-R6").performClick().assertIsSelected()
             onNodeWithTag("softkey-R7").performClick().assertIsSelected()
             onNodeWithTag("softkey-R8").performClick().assertIsNotSelected()
+            highlightedLine(5003)
             screenshot("program-editor-edit")
         }
     }
@@ -122,6 +132,7 @@ class ProgramEditorTest {
             onNodeWithTag("softkey-R4").performClick()
             onNodeWithTag("softkey-R6").performClick()
             input.performTextReplacement("G90")
+            highlightedLine(2)
             screenshot("program-insert")
             onNodeWithTag("keypad-NUM+-15").performClick()
             onNodeWithTag("gcode-line-1").performClick()
@@ -129,11 +140,13 @@ class ProgramEditorTest {
             onNodeWithTag("keypad-NUM+-15").performClick()
             onNodeWithTag("gcode-line-2").assertIsSelected()
             input.assertTextContains("M2")
+            highlightedLine(2)
             screenshot("program-line-cleared")
             onNodeWithTag("softkey-R4").performClick()
             onNodeWithTag("keypad-NUM+-3").performClick()
             onNodeWithTag("gcode-line-1").assertIsSelected()
             input.assertTextContains("M2")
+            highlightedLine(1)
             screenshot("program-line-deleted")
         }
     }

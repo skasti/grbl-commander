@@ -3,7 +3,6 @@ package no.grblcommander.desktop.ui.components.controls.editor
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -11,6 +10,8 @@ import kotlinx.collections.immutable.toPersistentList
 import no.grblcommander.desktop.ui.components.controls.KeypadAction
 import no.grblcommander.desktop.ui.components.controls.editWithKeypad
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
+import no.grblcommander.desktop.ui.syntax.SourceHighlighting
+import no.grblcommander.desktop.ui.syntax.SourceSnapshot
 import no.grblcommander.machine.protocol.GrblProtocol
 
 /**
@@ -24,7 +25,10 @@ class GCodeEditor(
     private val validate: (String) -> String? = Companion::validateGrblLine,
 ) {
     // Compare snapshot identities so edits deep in the list skip a full prefix comparison.
-    private var lines by mutableStateOf(initialSource.toPersistentList(), referentialEqualityPolicy())
+    internal var snapshot by mutableStateOf(SourceSnapshot(initialSource.toPersistentList()))
+        private set
+    internal val highlighting = SourceHighlighting()
+    private val lines get() = snapshot.lines
 
     /** Observable immutable snapshot. Reading it is constant time. */
     val source: List<String> get() = lines
@@ -69,7 +73,7 @@ class GCodeEditor(
 
     /** Loads source from the first row and clears the row selection, draft and validation feedback. */
     fun replaceSource(source: List<String>) {
-        lines = source.toPersistentList()
+        snapshot = SourceSnapshot(source.toPersistentList())
         selectedLine = null
         newLineDraft = TextFieldValue()
         updateDraft(TextFieldValue())
@@ -133,7 +137,7 @@ class GCodeEditor(
     internal fun deleteEmptyLine(): Boolean {
         val line = selectedLine ?: return false
         if (readOnly || input.text.isNotEmpty()) return false
-        lines = lines.builder().apply { removeAt(line - 1) }.build()
+        snapshot = snapshot.changed(line - 1, lines.builder().apply { removeAt(line - 1) }.build())
         val next = if (lines.isEmpty()) null else (line - 1).coerceAtLeast(1)
         // Deleting the first row changes its contents without changing its number.
         loadLine(next)
@@ -144,7 +148,7 @@ class GCodeEditor(
     fun insertAbove() {
         val index = selectedLine?.minus(1) ?: return
         if (readOnly) return
-        lines = lines.addingAt(index, "")
+        snapshot = snapshot.changed(index, lines.addingAt(index, ""))
         updateDraft(TextFieldValue())
         listState.requestScrollToItem(index)
         keypadFocusRequest++
@@ -175,12 +179,12 @@ class GCodeEditor(
 
         val line = selectedLine
         if (line == null) {
-            lines = lines.adding(text)
+            snapshot = snapshot.changed(lines.size, lines.adding(text))
             updateDraft(TextFieldValue())
             listState.requestScrollToItem(lines.lastIndex)
         } else {
             val index = line - 1
-            if (lines[index] != text) lines = lines.replacingAt(index, text)
+            if (lines[index] != text) snapshot = snapshot.changed(index, lines.replacingAt(index, text))
             if (text.isEmpty()) nextLine() else selectLine(null)
         }
     }

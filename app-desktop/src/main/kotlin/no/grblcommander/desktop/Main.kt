@@ -1,5 +1,6 @@
 package no.grblcommander.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -22,9 +23,12 @@ import no.grblcommander.desktop.generated.resources.Res
 import no.grblcommander.desktop.generated.resources.grbl_commander_icon
 import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.ManualToolChangeHost
+import no.grblcommander.desktop.ui.syntax.LocalSyntax
+import no.grblcommander.desktop.ui.syntax.SyntaxDefinitions
 import org.jetbrains.compose.resources.painterResource
 
 fun main() {
+    val syntax = SyntaxDefinitions.load()
     val applicationJob = SupervisorJob()
     val scope = CoroutineScope(applicationJob + Dispatchers.Default)
     val toolChanges = ManualToolChangeHost()
@@ -63,7 +67,9 @@ fun main() {
                     updateMinimumSize()
                     onDispose { window.removeComponentListener(listener) }
                 }
-                CommanderApp(connection, settings, toolChanges, roots::load)
+                CompositionLocalProvider(LocalSyntax provides syntax) {
+                    CommanderApp(connection, settings, toolChanges, roots::load)
+                }
             }
         }
     } finally {

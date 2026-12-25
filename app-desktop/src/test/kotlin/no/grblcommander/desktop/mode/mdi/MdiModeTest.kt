@@ -5,14 +5,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import no.grblcommander.core.controller.GCodeOperation
-import no.grblcommander.desktop.mode.ControllerFixture
-import no.grblcommander.desktop.ui.CommanderApp
-import no.grblcommander.desktop.ui.ScreenshotCheckpoint
-import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import java.util.*
 import kotlin.concurrent.schedule
 import kotlin.test.Test
@@ -20,6 +12,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import no.grblcommander.core.controller.GCodeOperation
+import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.ui.CommanderApp
+import no.grblcommander.desktop.ui.ScreenshotCheckpoint
+import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
+import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
@@ -298,6 +299,7 @@ class MdiModeTest {
             onNodeWithTag("gcode-input").performTextInput("M2")
             onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("M2")))
             onNodeWithTag("gcode-scrollbar").assertDoesNotExist()
+            highlightedLine(1)
             screenshot("mdi")
 
             // Keep the last line in view on both screen sizes while editing a scrollable buffer.
@@ -397,6 +399,8 @@ class MdiModeTest {
             onNodeWithTag("keypad-NUM+-8").performClick()
             onNodeWithTag("keypad-NUM+-15").performClick()
             onNodeWithTag("gcode-line-6").assertTextContains("N60 G1 Y0")
+            highlightedLine(3)
+            highlightedLine(6)
             screenshot("mdi-running")
 
             onNodeWithTag("softkey-R8").performClick().assertIsSelected()
@@ -413,6 +417,7 @@ class MdiModeTest {
             onNode(executing, useUnmergedTree = true).assertDoesNotExist()
             onNode(sent, useUnmergedTree = true).assertDoesNotExist()
             onNodeWithText("Executing line 3", substring = true).assertExists()
+            highlightedLine(6)
             screenshot("mdi-running-display-off")
             followKey.performClick().assertIsSelected()
             formatKey.performClick()

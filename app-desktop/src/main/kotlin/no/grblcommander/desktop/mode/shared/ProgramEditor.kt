@@ -119,7 +119,12 @@ internal abstract class ProgramEditor(
     }
 
     @Composable
-    protected fun Render(readOnly: Boolean, showKeypads: Boolean, header: @Composable () -> Unit) {
+    protected fun Render(
+        readOnly: Boolean,
+        showKeypads: Boolean,
+        filename: String? = null,
+        header: @Composable () -> Unit,
+    ) {
         val currentConnection by controller.state.collectAsState(context = Dispatchers.Main)
         val active by controller.activeOperation.collectAsState(context = Dispatchers.Main)
         val time = rememberCurrentTime()
@@ -142,7 +147,7 @@ internal abstract class ProgramEditor(
             sentSource != null && sentSource == editor.source.getOrNull(index)
         }
         Workspace(
-            this, editor, controller, tag, showKeypads,
+            this, editor, controller, tag, showKeypads, filename,
             decorations = GCodeLineDecorations(executingLine, sentLine),
         ) {
             header()
@@ -204,6 +209,7 @@ private fun Workspace(
     controller: ComposableController,
     tag: String,
     showKeypads: Boolean,
+    filename: String?,
     decorations: GCodeLineDecorations,
     header: @Composable () -> Unit,
 ) {
@@ -224,6 +230,7 @@ private fun Workspace(
                     editor.Render(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         decorations = decorations,
+                        filename = filename,
                     )
                 }
                 Column(
