@@ -36,7 +36,7 @@ class GCodeEditor(
     var readOnly by mutableStateOf(false)
     var selectedLine by mutableStateOf<Int?>(null)
         private set
-    internal data class CopySelection(val anchor: Int, val end: Int = anchor) {
+    internal data class CopySelection(val anchor: Int, val end: Int = anchor, val failed: Boolean = false) {
         val range get() = minOf(anchor, end)..maxOf(anchor, end)
     }
 
@@ -50,7 +50,12 @@ class GCodeEditor(
     internal fun copyLines() {
         val write = writeClipboard ?: return
         write(selectedSourceText() ?: return)
-        clearSelection()
+    }
+
+    internal fun copyFinished(selection: CopySelection, success: Boolean) {
+        // A delayed write must not clear or flag a replacement selection.
+        if (copySelection !== selection) return
+        if (success) clearSelection() else copySelection = selection.copy(failed = true)
     }
 
     internal fun toggleSelection() {

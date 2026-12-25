@@ -85,16 +85,19 @@ shows and focuses the input with its retained draft and caret.
 
 In Program and MDI, press **F8 Edit tools**, then **F1 Select lines**.
 Tap the first and last source rows in either order. Another tap moves the
-endpoint. Scroll between
-taps to select beyond the viewport. A single tap selects one row. With an
+endpoint. Scroll between taps to select beyond the viewport. A single tap
+selects one row. With an
 edit row selected, Shift+click opens Edit tools and extends from that row.
 
 With editor focus in selection mode, Shift+Up and Shift+Down move the endpoint.
 Before the first tap they extend from the selected row or start at the first
-visible row. **F2 Copy** shows the selected row count. Press it to
-copy the range and exit selection mode. Ctrl+C
-does the same with editor focus unless the input has selected text, which
-takes priority. F1, Escape or tapping empty list space cancels selection.
+visible row. **F2 Copy** shows the selected row count. Press it to copy the
+range. Ctrl+C does the same with editor focus unless the input has selected
+text, which takes priority.
+
+A successful clipboard write clears the copied range. If the write fails,
+the editor displays an error and keeps the range selected. Press F2 to retry.
+F1, Escape or tapping empty list space cancels selection.
 Copying or cancelling keeps Edit tools open. Press F8 to return to the
 machine controls and clear any remaining copy selection.
 Ordinary row navigation and source edits end selection and retain their

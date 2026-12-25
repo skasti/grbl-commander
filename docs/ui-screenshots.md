@@ -61,6 +61,7 @@ when changing visible UI.
 | `mdi-unavailable`, `mdi-stale`, `mdi-disconnected` | Production MDI awaiting axis metadata, retaining stale readings with a stale header, and clearing readings on disconnect |
 | `mdi-page-2` | MDI line with an unsaved replacement and the second keypad pages |
 | `program-edit-tools` | F8 Edit tools with Select lines available and Copy disabled before selection |
+| `program-copy-failed` | Clipboard write failure with the read-only range still selected and F2 available for retry |
 | `program-copy-lines`, `mdi-copy-running` | Copy range across an edit target in Program and across executing, sent and selected rows in read-only MDI |
 | `mdi-running` | Expanded read-only MDI list with active execution, last sent and edit selection on separate rows |
 | `mdi-running-display-on`, `mdi-running-display-off` | Highlighted MDI source with selected and executing rows and all four display toggles on and off |

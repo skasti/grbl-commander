@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import no.grblcommander.desktop.ui.layout.ShellColors
 import no.grblcommander.desktop.ui.syntax.LocalSyntax
@@ -82,7 +83,20 @@ fun GCodeEditor.Render(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     DisposableEffect(clipboard, scope) {
-        writeClipboard = { text -> scope.launch { clipboard.setClipEntry(ClipEntry(StringSelection(text))) } }
+        writeClipboard = { text ->
+            val selection = checkNotNull(copySelection)
+            scope.launch {
+                try {
+                    clipboard.setClipEntry(ClipEntry(StringSelection(text)))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    copyFinished(selection, success = false)
+                    return@launch
+                }
+                copyFinished(selection, success = true)
+            }
+        }
         onDispose { writeClipboard = null }
     }
     val range = copySelection?.range
@@ -207,6 +221,9 @@ fun GCodeEditor.Render(
                     ),
                 )
             }
+        }
+        if (copySelection?.failed == true) {
+            Text("Could not copy to clipboard. Try again.", color = MaterialTheme.colorScheme.error)
         }
         if (!editable) {
             LaunchedEffect(selecting) {

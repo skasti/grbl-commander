@@ -3,9 +3,13 @@ package no.grblcommander.desktop.mode.shared
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.grblcommander.desktop.filesystem.TestFile
 import no.grblcommander.desktop.filesystem.TestFolder
@@ -20,6 +24,9 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -154,6 +161,56 @@ class ProgramEditorTest {
             select.assert(hasText("Select lines"))
             copy.assertIsNotEnabled()
             input.assertTextContains("G1X5003Y30F500")
+        }
+    }
+
+    @Test
+    fun busyClipboardKeepsReadOnlySelectionForRetry() = runAtScreenshotSizes { screenshot ->
+        val retry = CompletableDeferred<Unit>()
+        val clipboard = object : Clipboard {
+            override val nativeClipboard = java.awt.datatransfer.Clipboard("Program test").apply {
+                setContents(StringSelection("M30"), null)
+            }
+            override suspend fun getClipEntry() = nativeClipboard.getContents(null)?.let(::ClipEntry)
+            var busy = true
+            override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                if (busy) throw IllegalStateException("Clipboard busy")
+                retry.await()
+                nativeClipboard.setContents(clipEntry?.nativeClipEntry as Transferable, null)
+            }
+        }
+        ControllerFixture().use { fixture ->
+            val root = TestFolder("Jobs")
+            val editor = Editor({ emptyList() }, MutableStateFlow(root), fixture.controller)
+            editor.load(TestFile("plate.nc", root, "G90\nG1X5"))
+            val stack = ScreenStack(editor)
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.controller, LocalClipboard provides clipboard) {
+                    ProgramTestShell(stack)
+                }
+            }
+            onNodeWithTag("softkey-F8").performClick()
+            val select = onNodeWithTag("softkey-F1")
+            val copy = onNodeWithTag("softkey-F2")
+            select.performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            onNodeWithTag("gcode-line-2").performClick()
+            copy.performClick()
+            val failure = onNodeWithText("Could not copy to clipboard. Try again.")
+            failure.assertIsDisplayed()
+            assertEquals("M30", clipboard.nativeClipboard.getData(DataFlavor.stringFlavor))
+            copy.assertIsEnabled().assertTextContains("Copy\n(2)")
+            highlightedLine(2)
+            screenshot("program-copy-failed")
+
+            runOnIdle { clipboard.busy = false }
+            copy.performClick()
+            select.assertIsSelected()
+            runOnIdle { retry.complete(Unit) }
+            failure.assertDoesNotExist()
+            select.assertIsNotSelected()
+            copy.assertIsNotEnabled()
+            assertEquals("G90\nG1X5", clipboard.nativeClipboard.getData(DataFlavor.stringFlavor))
         }
     }
 
