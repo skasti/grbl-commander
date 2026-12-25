@@ -1,23 +1,24 @@
 package no.grblcommander.desktop.mode.program
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.filesystem.TestFile
 import no.grblcommander.desktop.filesystem.TestFolder
 import no.grblcommander.desktop.mode.ControllerFixture
-import no.grblcommander.desktop.ui.LabelScreen
-import no.grblcommander.desktop.ui.LocalController
-import no.grblcommander.desktop.ui.awaitTag
-import no.grblcommander.desktop.ui.awaitText
+import no.grblcommander.desktop.ui.*
 import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
 import no.grblcommander.desktop.ui.layout.ShellState
 import no.grblcommander.desktop.ui.navigation.ScreenStack
-import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
 import java.nio.file.Files
@@ -212,7 +213,7 @@ class EditorTest {
             input.assertDoesNotExist()
             edit.assertIsNotEnabled()
             onNodeWithTag("softkey-R1").assertIsNotEnabled()
-            onNodeWithTag("softkey-F8").assertIsNotEnabled()
+            onNodeWithTag("softkey-F8").assert(hasText("Edit tools")).assertIsEnabled()
             onNodeWithTag("softkey-F2").assertIsEnabled()
             onNodeWithTag("softkey-F7").assertIsEnabled()
             val idle = fixture.transport.statusReport
@@ -249,7 +250,7 @@ class EditorTest {
     }
 
     @Test
-    fun confirmsReplacementAndBackAndStopsOnSaveFailure() = runAtScreenshotSizes { screenshot ->
+    fun confirmsReplacementAndNewAndStopsOnSaveFailure() = runAtScreenshotSizes { screenshot ->
         val root = TestFolder("Jobs", writable = true)
         val first = TestFile("plate.nc", root, "G0X0", writable = true)
         val second = TestFile("part.nc", root, "M30", writable = true)
@@ -263,14 +264,14 @@ class EditorTest {
             openProgram(first.name)
             awaitText(first.name)
             val edit = onNodeWithTag("softkey-R7")
-            val back = onNodeWithTag("softkey-F8")
+            val newProgram = onNodeWithTag("softkey-R3")
             edit.performClick()
             replaceLastLine("G1X5")
             highlightedLine(1)
-            back.performClick()
+            newProgram.performClick()
             awaitText("Unsaved changes")
             screenshot("program-editor-confirm")
-            back.performClick()
+            onNodeWithTag("softkey-F8").assert(hasText("Cancel")).performClick()
             edit.assertIsSelected()
             first.saveError = IOException("Disk full.")
             openProgram(second.name)
@@ -287,9 +288,9 @@ class EditorTest {
             assertEquals("G1X5", first.contents)
             edit.assertIsNotSelected().performClick()
             replaceLastLine("M2")
-            back.performClick()
+            newProgram.performClick()
             onNodeWithTag("softkey-F2").assert(hasText("Discard")).performClick()
-            awaitText("Welcome")
+            awaitText("Untitled")
             assertEquals("M30", second.contents)
         }
     }
@@ -320,7 +321,7 @@ class EditorTest {
             val confirm = onNodeWithTag("softkey-F1")
             val back = onNodeWithTag("softkey-F8")
             val save = onNodeWithTag("softkey-R2")
-            back.performClick()
+            onNodeWithTag("softkey-R3").performClick()
             confirm.assert(hasText("Save")).performClick()
             awaitTag("entry-existing.nc")
             screenshot("program-destination")

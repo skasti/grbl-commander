@@ -118,8 +118,12 @@ class ProgramEditorTest {
             line.performClick().assertIsSelected()
             input.performTextReplacement("G1X5003Y30F500")
             input.performTextInputSelection(TextRange(7, 10))
-            val select = onNodeWithTag("softkey-F3")
-            val copy = onNodeWithTag("softkey-F4")
+            val tools = onNodeWithTag("softkey-F8")
+            tools.assert(hasText("Edit tools")).performClick().assertIsSelected()
+            val select = onNodeWithTag("softkey-F1").assert(hasText("Select lines"))
+            val copy = onNodeWithTag("softkey-F2").assert(hasText("Copy"))
+            for (slot in 3..7) onNodeWithTag("softkey-F$slot").assertIsNotEnabled()
+            screenshot("program-edit-tools")
             select.performClick().assertIsSelected()
             copy.assertIsNotEnabled()
             onNodeWithTag("gcode-line-5001").performClick()
@@ -141,7 +145,15 @@ class ProgramEditorTest {
             onNodeWithTag("gcode-line-9999").assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected for copy"),
             )
-            select.performClick()
+            onNodeWithTag("softkey-R8").performClick().assertIsSelected()
+            tools.performClick().assertIsNotSelected()
+            onNodeWithTag("softkey-R8").assertIsSelected()
+            select.assertTextContains("Cycle Start", substring = true)
+            copy.assertTextContains("Feed Hold", substring = true)
+            tools.performClick()
+            select.assert(hasText("Select lines"))
+            copy.assertIsNotEnabled()
+            input.assertTextContains("G1X5003Y30F500")
         }
     }
 

@@ -55,14 +55,14 @@ internal abstract class ProgramEditor(
     private val connected get() = connectionState.connection == Connection.CONNECTED
 
     protected open val programKeys: Map<RightSoftKeySlot, SoftKeyDefinition> = emptyMap()
-    private val pages by lazy {
+    private val rightPages by lazy {
         SoftKeyPages(
             listOf(editor.rightKeys + programKeys, editor.presentationKeys),
             RightSoftKeySlot.R8,
             nextLabel = "💄\nPresentation Options",
         )
     }
-    override val rightKeys get() = pages.keys
+    override val rightKeys get() = rightPages.keys
 
     private val operationKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
@@ -74,14 +74,28 @@ internal abstract class ProgramEditor(
         BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
 
+    private val bottomPages = SoftKeyPages(
+        listOf(operationKeys, mapOf(
+            BottomSoftKeySlot.F1 to editor.softKeys.selectLines,
+            BottomSoftKeySlot.F2 to editor.softKeys.copy,
+        )),
+        BottomSoftKeySlot.F8,
+        nextLabel = "Edit tools",
+    )
+
     override val bottomKeys by derivedStateOf {
-        val keys = editor.softKeys
-        val range = editor.copySelection?.range
-        operationKeys + mapOf(
-            BottomSoftKeySlot.F3 to if (editor.selecting) keys.cancelSelection else keys.selectLines,
-            BottomSoftKeySlot.F4 to if (range == null) keys.copy else
-                keys.copy.copy(label = "Copy\n(${range.last - range.first + 1})"),
-        )
+        val keys = bottomPages.keys.definitions()
+        if (bottomPages.pageIndex == 1 && editor.selecting) {
+            keys[BottomSoftKeySlot.F1] = editor.softKeys.cancelSelection
+            editor.copySelection?.range?.let { range ->
+                keys[BottomSoftKeySlot.F2] = editor.softKeys.copy.copy(label = "Copy\n(${range.last - range.first + 1})")
+            }
+            keys[BottomSoftKeySlot.F8] = keys.getValue(BottomSoftKeySlot.F8).copy(action = {
+                editor.clearSelection()
+                bottomPages.next()
+            })
+        }
+        keys
     }
 
     private val requestsRealtimeCycleStart get() =
@@ -139,6 +153,10 @@ internal abstract class ProgramEditor(
         val run = operation
         val progress = run?.progress?.collectAsState(context = Dispatchers.Main)?.value
         val editingLocked = run != null && active === run
+        // Shift+click can start a range directly from the machine controls.
+        LaunchedEffect(editor.selecting) {
+            if (editor.selecting && bottomPages.pageIndex == 0) bottomPages.next()
+        }
         SideEffect {
             connectionState = currentConnection
             fresh = statusFresh

@@ -12,6 +12,8 @@ On **Program** Welcome, only **R1 Open file** is enabled. It opens the
 shared [File Explorer dialog](dialogs.md#file-explorer). Each successful read
 shows the filename and opens the program read-only. Cancelling or failing to
 read a file preserves the current program and editor state.
+Once a file opens, Program stays in the editor. Use R1 to open another file
+or R3 to start an untitled program.
 
 Program assigns configured native folders to **R1–R3** by slot and the
 connected CNC's **Controller** folder to **R4** when
@@ -36,7 +38,7 @@ available only while the source differs from the last successful read or save.
 Program retains UTF-8 byte order marks and existing line endings. Saving
 terminates an empty final row so it survives reopening.
 
-Selecting a replacement file, **R3 New** or **F8 Back** with unsaved changes
+Selecting a replacement file or pressing **R3 New** with unsaved changes
 opens a [workspace dialog](dialogs.md#basedialog-and-modaldialog). **Save**
 continues after a successful write. **Discard** proceeds without writing.
 **Cancel** keeps the editor open. A failed save displays the error and keeps
@@ -59,9 +61,15 @@ four thirds of its height and accommodates the full WCS row.
 CODE and NUM+ sit side by side beneath it with one grid unit between them.
 Program leaves that space empty in read-only mode. **R4 Previous** and **R5 Next** navigate in either mode.
 **R6 Insert** adds a blank line above the selection when editing.
+**F8 Edit tools** switches the bottom bank from machine controls to
+[F1 Select lines and F2 Copy](gcode-editor.md#copying-source-lines), including
+in read-only views and during execution. F3–F7 are blank on this page.
+F8 stays selected until pressed again to restore the machine controls,
+including Cycle Start, Feed Hold and Soft Reset.
+
 **R8 Presentation Options** switches the right bank to display controls.
 R8 stays selected on that page and returns to the main page. Each editor
-retains its page independently. **R5 Format** affects only the display.
+retains both pages independently. **R5 Format** affects only the display.
 Switching modes retains source, editing state and keypad pages without prompting.
 
 ## Local MDI editor
@@ -71,7 +79,7 @@ a line is local. The keypads remain visible during execution.
 
 ## Editor execution
 
-F1 is labeled **Cycle Start**. When the controller is Idle and no operation is
+On the standard bottom page, F1 is labeled **Cycle Start**. When the controller is Idle and no operation is
 active, it starts a [G-code operation](machine-operations.md#g-code-operations)
 from a snapshot of the committed editor lines. The shared `ProgramEditor` screen
 uses `CommandSource.MDI` for the temporary buffer and `CommandSource.Program(fileName)`
@@ -84,8 +92,8 @@ positions. A trailing blank row still requires its acknowledgment followed by
 a fresh Idle report.
 
 Each editor retains its own progress across mode changes. The running editor
-locks edits until its operation ends. Program also disables Open, New, Save and
-Back during its run, then restores the previous edit mode with the draft and
+locks edits until its operation ends. Program also disables Open, New and Save
+during its run, then restores the previous edit mode with the draft and
 unsaved changes intact. Opening another file clears the previous run's status
 and markers. In both modes, **R8 Presentation Options**
 offers [R1 Follow](gcode-editor.md#actions-and-default-softkeys) to keep the executing
@@ -99,9 +107,6 @@ Idle after an external Cycle Start lets the firmware drain its queued moves.
 F1 is disabled during Run. Feed Hold remains available while a realtime
 Cycle Start request is pending. The session serializes the writes.
 Controller, the operation and the session validate realtime requests.
-
-F3 Select lines and F4 Copy [copy source rows](gcode-editor.md#copying-source-lines)
-in both editable and read-only views, including during execution.
 
 F5 Home requests `$H` and F6 Unlock requests `$X` through
 the Controller's [operator actions](controller.md#operator-actions).
