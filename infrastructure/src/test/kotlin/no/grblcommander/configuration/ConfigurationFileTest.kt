@@ -19,6 +19,8 @@ class ConfigurationFileTest {
         assertEquals(base.resolve("GRBL Commander"), configurationDirectory(true, home, env))
         assertEquals(base.resolve("grbl-commander"), configurationDirectory(false, home, env))
         assertEquals(home.resolve("AppData/Local/GRBL Commander"), configurationDirectory(true, home, emptyMap()))
+        assertEquals(home.resolve("AppData/Local/GRBL Commander"),
+            configurationDirectory(true, home, mapOf("LOCALAPPDATA" to "relative")))
         for (envValue in listOf(emptyMap(), mapOf("XDG_CONFIG_HOME" to "relative"))) {
             assertEquals(home.resolve(".config/grbl-commander"), configurationDirectory(false, home, envValue))
         }
