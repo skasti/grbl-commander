@@ -142,3 +142,17 @@ The JVM tokenizer uses kotlin-textmate-core and Joni. Use trusted definitions.
 Malformed JSON is skipped and unsupported regular expressions may never match.
 Highlighting is lexical. Colors say nothing about command validity or controller
 support.
+
+## Token index
+
+Each `SourceTokenizer` serializes access to one compiled grammar on
+`Dispatchers.Default`. The persistent index holds source ranges, scope stacks
+and the outgoing TextMate state for every row. It retains the exact immutable
+source snapshot used to build it. Repeated requests for that snapshot reuse
+the result.
+
+For a single edit against the indexed snapshot, processing starts at the
+affected row and stops when the unchanged suffix has the same incoming state.
+Insertion and deletion shift the corresponding index entries. A replacement
+source or missed intermediate snapshot requires a full scan. Cancellation
+between rows leaves the last complete index intact.
