@@ -62,10 +62,10 @@ CODE and NUM+ sit side by side beneath it with one grid unit between them.
 Program leaves that space empty in read-only mode. **R4 Previous** and **R5 Next** navigate in either mode.
 **R6 Insert** adds a blank line above the selection when editing.
 **F8 Edit tools** switches the bottom bank from machine controls to
-[F1 Select lines and F2 Copy](gcode-editor.md#copying-source-lines), including
-in read-only views and during execution. F3–F7 are blank on this page.
-F8 stays selected until pressed again to restore the machine controls,
-including Cycle Start, Feed Hold and Soft Reset.
+[F1 Select lines and F2 Copy](gcode-editor.md#copying-source-lines).
+F3–F7 are blank on this page. Press F8 again to restore the machine controls.
+Edit tools is available for read-only files and while the other editor owns
+the active operation.
 
 **R8 Presentation Options** switches the right bank to display controls.
 R8 stays selected on that page and returns to the main page. Each editor
@@ -91,10 +91,18 @@ are sent and acknowledged in order, so markers and errors retain their source
 positions. A trailing blank row still requires its acknowledgment followed by
 a fresh Idle report.
 
-Each editor retains its own progress across mode changes. The running editor
-locks edits until its operation ends. Program also disables Open, New and Save
-during its run, then restores the previous edit mode with the draft and
-unsaved changes intact. Opening another file clears the previous run's status
+Each editor retains its own progress across mode changes. When its operation
+starts, the editor clears any copy range and shows the machine controls.
+The shared `ProgramEditor` uses `editingLocked` while that editor's operation
+is the Controller's [active operation](controller.md#session-and-execution-ownership).
+This disables editing, F8 Edit tools, range selection and line copying through
+all inputs, including during Feed Hold and manual tool changes. Global dialogs
+retain their own softkeys. Single-line selection, navigation, scrolling and
+Presentation Options remain available in the editor.
+
+Program also disables Open, New and Save during its run. When the operation
+ends, the editor restores access to Edit tools and retains the draft and
+unsaved changes. The copy range stays cleared. Opening another file clears the previous run's status
 and markers. In both modes, **R8 Presentation Options**
 offers [R1 Follow](gcode-editor.md#actions-and-default-softkeys) to keep the executing
 line near the center of the editor. R6 and R7 toggle the executing and sent markers.

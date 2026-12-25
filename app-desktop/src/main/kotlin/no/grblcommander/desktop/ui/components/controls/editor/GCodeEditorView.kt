@@ -81,6 +81,7 @@ fun GCodeEditor.Render(
         writeClipboard = { text ->
             val selection = checkNotNull(copySelection)
             scope.launch {
+                if (copySelection !== selection) return@launch
                 try {
                     clipboard.setClipEntry(ClipEntry(StringSelection(text)))
                 } catch (cancelled: CancellationException) {
@@ -160,7 +161,7 @@ fun GCodeEditor.Render(
                     Row(
                         Modifier.fillMaxWidth()
                             .selectable(selected = editing) {
-                                val shiftClick = window.keyboardModifiers.isShiftPressed
+                                val shiftClick = !editingLocked && window.keyboardModifiers.isShiftPressed
                                 if (selecting || (shiftClick && selectedLine != null)) {
                                     markLine(lineNumber, fromEditLine = shiftClick)
                                 } else selectLine(if (editing) null else lineNumber)

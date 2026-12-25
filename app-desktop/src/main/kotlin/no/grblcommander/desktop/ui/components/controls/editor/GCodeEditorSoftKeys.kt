@@ -4,7 +4,8 @@ import no.grblcommander.desktop.ui.navigation.SoftKeyDefinition
 
 class GCodeEditorSoftKeys internal constructor(editor: GCodeEditor) {
     val selectLines = SoftKeyDefinition(
-        "Select lines", action = editor::toggleSelection, enabled = { editor.source.isNotEmpty() }, repeatable = false,
+        "Select lines", action = editor::toggleSelection,
+        enabled = { !editor.editingLocked && editor.source.isNotEmpty() }, repeatable = false,
     )
     val cancelSelection = SoftKeyDefinition(
         "Cancel selection", action = editor::clearSelection, active = { true }, repeatable = false,

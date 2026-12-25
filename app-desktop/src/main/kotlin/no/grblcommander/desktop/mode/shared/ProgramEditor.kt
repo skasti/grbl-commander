@@ -37,8 +37,7 @@ internal abstract class ProgramEditor(
 ) : Screen<Unit>(Unit) {
     protected val editor = GCodeEditor()
     protected abstract val commandSource: CommandSource?
-    protected var running by mutableStateOf(false)
-        private set
+    protected val running get() = editor.editingLocked
 
     protected fun replaceSource(lines: List<String>) {
         editor.replaceSource(lines)
@@ -90,12 +89,22 @@ internal abstract class ProgramEditor(
             editor.copySelection?.range?.let { range ->
                 keys[BottomSoftKeySlot.F2] = editor.softKeys.copy.copy(label = "Copy\n(${range.last - range.first + 1})")
             }
-            keys[BottomSoftKeySlot.F8] = keys.getValue(BottomSoftKeySlot.F8).copy(action = {
-                editor.clearSelection()
-                bottomPages.next()
-            })
         }
+        keys[BottomSoftKeySlot.F8] = keys.getValue(BottomSoftKeySlot.F8).copy(
+            enabled = { !running }, action = ::toggleEditTools,
+        )
         keys
+    }
+
+    private fun toggleEditTools() {
+        if (running) return
+        if (bottomPages.pageIndex == 1) editor.clearSelection()
+        bottomPages.next()
+    }
+
+    private fun updateEditorAccess(readOnly: Boolean, editingLocked: Boolean) {
+        editor.updateAccess(readOnly, editingLocked)
+        if (editingLocked && bottomPages.pageIndex != 0) bottomPages.next()
     }
 
     private val requestsRealtimeCycleStart get() =
@@ -132,8 +141,7 @@ internal abstract class ProgramEditor(
             val run = GCodeOperation(editor.source, commandSource ?: return)
             controller.run(run)
             operation = run
-            running = controller.activeOperation.value === run
-            if (running) editor.readOnly = true
+            if (controller.activeOperation.value === run) updateEditorAccess(editor.readOnly, editingLocked = true)
         } catch (failure: Exception) {
             startError = failure.message ?: "Unable to start program"
         }
@@ -155,15 +163,14 @@ internal abstract class ProgramEditor(
         val editingLocked = run != null && active === run
         // Shift+click can start a range directly from the machine controls.
         LaunchedEffect(editor.selecting) {
-            if (editor.selecting && bottomPages.pageIndex == 0) bottomPages.next()
+            if (editor.selecting && bottomPages.pageIndex == 0) toggleEditTools()
         }
         SideEffect {
             connectionState = currentConnection
             fresh = statusFresh
             busy = active != null
             dispatchPaused = editingLocked && progress?.dispatchPaused == true
-            running = editingLocked
-            editor.readOnly = readOnly || editingLocked
+            updateEditorAccess(readOnly, editingLocked)
         }
         val executingLine = progress?.executing?.takeIf { editingLocked && statusFresh && controller.activeOperation.value === run }
         val sentLine = progress?.sent?.takeIf { line ->

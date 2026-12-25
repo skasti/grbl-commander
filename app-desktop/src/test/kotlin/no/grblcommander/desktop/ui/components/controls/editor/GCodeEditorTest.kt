@@ -132,6 +132,53 @@ class GCodeEditorTest {
     }
 
     @Test
+    fun executionClearsTheRangeAndBlocksCopyInputsButKeepsNavigation() = runComposeUiTest {
+        val editor = GCodeEditor(List(60) { "X$it" })
+        val window = object : WindowInfo {
+            override val isWindowFocused = true
+            override val keyboardModifiers = PointerKeyboardModifiers(isShiftPressed = true)
+        }
+        setContent {
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                MaterialTheme { editor.Render(Modifier.requiredSize(400.dp, 320.dp)) }
+            }
+        }
+        runOnIdle {
+            editor.selectLine(1)
+            editor.markLine(3, fromEditLine = true)
+            assertTrue(editor.softKeys.copy.enabled())
+            editor.updateAccess(readOnly = false, editingLocked = true)
+            assertFalse(editor.selecting)
+            assertNull(editor.selectedSourceText())
+            assertFalse(editor.softKeys.selectLines.enabled())
+            assertFalse(editor.softKeys.copy.enabled())
+            editor.toggleSelection()
+            assertFalse(editor.selecting)
+        }
+        onNodeWithTag("gcode-line-2").performMouseInput { click() }
+        onNodeWithTag("gcode-line-2").assertIsSelected()
+        val buffer = onNodeWithTag("gcode-buffer")
+        buffer.performKeyInput {
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.DirectionDown)
+            keyUp(Key.ShiftLeft)
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.C)
+            keyUp(Key.CtrlLeft)
+        }
+        runOnIdle { assertFalse(editor.selecting) }
+        buffer.performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithTag("gcode-line-3").assertIsSelected()
+        buffer.performScrollToIndex(59)
+        onNodeWithTag("gcode-line-60").assertIsDisplayed()
+        runOnIdle {
+            editor.updateAccess(readOnly = true, editingLocked = false)
+            assertTrue(editor.softKeys.selectLines.enabled())
+            assertNull(editor.selectedSourceText())
+        }
+    }
+
+    @Test
     fun copyWithTouchAndKeyboardRespectsInputSelectionAndReadOnly() {
         val copies = mutableListOf<String>()
         val lines = listOf("  G1X1", "", "(comment)", "M30")

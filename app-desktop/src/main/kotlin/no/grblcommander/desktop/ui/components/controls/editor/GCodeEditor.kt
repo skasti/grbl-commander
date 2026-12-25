@@ -34,6 +34,15 @@ class GCodeEditor(
     val source: List<String> get() = lines
 
     var readOnly by mutableStateOf(false)
+    internal var editingLocked by mutableStateOf(false)
+        private set
+
+    internal fun updateAccess(readOnly: Boolean, editingLocked: Boolean) {
+        this.readOnly = readOnly || editingLocked
+        this.editingLocked = editingLocked
+        if (editingLocked) clearSelection()
+    }
+
     var selectedLine by mutableStateOf<Int?>(null)
         private set
     internal data class CopySelection(val anchor: Int, val end: Int = anchor, val failed: Boolean = false) {
@@ -48,6 +57,7 @@ class GCodeEditor(
     internal var writeClipboard by mutableStateOf<((String) -> Unit)?>(null)
 
     internal fun copyLines() {
+        if (editingLocked) return
         val write = writeClipboard ?: return
         write(selectedSourceText() ?: return)
     }
@@ -59,7 +69,7 @@ class GCodeEditor(
     }
 
     internal fun toggleSelection() {
-        if (selecting) clearSelection() else if (lines.isNotEmpty()) selecting = true
+        if (selecting) clearSelection() else if (!editingLocked && lines.isNotEmpty()) selecting = true
     }
 
     internal fun clearSelection() {
@@ -68,13 +78,14 @@ class GCodeEditor(
     }
 
     internal fun markLine(line: Int, fromEditLine: Boolean = false) {
-        if (line !in 1..lines.size) return
+        if (editingLocked || line !in 1..lines.size) return
         val anchor = copySelection?.anchor ?: selectedLine?.takeIf { fromEditLine } ?: line
         selecting = true
         copySelection = CopySelection(anchor, line)
     }
 
     internal fun moveEndpoint(delta: Int) {
+        if (!selecting) return
         val current = copySelection?.end ?: selectedLine
         val line = if (current == null) listState.firstVisibleItemIndex + 1
             else (current + delta).coerceIn(1, lines.size)

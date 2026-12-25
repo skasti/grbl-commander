@@ -213,7 +213,7 @@ class EditorTest {
             input.assertDoesNotExist()
             edit.assertIsNotEnabled()
             onNodeWithTag("softkey-R1").assertIsNotEnabled()
-            onNodeWithTag("softkey-F8").assert(hasText("Edit tools")).assertIsEnabled()
+            onNodeWithTag("softkey-F8").assert(hasText("Edit tools")).assertIsNotEnabled()
             onNodeWithTag("softkey-F2").assertIsEnabled()
             onNodeWithTag("softkey-F7").assertIsEnabled()
             val idle = fixture.transport.statusReport

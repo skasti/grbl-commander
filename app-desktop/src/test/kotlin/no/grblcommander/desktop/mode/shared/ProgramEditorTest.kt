@@ -3,6 +3,7 @@ package no.grblcommander.desktop.mode.shared
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import no.grblcommander.desktop.filesystem.TestFile
 import no.grblcommander.desktop.filesystem.TestFolder
 import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.mode.mdi.MdiMode
 import no.grblcommander.desktop.mode.program.Editor
 import no.grblcommander.desktop.mode.program.ProgramTestShell
 import no.grblcommander.desktop.ui.LocalController
@@ -165,19 +167,62 @@ class ProgramEditorTest {
     }
 
     @Test
+    fun readOnlyProgramCanCopyWhileMdiOwnsTheOperation() = runAtScreenshotSizes { screenshot ->
+        ControllerFixture().use { fixture ->
+            fixture.connect()
+            val clipboard = ProgramClipboard()
+            val file = Editor({ emptyList() }, MutableStateFlow(null), fixture.controller)
+            file.load(TestFile("plate.nc", TestFolder("Jobs"), "G90\nG1X5"))
+            val program = ScreenStack(file)
+            val mdi = ScreenStack(MdiMode(fixture.controller))
+            var active by mutableStateOf(mdi)
+            setContent {
+                CompositionLocalProvider(LocalController provides fixture.controller, LocalClipboard provides clipboard) {
+                    ProgramTestShell(active, listOf(mdi, program), ShellState("Program", "Simulated controller", "CONNECTED"))
+                }
+            }
+            val input = onNodeWithTag("gcode-input")
+            input.performTextReplacement("G21")
+            input.performKeyInput { pressKey(Key.Enter) }
+            val tools = onNodeWithTag("softkey-F8")
+            waitUntilExactlyOneExists(hasTestTag("softkey-F1") and isEnabled(), timeoutMillis = 5_000)
+            onNodeWithTag("softkey-F1").performClick()
+            tools.assertIsNotEnabled()
+            runOnIdle { active = program }
+            onNodeWithTag("softkey-R7").assertIsNotEnabled()
+            tools.assertIsEnabled().performClick()
+            onNodeWithTag("softkey-F1").performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            onNodeWithTag("gcode-line-2").performClick()
+            val copy = onNodeWithTag("softkey-F2").assertTextContains("Copy\n(2)").assertIsEnabled()
+            highlightedLine(2)
+            screenshot("program-copy-during-mdi")
+            copy.performClick().assertIsNotEnabled()
+            assertEquals("G90\nG1X5", clipboard.nativeClipboard.getData(DataFlavor.stringFlavor))
+            runOnIdle { active = mdi }
+            tools.assertIsNotEnabled().assertIsNotSelected()
+            onNodeWithTag("softkey-F2").assertTextContains("Feed Hold", substring = true)
+        }
+    }
+
+    private class ProgramClipboard(private val beforeWrite: suspend () -> Unit = {}) : Clipboard {
+        override val nativeClipboard = java.awt.datatransfer.Clipboard("Program test").apply {
+            setContents(StringSelection("M30"), null)
+        }
+        override suspend fun getClipEntry() = nativeClipboard.getContents(null)?.let(::ClipEntry)
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+            beforeWrite()
+            nativeClipboard.setContents(clipEntry?.nativeClipEntry as Transferable, null)
+        }
+    }
+
+    @Test
     fun busyClipboardKeepsReadOnlySelectionForRetry() = runAtScreenshotSizes { screenshot ->
         val retry = CompletableDeferred<Unit>()
-        val clipboard = object : Clipboard {
-            override val nativeClipboard = java.awt.datatransfer.Clipboard("Program test").apply {
-                setContents(StringSelection("M30"), null)
-            }
-            override suspend fun getClipEntry() = nativeClipboard.getContents(null)?.let(::ClipEntry)
-            var busy = true
-            override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-                if (busy) throw IllegalStateException("Clipboard busy")
-                retry.await()
-                nativeClipboard.setContents(clipEntry?.nativeClipEntry as Transferable, null)
-            }
+        var busy = true
+        val clipboard = ProgramClipboard {
+            if (busy) throw IllegalStateException("Clipboard busy")
+            retry.await()
         }
         ControllerFixture().use { fixture ->
             val root = TestFolder("Jobs")
@@ -203,7 +248,7 @@ class ProgramEditorTest {
             highlightedLine(2)
             screenshot("program-copy-failed")
 
-            runOnIdle { clipboard.busy = false }
+            runOnIdle { busy = false }
             copy.performClick()
             select.assertIsSelected()
             runOnIdle { retry.complete(Unit) }

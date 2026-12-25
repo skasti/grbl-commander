@@ -83,11 +83,16 @@ shows and focuses the input with its retained draft and caret.
 
 ## Copying source lines
 
+The [owning editor's execution lock](programs-macros-tools.md#editor-execution)
+clears any copy range and blocks all ways of selecting or copying source
+ranges. Read-only mode alone permits copying. With the lock active, Shift+click
+behaves like an ordinary single-row click.
+
 In Program and MDI, press **F8 Edit tools**, then **F1 Select lines**.
 Tap the first and last source rows in either order. Another tap moves the
 endpoint. Scroll between taps to select beyond the viewport. A single tap
-selects one row. With an
-edit row selected, Shift+click opens Edit tools and extends from that row.
+selects one row. With an edit row selected, Shift+click opens Edit tools
+and extends from that row.
 
 With editor focus in selection mode, Shift+Up and Shift+Down move the endpoint.
 Before the first tap they extend from the selected row or start at the first
@@ -104,7 +109,7 @@ Ordinary row navigation and source edits end selection and retain their
 single-line behavior. Loading another source clears the range.
 
 A purple stripe marks every included row, including wrapped and empty rows.
-Edit and execution backgrounds retain priority. Selection leaves the input
+The edit background retains priority. Selection leaves the input
 draft, caret, edit target, Follow and execution markers intact. Switching
 read-only mode preserves the range. Copy reads committed source in file
 order with a line feed between rows, preserving whitespace and comments.
