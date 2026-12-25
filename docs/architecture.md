@@ -36,8 +36,10 @@ on neither core models nor Compose.
 
 Core owns versioned, formatted UTF-8 JSON for [connection.json](controller-connection.md#settings-startup-and-shutdown)
 and [native-roots.json](filesystem.md). Infrastructure stores each independently
-in the per-user directory returned by `configurationDirectory()`. Resolving
-the path alone creates no files or directories.
+in the per-user directory below. `ConfigurationDirectory` lists direct regular
+files in a named subdirectory in filename order and supplies a `ConfigurationFile`
+for each record. Listing a missing directory returns an empty list and creates
+nothing. Other I/O errors propagate.
 
 - Windows uses `%LOCALAPPDATA%\GRBL Commander` (fallback `AppData\Local\GRBL Commander` under the user home).
 - Linux uses `$XDG_CONFIG_HOME/grbl-commander` for an absolute XDG path and
