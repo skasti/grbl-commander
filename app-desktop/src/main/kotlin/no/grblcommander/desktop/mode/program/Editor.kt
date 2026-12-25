@@ -37,11 +37,13 @@ internal class Editor(
     private var pending by mutableStateOf<FileAction?>(null)
     private var error by mutableStateOf<String?>(null)
 
-    override val bottomKeys get() = super.bottomKeys + mapOf(
+    private val backKey = mapOf(
         BottomSoftKeySlot.F8 to SoftKeyDefinition(
             "Back", enabled = { available }, action = { leave { finish(Unit) } }, repeatable = false,
         ),
     )
+
+    override val bottomKeys by derivedStateOf { super.bottomKeys + backKey }
 
     override val programKeys = mapOf(
         RightSoftKeySlot.R1 to SoftKeyDefinition(

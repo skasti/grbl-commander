@@ -64,11 +64,6 @@ internal abstract class ProgramEditor(
     }
     override val rightKeys get() = pages.keys
 
-    override val bottomKeys get() = operationKeys + mapOf(
-        BottomSoftKeySlot.F3 to if (editor.selecting) editor.softKeys.cancelSelection else editor.softKeys.selectLines,
-        BottomSoftKeySlot.F4 to editor.softKeys.copy,
-    )
-
     private val operationKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
@@ -78,6 +73,16 @@ internal abstract class ProgramEditor(
         BottomSoftKeySlot.F6 to controller.unlock.softKey(),
         BottomSoftKeySlot.F7 to controller.reset.softKey("🔄\nSoft Reset"),
     )
+
+    override val bottomKeys by derivedStateOf {
+        val keys = editor.softKeys
+        val range = editor.copySelection?.range
+        operationKeys + mapOf(
+            BottomSoftKeySlot.F3 to if (editor.selecting) keys.cancelSelection else keys.selectLines,
+            BottomSoftKeySlot.F4 to if (range == null) keys.copy else
+                keys.copy.copy(label = "Copy\n(${range.last - range.first + 1})"),
+        )
+    }
 
     private val requestsRealtimeCycleStart get() =
         dispatchPaused || connectionState.inState(ControllerStateType.HOLD)

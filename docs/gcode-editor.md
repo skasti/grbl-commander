@@ -90,7 +90,8 @@ edit row selected, Shift+click extends from that row without pressing F3.
 
 With editor focus in selection mode, Shift+Up and Shift+Down move the endpoint.
 Before the first tap they extend from the selected row or start at the first
-visible row. **F4 Copy** copies the range and exits selection mode. Ctrl+C
+visible row. **F4 Copy** shows the selected row count. Press it to
+copy the range and exit selection mode. Ctrl+C
 does the same with editor focus unless the input has selected text, which
 takes priority. F3, Escape or tapping empty list space cancels selection.
 Ordinary row navigation and source edits end selection and retain their
