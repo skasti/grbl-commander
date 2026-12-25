@@ -36,6 +36,44 @@ class GCodeEditor(
     var readOnly by mutableStateOf(false)
     var selectedLine by mutableStateOf<Int?>(null)
         private set
+    internal data class CopySelection(val anchor: Int, val end: Int = anchor) {
+        val range get() = minOf(anchor, end)..maxOf(anchor, end)
+    }
+
+    internal var selecting by mutableStateOf(false)
+        private set
+    internal var copySelection by mutableStateOf<CopySelection?>(null)
+        private set
+
+    internal fun toggleSelection() {
+        if (selecting) clearSelection() else if (lines.isNotEmpty()) selecting = true
+    }
+
+    internal fun clearSelection() {
+        selecting = false
+        copySelection = null
+    }
+
+    internal fun markLine(line: Int, fromEditLine: Boolean = false) {
+        if (line !in 1..lines.size) return
+        val anchor = copySelection?.anchor ?: selectedLine?.takeIf { fromEditLine } ?: line
+        selecting = true
+        copySelection = CopySelection(anchor, line)
+    }
+
+    internal fun moveEndpoint(delta: Int) {
+        val current = copySelection?.end ?: selectedLine
+        val line = if (current == null) listState.firstVisibleItemIndex + 1
+            else (current + delta).coerceIn(1, lines.size)
+        markLine(line, fromEditLine = true)
+        keepContext(line - 1)
+    }
+
+    internal fun selectedSourceText(): String? {
+        val range = copySelection?.range ?: return null
+        return lines.subList(range.first - 1, range.last).joinToString("\n")
+    }
+
     var autoFormat by mutableStateOf(true)
         private set
     var followExecutingLine by mutableStateOf(true)
@@ -73,6 +111,7 @@ class GCodeEditor(
 
     /** Loads source from the first row and clears the row selection, draft and validation feedback. */
     fun replaceSource(source: List<String>) {
+        clearSelection()
         snapshot = SourceSnapshot(source.toPersistentList())
         selectedLine = null
         newLineDraft = TextFieldValue()
@@ -82,6 +121,7 @@ class GCodeEditor(
 
     /** Selects a one-based source line, or restores the new-line draft when passed null. */
     fun selectLine(lineNumber: Int?) {
+        clearSelection()
         if (lineNumber == selectedLine || (lineNumber != null && lineNumber !in 1..lines.size)) return
         if (selectedLine == null) newLineDraft = input
         loadLine(lineNumber)
@@ -137,6 +177,7 @@ class GCodeEditor(
     internal fun deleteEmptyLine(): Boolean {
         val line = selectedLine ?: return false
         if (readOnly || input.text.isNotEmpty()) return false
+        clearSelection()
         snapshot = snapshot.changed(line - 1, lines.builder().apply { removeAt(line - 1) }.build())
         val next = if (lines.isEmpty()) null else (line - 1).coerceAtLeast(1)
         // Deleting the first row changes its contents without changing its number.
@@ -148,6 +189,7 @@ class GCodeEditor(
     fun insertAbove() {
         val index = selectedLine?.minus(1) ?: return
         if (readOnly) return
+        clearSelection()
         snapshot = snapshot.changed(index, lines.addingAt(index, ""))
         updateDraft(TextFieldValue())
         listState.requestScrollToItem(index)
@@ -168,11 +210,14 @@ class GCodeEditor(
     }
 
     internal fun edit(value: TextFieldValue) {
-        if (!readOnly) updateDraft(value)
+        if (readOnly) return
+        if (value.text != input.text) clearSelection()
+        updateDraft(value)
     }
 
     internal fun commit() {
         if (readOnly) return
+        clearSelection()
         val text = input.text
         error = validate(text)
         if (error != null) return

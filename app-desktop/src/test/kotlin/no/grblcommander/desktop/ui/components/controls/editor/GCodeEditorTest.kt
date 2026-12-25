@@ -32,6 +32,38 @@ import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
 
 @OptIn(ExperimentalTestApi::class)
 class GCodeEditorTest {
+    @Test
+    fun copyRangePreservesSourceAndDraftAcrossDisplayChanges() {
+        val lines = listOf("G90", "  G1X10  ", "", "(note)", "M30")
+        val editor = GCodeEditor(lines)
+        editor.selectLine(1)
+        val draft = TextFieldValue("G91", TextRange(1, 2))
+        editor.edit(draft)
+        editor.toggleSelection()
+        assertNull(editor.selectedSourceText())
+        editor.markLine(4)
+        editor.markLine(2)
+        repeat(2) {
+            assertEquals("  G1X10  \n\n(note)", editor.selectedSourceText())
+            editor.toggleFormat()
+            editor.readOnly = !editor.readOnly
+        }
+        editor.markLine(4)
+        assertEquals("(note)", editor.selectedSourceText())
+        editor.clearSelection()
+        assertEquals(1, editor.selectedLine)
+        assertEquals(draft, editor.input)
+        assertEquals(lines, editor.source)
+        editor.markLine(5, fromEditLine = true)
+        editor.commit()
+        assertFalse(editor.selecting)
+        assertEquals(listOf("G91") + lines.drop(1), editor.source)
+        editor.markLine(5)
+        editor.replaceSource(emptyList())
+        assertNull(editor.selectedSourceText())
+        assertFalse(editor.selecting)
+    }
+
     private fun editorTest(
         initialSource: List<String> = emptyList(),
         decorations: () -> GCodeLineDecorations = { GCodeLineDecorations() },
