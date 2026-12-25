@@ -118,3 +118,27 @@ position, Follow leaves the viewport alone.
 The first marker column after the row number is reserved for breakpoints.
 The caller owns execution progress, source matching and stale-status
 interpretation.
+
+## Syntax definitions
+
+Desktop `ui.syntax.SyntaxDefinitions` loads editable UTF-8 JSON files from
+`syntax/` under the [per-user configuration root](architecture.md#desktop-configuration).
+Loading seeds missing defaults independently. Existing files, including invalid
+ones, stay untouched. A missing or unreadable directory uses bundled defaults.
+
+- `gcode.tmLanguage.json` defines G-code, including compact words, comments,
+  parameters, string registers, bracket expressions and O-word control flow.
+  The default language applies when there is no filename.
+- Each additional `*.tmLanguage.json` can register extensions through
+  `fileTypes`, for example `["nc", "macro"]`. Matching ignores extension case.
+  Additional files take precedence over defaults, with the last filename in
+  lexical order winning ties. Unrecognized extensions receive plain text.
+- `grbl-commander.tmTheme.json` defines foreground colors and font styles.
+  An additional `*.tmTheme.json` takes precedence in the same filename order.
+  The selected theme overlays the bundled dark palette. Use TextMate
+  `settings` or VS Code `tokenColors` with scope selectors.
+
+The JVM tokenizer uses kotlin-textmate-core and Joni. Use trusted definitions.
+Malformed JSON is skipped and unsupported regular expressions may never match.
+Highlighting is lexical. Colors say nothing about command validity or controller
+support.

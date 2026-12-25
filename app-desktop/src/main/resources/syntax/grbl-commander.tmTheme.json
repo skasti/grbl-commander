@@ -1,0 +1,11 @@
+{
+  "name": "GRBL Commander",
+  "tokenColors": [
+    { "settings": { "foreground": "#E3EBF4" } },
+    { "scope": "keyword, entity.name", "settings": { "foreground": "#FFBD91" } },
+    { "scope": "variable.parameter", "settings": { "foreground": "#88D9FF" } },
+    { "scope": "variable.other, support.function", "settings": { "foreground": "#E5BAFF" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#FFE49F" } },
+    { "scope": "comment, string", "settings": { "foreground": "#A5DAB4", "fontStyle": "italic" } }
+  ]
+}
