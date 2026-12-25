@@ -13,6 +13,27 @@ class SourceTokenizerTest {
 
     private fun tokenizer() = SourceTokenizer(SyntaxDefinitions.bundled.compile(language))
 
+    @Test fun `changing whether begin consumes the newline updates anchored matches`() = runBlocking {
+        val grammar = GrammarReader.readGrammar(
+            """{"scopeName":"source.test","patterns":[{
+                "begin":"<\\n?","end":">","name":"meta.block",
+                "patterns":[{"match":"\\Gword","name":"keyword.anchored"}]
+            }]}"""
+        )
+        fun fresh() = SourceTokenizer(SyntaxDefinitions.bundled.compile(grammar))
+        val tokenizer = fresh()
+        val before = listOf("<x", "word", ">", "tail")
+        val after = listOf("<", "word", ">", "tail")
+        val original = tokenizer.tokenize(before)
+        assertEquals("meta.block", original[1].single().scopes.last())
+        val expected = fresh().tokenize(after)
+        assertEquals("keyword.anchored", expected[1].single().scopes.last())
+        val edited = tokenizer.tokenize(after, LineEdit(before, 0))
+        assertEquals(expected[1], edited[1])
+        assertSame(original[3], edited[3])
+        assertEquals(original[1], tokenizer.tokenize(before, LineEdit(after, 0))[1])
+    }
+
     @Test fun `jump to distant row and propagate context through the closing line`() = runBlocking {
         val tokenizer = tokenizer()
         val source = listOf("<") + List(5000) { "text" } + listOf(">", "tail")

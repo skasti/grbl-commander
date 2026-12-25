@@ -153,6 +153,8 @@ the result.
 
 For a single edit against the indexed snapshot, processing starts at the
 affected row and stops when the unchanged suffix has the same incoming state.
+This includes whether each open rule consumed the line ending, which affects
+whether `\G` can match at the start of a subsequent line.
 Insertion and deletion shift the corresponding index entries. A replacement
 source or missed intermediate snapshot requires a full scan. Cancellation
 between rows leaves the last complete index intact.

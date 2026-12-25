@@ -3,6 +3,8 @@ package no.grblcommander.desktop.ui.syntax
 import dev.textmate.grammar.Grammar
 import dev.textmate.grammar.Token
 import dev.textmate.grammar.TokenizeLineResult
+import dev.textmate.grammar.tokenize.StateStack
+import dev.textmate.grammar.tokenize.StateStackImpl
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +43,7 @@ internal class SourceTokenizer(private val grammar: Grammar) {
                 ensureActive()
                 // The suffix is unchanged. Reuse it once its incoming grammar state matches.
                 if (incremental && (index > start || delta < 0) &&
-                    state == old.getOrNull(index - delta - 1)?.ruleStack
+                    sameIncomingState(state, old.getOrNull(index - delta - 1)?.ruleStack)
                 ) break
                 val line = grammar.tokenizeLine(source[index], state)
                 if (index == rows.size || (index == start && delta > 0)) rows.add(index, line)
@@ -51,4 +53,19 @@ internal class SourceTokenizer(private val grammar: Grammar) {
             TokenIndex(source, rows.build()).also { cached = it }
         }
     }
+}
+
+// kotlin-textmate 0.3.1 omits beginRuleCapturedEOL from equality. It controls
+// \G at the next line start. An enclosing rule can become active again later.
+private fun sameIncomingState(current: StateStack?, previous: StateStack?): Boolean {
+    if (current != previous) return false
+    var left = current
+    var right = previous
+    while (left !== right) {
+        if (left !is StateStackImpl || right !is StateStackImpl) return false
+        if (left.beginRuleCapturedEOL != right.beginRuleCapturedEOL) return false
+        left = left.parent
+        right = right.parent
+    }
+    return true
 }
