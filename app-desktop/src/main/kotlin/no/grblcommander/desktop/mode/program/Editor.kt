@@ -2,21 +2,12 @@ package no.grblcommander.desktop.mode.program
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.ensureActive
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.filesystem.NativeRootConfiguration
 import no.grblcommander.desktop.mode.shared.ProgramEditor
@@ -46,7 +37,7 @@ internal class Editor(
     private var pending by mutableStateOf<FileAction?>(null)
     private var error by mutableStateOf<String?>(null)
 
-    override val bottomKeys = super.bottomKeys + mapOf(
+    override val bottomKeys get() = super.bottomKeys + mapOf(
         BottomSoftKeySlot.F8 to SoftKeyDefinition(
             "Back", enabled = { available }, action = { leave { finish(Unit) } }, repeatable = false,
         ),

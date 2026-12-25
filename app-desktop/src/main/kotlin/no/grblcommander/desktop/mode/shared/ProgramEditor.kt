@@ -1,7 +1,9 @@
 package no.grblcommander.desktop.mode.shared
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -11,18 +13,12 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.GCodeOperation
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.appendVolatileContent
-import no.grblcommander.desktop.ui.components.controls.DigitalReadout
-import no.grblcommander.desktop.ui.components.controls.KeyCluster
-import no.grblcommander.desktop.ui.components.controls.KeyClusterState
-import no.grblcommander.desktop.ui.components.controls.Keymaps
-import no.grblcommander.desktop.ui.components.controls.digitalReadoutHeight
-import no.grblcommander.desktop.ui.components.controls.digitalReadoutWidth
+import no.grblcommander.desktop.ui.components.controls.*
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeLineDecorations
 import no.grblcommander.desktop.ui.components.controls.editor.Render
@@ -33,6 +29,7 @@ import no.grblcommander.desktop.ui.volatileContent
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import java.time.Instant
 
 internal abstract class ProgramEditor(
     private val controller: ComposableController,
@@ -67,7 +64,12 @@ internal abstract class ProgramEditor(
     }
     override val rightKeys get() = pages.keys
 
-    override val bottomKeys = mapOf(
+    override val bottomKeys get() = operationKeys + mapOf(
+        BottomSoftKeySlot.F3 to if (editor.selecting) editor.softKeys.cancelSelection else editor.softKeys.selectLines,
+        BottomSoftKeySlot.F4 to editor.softKeys.copy,
+    )
+
+    private val operationKeys = mapOf(
         BottomSoftKeySlot.F1 to SoftKeyDefinition(
             "▶️\nCycle Start", action = ::cycleStart, enabled = ::canCycleStart, repeatable = false,
         ),

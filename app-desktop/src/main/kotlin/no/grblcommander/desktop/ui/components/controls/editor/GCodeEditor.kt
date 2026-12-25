@@ -45,6 +45,14 @@ class GCodeEditor(
     internal var copySelection by mutableStateOf<CopySelection?>(null)
         private set
 
+    internal var writeClipboard by mutableStateOf<((String) -> Unit)?>(null)
+
+    internal fun copyLines() {
+        val write = writeClipboard ?: return
+        write(selectedSourceText() ?: return)
+        clearSelection()
+    }
+
     internal fun toggleSelection() {
         if (selecting) clearSelection() else if (lines.isNotEmpty()) selecting = true
     }

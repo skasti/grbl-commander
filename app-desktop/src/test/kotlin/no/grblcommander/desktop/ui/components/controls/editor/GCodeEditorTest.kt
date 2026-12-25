@@ -20,15 +20,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import java.awt.datatransfer.StringSelection
-import kotlin.test.*
-import kotlin.time.TimeSource
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps
 import no.grblcommander.desktop.ui.components.controls.KeypadAction
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import kotlin.test.*
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalTestApi::class)
 class GCodeEditorTest {
@@ -68,6 +69,7 @@ class GCodeEditorTest {
         initialSource: List<String> = emptyList(),
         decorations: () -> GCodeLineDecorations = { GCodeLineDecorations() },
         clipboardText: String? = null,
+        onCopy: (String) -> Unit = {},
         block: ComposeUiTest.(GCodeEditor) -> Unit,
     ) = runComposeUiTest {
         val editor = GCodeEditor(initialSource)
@@ -79,6 +81,7 @@ class GCodeEditorTest {
             override suspend fun setClipEntry(clipEntry: ClipEntry?) {
                 nativeClipboard.setContents(clipEntry?.nativeClipEntry as? java.awt.datatransfer.Transferable
                     ?: StringSelection(""), null)
+                onCopy(nativeClipboard.getData(DataFlavor.stringFlavor) as String)
             }
         }
         setContent {
@@ -100,6 +103,56 @@ class GCodeEditorTest {
             }
         }
         block(editor)
+    }
+
+    @Test
+    fun copyWithTouchAndKeyboardRespectsInputSelectionAndReadOnly() {
+        val copies = mutableListOf<String>()
+        val lines = listOf("  G1X1", "", "(comment)", "M30")
+        editorTest(lines, onCopy = { copies.add(it) }) { editor ->
+            val input = onNodeWithTag("gcode-input")
+            onNodeWithTag("gcode-line-4").performClick()
+            input.performTextReplacement("draft")
+            input.performTextInputSelection(TextRange(1, 4))
+            runOnIdle { editor.toggleSelection() }
+            onNodeWithTag("gcode-line-3").performClick()
+            onNodeWithTag("gcode-line-1").performClick()
+            fun copyShortcut() = onNodeWithTag("gcode-buffer").performKeyInput {
+                keyDown(Key.CtrlLeft)
+                pressKey(Key.C)
+                keyUp(Key.CtrlLeft)
+            }
+            copyShortcut()
+            waitForIdle()
+            assertEquals(listOf("raf"), copies)
+            runOnIdle { editor.softKeys.copy.action!!.invoke() }
+            waitForIdle()
+            assertEquals("  G1X1\n\n(comment)", copies.last())
+            assertFalse(editor.selecting)
+            assertEquals(TextFieldValue("draft", TextRange(1, 4)), editor.input)
+            runOnIdle {
+                editor.readOnly = true
+                editor.toggleFormat()
+                editor.toggleSelection()
+            }
+            val buffer = onNodeWithTag("gcode-buffer")
+            buffer.performKeyInput {
+                keyDown(Key.ShiftLeft)
+                pressKey(Key.DirectionUp)
+                pressKey(Key.DirectionUp)
+                pressKey(Key.DirectionUp)
+                keyUp(Key.ShiftLeft)
+            }
+            copyShortcut()
+            waitForIdle()
+            assertEquals(lines.joinToString("\n"), copies.last())
+            assertEquals(lines, editor.source)
+            assertEquals(4, editor.selectedLine)
+            assertFalse(editor.selecting)
+            runOnIdle { editor.toggleSelection() }
+            buffer.performKeyInput { pressKey(Key.Escape) }
+            runOnIdle { assertFalse(editor.selecting) }
+        }
     }
 
     @Test fun `wrapped source stays aligned across a digit boundary`() {

@@ -81,6 +81,29 @@ markers and caller-driven source updates remain available. Changing `readOnly`
 preserves the current draft, caret and selected row. Returning to editing
 shows and focuses the input with its retained draft and caret.
 
+## Copying source lines
+
+In Program and MDI, press **F3 Select lines**, then tap the first and last
+source rows in either order. Another tap moves the endpoint. Scroll between
+taps to select beyond the viewport. A single tap selects one row. With an
+edit row selected, Shift+click extends from that row without pressing F3.
+
+With editor focus in selection mode, Shift+Up and Shift+Down move the endpoint.
+Before the first tap they extend from the selected row or start at the first
+visible row. **F4 Copy** copies the range and exits selection mode. Ctrl+C
+does the same with editor focus unless the input has selected text, which
+takes priority. F3, Escape or tapping empty list space cancels selection.
+Ordinary row navigation and source edits end selection and retain their
+single-line behavior. Loading another source clears the range.
+
+A purple stripe marks every included row, including wrapped and empty rows.
+Edit and execution backgrounds retain priority. Selection leaves the input
+draft, caret, edit target, Follow and execution markers intact. Switching
+read-only mode preserves the range. Copy reads committed source in file
+order with a line feed between rows, preserving whitespace and comments.
+Line numbers, markers, syntax styling and Format spacing stay out of the
+clipboard.
+
 ## Actions and default softkeys
 
 The owner can call the editor actions directly, bind individual definitions

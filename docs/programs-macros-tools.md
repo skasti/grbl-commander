@@ -100,7 +100,10 @@ F1 is disabled during Run. Feed Hold remains available while a realtime
 Cycle Start request is pending. The session serializes the writes.
 Controller, the operation and the session validate realtime requests.
 
-F3 and F4 are empty. F5 Home requests `$H` and F6 Unlock requests `$X` through
+F3 Select lines and F4 Copy [copy source rows](gcode-editor.md#copying-source-lines)
+in both editable and read-only views, including during execution.
+
+F5 Home requests `$H` and F6 Unlock requests `$X` through
 the Controller's [operator actions](controller.md#operator-actions).
 [Session alarm rules](grbl-session.md#alarms-and-command-correlation) still apply.
 Firmware checks the configuration and interlocks. Acknowledgment alone does
