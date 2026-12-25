@@ -20,14 +20,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import java.awt.datatransfer.StringSelection
+import kotlin.test.*
+import kotlin.time.TimeSource
 import no.grblcommander.desktop.ui.components.controls.KeyCluster
 import no.grblcommander.desktop.ui.components.controls.KeyClusterState
 import no.grblcommander.desktop.ui.components.controls.Keymaps
 import no.grblcommander.desktop.ui.components.controls.KeypadAction
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.navigation.RightSoftKeySlot
-import java.awt.datatransfer.StringSelection
-import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
 class GCodeEditorTest {
@@ -600,6 +601,7 @@ class GCodeEditorTest {
         val decorations = mutableStateOf(GCodeLineDecorations())
         editorTest(decorations = { decorations.value }) { editor ->
             val loaded = MutableList(rowCount) { "G0 X${it + 1}" }
+            val start = TimeSource.Monotonic.markNow()
             val original = runOnIdle {
                 editor.replaceSource(loaded)
                 loaded[0] = "M2"
@@ -610,6 +612,10 @@ class GCodeEditorTest {
             onNodeWithTag("gcode-line-1").assertIsDisplayed().assertTextContains("G0 X1")
             onNodeWithTag("gcode-line-$rowCount").assertDoesNotExist()
 
+            val visible = start.elapsedNow()
+            highlightedLine(1)
+            val indexed = start.elapsedNow()
+            val jump = TimeSource.Monotonic.markNow()
             runOnIdle { decorations.value = GCodeLineDecorations(sentLine = 1) }
             onNodeWithTag("gcode-sent-line", useUnmergedTree = true).assertExists()
             runOnIdle {
@@ -620,6 +626,8 @@ class GCodeEditorTest {
             val row = onNodeWithTag("gcode-line-$rowCount")
             val input = onNodeWithTag("gcode-input")
             row.assertIsDisplayed().assertIsSelected()
+            highlightedLine(rowCount)
+            val jumped = jump.elapsedNow()
             input.performKeyInput { pressKey(Key.Enter) }
             runOnIdle {
                 assertSame(original, editor.source)
@@ -628,7 +636,10 @@ class GCodeEditorTest {
 
             input.performTextReplacement("G1 X25")
             runOnIdle { assertSame(original, editor.source) }
+            val edit = TimeSource.Monotonic.markNow()
             input.performKeyInput { pressKey(Key.Enter) }
+            assertEquals("G1 X25", highlightedLine(rowCount).text)
+            System.err.println("100k rows: visible=$visible indexed=$indexed status+jump=$jumped edit=${edit.elapsedNow()}")
             row.assertTextContains("G1 X25")
             val edited = runOnIdle { editor.source }
             assertNotSame(original, edited)
