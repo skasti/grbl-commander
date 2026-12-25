@@ -44,6 +44,7 @@ class ConfigurationFile(filename: String, directory: Path = configurationDirecto
     }
 }
 
+/** Resolves the per-user settings root without creating it. */
 internal fun configurationDirectory(
     windows: Boolean = System.getProperty("os.name").startsWith("Windows"),
     home: Path = Path.of(System.getProperty("user.home")),

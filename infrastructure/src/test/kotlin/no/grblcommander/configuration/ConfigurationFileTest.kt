@@ -19,9 +19,23 @@ class ConfigurationFileTest {
         assertEquals(base.resolve("GRBL Commander"), configurationDirectory(true, home, env))
         assertEquals(base.resolve("grbl-commander"), configurationDirectory(false, home, env))
         assertEquals(home.resolve("AppData/Local/GRBL Commander"), configurationDirectory(true, home, emptyMap()))
+        assertEquals(home.resolve("AppData/Local/GRBL Commander"),
+            configurationDirectory(true, home, mapOf("LOCALAPPDATA" to "relative")))
         for (envValue in listOf(emptyMap(), mapOf("XDG_CONFIG_HOME" to "relative"))) {
             assertEquals(home.resolve(".config/grbl-commander"), configurationDirectory(false, home, envValue))
         }
+    }
+
+    @Test fun `discover only direct configuration files without creating a missing directory`() {
+        val group = ConfigurationDirectory("syntax", home)
+        assertEquals(emptyList(), group.fileNames())
+        assertFalse(Files.exists(home.resolve("syntax")))
+        group.file("z").createIfMissing("custom")
+        group.file("a").createIfMissing("other")
+        Files.createDirectories(home.resolve("syntax/nested"))
+        Files.createFile(home.resolve("syntax/nested/ignored"))
+        assertEquals(listOf("a", "z"), group.fileNames())
+        assertEquals("custom", group.file("z").load())
     }
 
     @Test fun `missing reads create nothing and large UTF-8 records survive replacement`() {
