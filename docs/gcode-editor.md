@@ -123,7 +123,7 @@ interpretation.
 
 Desktop `ui.syntax.SyntaxDefinitions` loads editable UTF-8 JSON files from
 `syntax/` under the [per-user configuration root](architecture.md#desktop-configuration).
-Loading seeds missing defaults independently. Existing files, including invalid
+Application startup seeds missing defaults independently. Restart to apply edits. Existing files, including invalid
 ones, stay untouched. A missing or unreadable directory uses bundled defaults.
 
 - `gcode.tmLanguage.json` defines G-code, including compact words, comments,
@@ -158,3 +158,18 @@ whether `\G` can match at the start of a subsequent line.
 Insertion and deletion shift the corresponding index entries. A replacement
 source or missed intermediate snapshot requires a full scan. Cancellation
 between rows leaves the last complete index intact.
+
+## Displaying highlighted source
+
+Program supplies the opened filename to `Render`, including the name returned
+by the first save. MDI and untitled buffers omit it and use G-code. Each editor
+retains its own tokenizer and index across mode switches. While displayed, it
+requests an index for the entire buffer on source or language changes. Rows
+stay readable in plain text until a matching result is available. Leaving the
+view cancels pending work and returning requests the current snapshot.
+
+Only composed rows resolve token scopes against the current theme. The editor
+keeps its selection and execution backgrounds. Format joins styled source
+slices with spaces, preserving the ranges within each word. Scrolling, resizing,
+selection, execution markers, styling and Format leave tokenization alone.
+Drafts, validation, clipboard text, file writes and execution use unstyled text.

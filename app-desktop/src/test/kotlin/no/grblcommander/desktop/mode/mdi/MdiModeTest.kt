@@ -5,14 +5,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import no.grblcommander.core.controller.GCodeOperation
-import no.grblcommander.desktop.mode.ControllerFixture
-import no.grblcommander.desktop.ui.CommanderApp
-import no.grblcommander.desktop.ui.ScreenshotCheckpoint
-import no.grblcommander.desktop.ui.runAtScreenshotSizes
 import java.util.*
 import kotlin.concurrent.schedule
 import kotlin.test.Test
@@ -20,6 +12,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import no.grblcommander.core.controller.GCodeOperation
+import no.grblcommander.desktop.mode.ControllerFixture
+import no.grblcommander.desktop.ui.CommanderApp
+import no.grblcommander.desktop.ui.ScreenshotCheckpoint
+import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
+import no.grblcommander.desktop.ui.runAtScreenshotSizes
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
@@ -298,6 +299,7 @@ class MdiModeTest {
             onNodeWithTag("gcode-input").performTextInput("M2")
             onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("M2")))
             onNodeWithTag("gcode-scrollbar").assertDoesNotExist()
+            highlightedLine(1)
             screenshot("mdi")
 
             // Keep the last line in view on both screen sizes while editing a scrollable buffer.
@@ -315,6 +317,7 @@ class MdiModeTest {
             onNodeWithTag("gcode-line-$lastLine").assertIsDisplayed().assertIsSelected()
             onNodeWithTag("gcode-input").performTextReplacement("M30")
             onNodeWithTag("gcode-scrollbar").assertIsDisplayed()
+            highlightedLine(lastLine)
             screenshot("mdi-page-2")
             onNodeWithTag("keypad-NUM+-15").performClick()
             onNodeWithTag("gcode-line-$lastLine").assertTextContains("M30").assertIsNotSelected()
@@ -397,6 +400,8 @@ class MdiModeTest {
             onNodeWithTag("keypad-NUM+-8").performClick()
             onNodeWithTag("keypad-NUM+-15").performClick()
             onNodeWithTag("gcode-line-6").assertTextContains("N60 G1 Y0")
+            highlightedLine(3)
+            highlightedLine(6)
             screenshot("mdi-running")
 
             onNodeWithTag("softkey-R8").performClick().assertIsSelected()
@@ -413,6 +418,7 @@ class MdiModeTest {
             onNode(executing, useUnmergedTree = true).assertDoesNotExist()
             onNode(sent, useUnmergedTree = true).assertDoesNotExist()
             onNodeWithText("Executing line 3", substring = true).assertExists()
+            highlightedLine(6)
             screenshot("mdi-running-display-off")
             followKey.performClick().assertIsSelected()
             formatKey.performClick()
@@ -478,6 +484,7 @@ class MdiModeTest {
             fixture.transport.autoStatus = false
             saveLine("N10 G1 X1")
             saveLine("N20 G1 X2")
+            highlightedLine(2)
             val start = onNodeWithTag("softkey-F1")
             start.assertTextContains("Cycle Start", substring = true).performClick()
             assertEquals("N10 G1 X1\n", fixture.nextCommand())
@@ -687,6 +694,7 @@ class MdiModeTest {
             openMdi(fixture)
             saveLine("N70 G0 X1")
             saveLine("N90 G0 X2")
+            highlightedLine(2)
             val start = onNodeWithTag("softkey-F1")
             // Keep the rejection capture free of transient pointer indication on F1.
             start.assertIsEnabled().performKeyInput { pressKey(Key.F1) }
@@ -725,6 +733,7 @@ class MdiModeTest {
         ControllerFixture().use { fixture ->
             openMdi(fixture)
             saveLine("G0 X1")
+            highlightedLine(1)
             val start = onNodeWithTag("softkey-F1")
             start.assertIsEnabled()
             fixture.receive("error:20")

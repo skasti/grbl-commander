@@ -45,6 +45,9 @@ nothing. Other I/O errors propagate.
 - Linux uses `$XDG_CONFIG_HOME/grbl-commander` for an absolute XDG path and
   `~/.config/grbl-commander` otherwise.
 
+Desktop owns the [TextMate definitions](gcode-editor.md#syntax-definitions)
+in the `syntax/` subdirectory.
+
 At startup the application creates each missing settings file independently.
 Existing files, including malformed ones, are left untouched during startup.
 Edit the files while the application is closed and restart to apply changes.

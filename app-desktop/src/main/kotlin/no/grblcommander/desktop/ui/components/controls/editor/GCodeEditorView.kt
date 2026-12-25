@@ -31,6 +31,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import no.grblcommander.desktop.ui.layout.ShellColors
+import no.grblcommander.desktop.ui.syntax.LocalSyntax
 
 /** One-based source positions resolved by the caller. */
 data class GCodeLineDecorations(val executingLine: Int? = null, val sentLine: Int? = null)
@@ -38,12 +39,6 @@ data class GCodeLineDecorations(val executingLine: Int? = null, val sentLine: In
 private val executionBackground = Color(0xFF20372A)
 private val executionMarker = Color(0xFF93D6A3)
 private val sentMarker = Color(0xFF8BD7FF)
-
-private val numericWord = Regex("""[A-Za-z][+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)""")
-private val numericBlock = Regex(""" *(?:${numericWord.pattern} *)+""")
-
-private fun formatLine(line: String): String =
-    if (numericBlock.matches(line)) numericWord.findAll(line).joinToString(" ") { it.value } else line
 
 private fun GCodeEditor.handleNavigation(event: KeyEvent): Boolean {
     if (event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return false
@@ -62,9 +57,12 @@ private fun GCodeEditor.handleNavigation(event: KeyEvent): Boolean {
 fun GCodeEditor.Render(
     modifier: Modifier = Modifier,
     decorations: GCodeLineDecorations = GCodeLineDecorations(),
+    filename: String? = null,
 ) = key(this) {
     val focus = remember { FocusRequester() }
     val lines = source
+    val tokens = highlighting.current(snapshot, filename)
+    val theme = LocalSyntax.current.theme
     val selected = selectedLine
     val editable = !readOnly
 
@@ -145,7 +143,7 @@ fun GCodeEditor.Render(
                         }
                         val line = lines[index]
                         Text(
-                            if (autoFormat) formatLine(line) else line,
+                            displayLine(line, autoFormat, tokens?.get(index), theme),
                             Modifier.weight(1f).padding(start = 1.dp).background(background).padding(inset),
                             style = codeStyle, color = ShellColors.text,
                         )

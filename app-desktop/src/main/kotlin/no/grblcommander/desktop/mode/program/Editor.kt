@@ -196,7 +196,7 @@ internal class Editor(
             }
             if (action is FileAction.Save) action.then()
         }
-        Render(readOnly = !editing || action != null, showKeypads = editing && available) {
+        Render(readOnly = !editing || action != null, showKeypads = editing && available, filename = file?.name) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             when (action) {
                 is FileAction.Open -> Text("Reading ${action.name}…")

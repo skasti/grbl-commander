@@ -21,6 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.Render
+import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
 import no.grblcommander.desktop.ui.layout.AppShell
 import no.grblcommander.desktop.ui.layout.LocalGridUnit
 import no.grblcommander.desktop.ui.layout.ShellState
@@ -105,6 +106,7 @@ class DigitalReadoutTest {
             onNode(readoutText("20.125")).fetchSemanticsNode().boundsInRoot.right,
             onNode(readoutText("5.125")).fetchSemanticsNode().boundsInRoot.right,
         )
+        highlightedLine(1)
         screenshot("dro-live")
     }
 
@@ -141,6 +143,7 @@ class DigitalReadoutTest {
         assertWarningBar("STALE")
         listOf("0.0000", "(1.2346)", "(-0.5000)", "2.0000", "—", "(—)")
             .forEach { assertVisibleText(it) }
+        highlightedLine(1)
         screenshot("dro-stale")
     }
 
@@ -153,6 +156,7 @@ class DigitalReadoutTest {
         onAllNodes(readoutText("—")).assertCountEquals(6)
         onAllNodes(readoutText("(—)")).assertCountEquals(6)
         onNode(readoutText("20.125")).assertDoesNotExist()
+        highlightedLine(1)
         screenshot("dro-disconnected")
 
         runOnIdle {
