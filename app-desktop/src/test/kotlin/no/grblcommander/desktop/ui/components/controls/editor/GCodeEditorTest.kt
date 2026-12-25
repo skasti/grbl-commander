@@ -114,9 +114,13 @@ class GCodeEditorTest {
             onNodeWithTag("gcode-line-4").performClick()
             input.performTextReplacement("draft")
             input.performTextInputSelection(TextRange(1, 4))
-            runOnIdle { editor.toggleSelection() }
+            runOnIdle {
+                assertEquals(TextRange(1, 4), editor.input.selection)
+                editor.toggleSelection()
+            }
             onNodeWithTag("gcode-line-3").performClick()
             onNodeWithTag("gcode-line-1").performClick()
+            runOnIdle { assertEquals(TextRange(1, 4), editor.input.selection) }
             fun copyShortcut() = onNodeWithTag("gcode-buffer").performKeyInput {
                 keyDown(Key.CtrlLeft)
                 pressKey(Key.C)
