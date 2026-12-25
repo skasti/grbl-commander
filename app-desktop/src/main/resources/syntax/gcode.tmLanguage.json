@@ -1,0 +1,45 @@
+{
+  "name": "G-code",
+  "scopeName": "source.gcode",
+  "fileTypes": ["nc", "ngc", "gcode", "gco", "tap", "cnc", "macro"],
+  "patterns": [
+    { "name": "comment.line.semicolon.gcode", "match": ";.*" },
+    {
+      "name": "string.other.register.gcode", "begin": "\\((?=&)", "end": "\\)|$",
+      "patterns": [{ "include": "#variable" }, { "include": "#expression" }]
+    },
+    { "name": "comment.block.gcode", "match": "\\([^)]*\\)?" },
+    { "name": "entity.name.function.gcode", "match": "(?i)O(?:\\d+|<[^>]+>)" },
+    {
+      "name": "keyword.control.gcode",
+      "match": "(?i)\\b(?:if|elseif|else|endif|while|endwhile|do|repeat|endrepeat|break|continue|return|sub|endsub|call|alarm|error)\\b"
+    },
+    {
+      "match": "(?i)([GM])([0-9]+(?:\\.[0-9]+)?)",
+      "captures": {
+        "1": { "name": "keyword.other.command.gcode" },
+        "2": { "name": "constant.numeric.command.gcode" }
+      }
+    },
+    { "name": "variable.parameter.gcode", "match": "[A-Za-z](?=\\s*[-+.0-9#\\[])" },
+    { "include": "#operand" }
+  ],
+  "repository": {
+    "operand": {
+      "patterns": [
+        { "include": "#variable" },
+        { "include": "#expression" },
+        { "name": "constant.numeric.gcode", "match": "(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)" },
+        { "name": "keyword.operator.gcode", "match": "(?i)[+*/=\\-]|\\b(?:eq|ne|gt|lt|ge|le|and|or|xor|mod)\\b" },
+        { "name": "support.function.gcode", "match": "(?i)\\b(?:exists|abs|sin|cos|tan|asin|acos|atan|exp|ln|round|fix|fup|sqrt)(?=\\s*\\[)" }
+      ]
+    },
+    "variable": {
+      "name": "variable.other.gcode", "match": "[#&]+(?:<[^>]+>|[0-9]+|(?=\\[))"
+    },
+    "expression": {
+      "name": "meta.expression.gcode", "begin": "\\[", "end": "\\]|$",
+      "patterns": [{ "include": "#operand" }]
+    }
+  }
+}

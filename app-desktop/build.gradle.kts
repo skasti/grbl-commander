@@ -24,6 +24,7 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.components.resources)
+    implementation("io.github.ivan-magda:kotlin-textmate-core:0.3.1")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
     // Confine live terminal updates to the desktop event-dispatch thread.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
