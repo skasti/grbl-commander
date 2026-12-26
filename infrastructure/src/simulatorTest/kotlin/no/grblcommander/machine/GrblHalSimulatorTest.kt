@@ -75,7 +75,7 @@ class GrblHalSimulatorTest {
                 assertTrue(firmware.options.isNotEmpty())
                 val status = connected.queryStatus()
                 assertTrue(status.executionState in setOf("Idle", "Alarm"))
-                assertEquals(3, assertNotNull(status.machinePosition).size)
+                assertEquals(3, status.machinePosition.size)
                 assertNotNull(connected.state.value.reportedAt)
                 if (status.isAlarm) assertTrue(connected.executeLine("\$X").accepted)
                 val rejected = connected.executeLine("G999")
@@ -272,23 +272,24 @@ class GrblHalSimulatorTest {
             try {
                 withTimeout(15.seconds) {
                     if (session.queryStatus().isAlarm) assertTrue(session.executeLine("\$X").accepted)
+                    assertTrue(session.executeLine("\$I+").accepted)
                     assertTrue(session.executeLine("\$13=0").accepted)
                     for ((mode, travel) in listOf("G21" to 0.5, "G20" to 12.7)) {
                         assertTrue(session.executeLine("$mode G90").accepted)
-                        val start = assertNotNull(session.queryStatus().machinePosition).first()
+                        val start = assertNotNull(session.queryStatus().machinePosition[Axis.X])
                         assertTrue(session.jog(JogRequest(Axis.X, -0.5, 30.0)).accepted)
                         // Wait for completed travel, independently of any one realtime status request.
                         val poller = pollJogStatus(session)
                         val end = try {
                             session.state.first { snapshot ->
                                 val status = snapshot.status
-                                val x = status?.machinePosition?.firstOrNull()
+                                val x = status?.machinePosition?.get(Axis.X)
                                 status?.executionState == "Idle" && x != null && x != start
                             }
                         } finally {
                             poller.cancelAndJoin()
                         }
-                        assertEquals(start - travel, assertNotNull(end.status?.machinePosition).first(), 0.01)
+                        assertEquals(start - travel, assertNotNull(end.status?.machinePosition?.get(Axis.X)), 0.01)
                         assertTrue(session.executeLine("\$G").responseLines.any { " $mode " in it })
                     }
                 }

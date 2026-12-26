@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.machine.Simulator
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.MachineSnapshot
 import org.junit.jupiter.api.io.TempDir
@@ -49,29 +50,29 @@ class JogHandlerSimulatorTest {
     }
 
     @Test fun `single step moves only X and returns to Idle`() = scenario {
-        val start = assertNotNull(queryStatus().machinePosition)
+        val start = queryStatus().machinePosition
         jogging.step(length = 1f, feedRate = 120f)
         assertTrue(jogging.jogging.value)
         state.first { it.status?.executionState == "Jog" }
         state.first { it.status?.executionState == "Idle" }
         jogging.jogging.first { !it }
-        val end = assertNotNull(queryStatus().machinePosition)
-        assertEquals(1.0, end.first() - start.first(), 0.001)
-        assertEquals(start.drop(1), end.drop(1))
+        val end = queryStatus().machinePosition
+        assertEquals(1.0, assertNotNull(end[Axis.X]) - assertNotNull(start[Axis.X]), 0.001)
+        for (axis in listOf(Axis.Y, Axis.Z)) assertEquals(assertNotNull(start[axis]), end[axis])
     }
 
     @Test fun `five rapid one millimetre steps move X five millimetres`() = scenario {
-        val start = assertNotNull(queryStatus().machinePosition)
+        val start = queryStatus().machinePosition
         repeat(5) { jogging.step(length = 1f) }
         jogging.jogging.first { !it }
-        val end = assertNotNull(queryStatus().machinePosition)
+        val end = queryStatus().machinePosition
         assertEquals(5, sent().count { it.startsWith("\$J=") })
-        assertEquals(5.0, end.first() - start.first(), 0.001)
-        assertEquals(start.drop(1), end.drop(1))
+        assertEquals(5.0, assertNotNull(end[Axis.X]) - assertNotNull(start[Axis.X]), 0.001)
+        for (axis in listOf(Axis.Y, Axis.Z)) assertEquals(assertNotNull(start[axis]), end[axis])
     }
 
     @Test fun `incremental wheel pulses move one step per tick`() = scenario {
-        val start = assertNotNull(queryStatus().machinePosition)
+        val start = queryStatus().machinePosition
         jogging.stepLength = 0.1f
         // Exercise individual ticks without assuming a queued step outlives a slow simulator reply.
         repeat(3) { index ->
@@ -79,8 +80,8 @@ class JogHandlerSimulatorTest {
             jogging.jogging.first { !it }
             assertNull(jogging.failure.value)
             assertEquals(index + 1, sent().count { it.startsWith("\$J=") })
-            val x = assertNotNull(state.value.status?.machinePosition).first()
-            assertEquals((index + 1) * 0.1, x - start.first(), 0.001)
+            val x = assertNotNull(state.value.status?.machinePosition?.get(Axis.X))
+            assertEquals((index + 1) * 0.1, x - assertNotNull(start[Axis.X]), 0.001)
         }
     }
 

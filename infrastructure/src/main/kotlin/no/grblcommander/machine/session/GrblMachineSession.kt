@@ -696,7 +696,16 @@ class GrblMachineSession(
     }
 
     private fun handleInformationMessage(line: String) {
+        val awaitingAxes = currentFirmwareInfo.axes.isEmpty()
         currentFirmwareInfo.accept(line)
+        val axes = currentFirmwareInfo.axes
+        if (awaitingAxes && axes.isNotEmpty()) {
+            val previous = state.value
+            mutableState.value = previous.copy(
+                status = previous.status?.withLabels(axes),
+                wco = previous.wco.withLabels(axes),
+            )
+        }
         GCodeParserState.parse(line)?.let { report ->
             val previous = state.value
             val merged = previous.parserState.merge(report)
@@ -776,7 +785,7 @@ class GrblMachineSession(
         val wcsChanged = reportedWcs != null && (parser.activeWorkCoordinateSystem == null ||
             parser.activeWorkCoordinateSystem != previous.parserState.activeWorkCoordinateSystem)
         val observed = previous.copy(
-            status = message.report.resolveCoordinates(previous.status, wcsChanged),
+            status = message.report.withLabels(currentFirmwareInfo.axes).resolveCoordinates(previous.status, wcsChanged),
             parserState = parser,
             reportedAt = receivedAt,
             executingLineChangedAt = when (lineNumber) {
@@ -832,7 +841,7 @@ class GrblMachineSession(
         val offset = WorkCoordinateOffset.parse(line)
         mutableState.value = if (offset == null) snapshot else {
             currentFirmwareInfo.registerWCS(offset.name)
-            snapshot.withWorkCoordinateOffset(offset)
+            snapshot.copy(wco = snapshot.wco.updated(offset, currentFirmwareInfo.axes))
         }
         pending?.takeUnless { it.abandoned }?.lines?.add(line)
     }
@@ -937,7 +946,7 @@ class GrblMachineSession(
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             currentFirmwareInfo.clear()
             mutableState.value = state.value.copy(
-                wco = emptyList(),
+                wco = WorkCoordinateOffsets(),
                 parserState = GCodeParserState(),
                 executingLineChangedAt = null, connection = connection, failure = error.message ?: error.javaClass.simpleName,
                 normalCommandsSynchronized = false, resetInProgress = false, resetRequired = true,

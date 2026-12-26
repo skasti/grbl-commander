@@ -35,7 +35,7 @@ internal fun editWorkCoordinate(
 ) {
     setCoordinate(controller, "Set ${slot.label}", slot, system, session, value) { snapshot ->
         snapshot.commandEpoch == epoch &&
-            slot.coordinate(snapshot.status?.workPosition) == initial
+            snapshot.status?.workPosition?.get(slot) == initial
     }
 }
 
@@ -51,7 +51,7 @@ private fun setCoordinate(
         fun ready(snapshot: MachineSnapshot) =
             controller.sessionIdentity.value == session && snapshot.parserState.activeWorkCoordinateSystem == system &&
                 snapshot.canZeroAxis() && controller.firmwareInfo.reportedAxes.getOrNull(index) == slot &&
-                slot.coordinate(snapshot.status?.workPosition)?.isFinite() == true && unchanged(snapshot)
+                snapshot.status?.workPosition?.get(axis)?.isFinite() == true && unchanged(snapshot)
 
         try {
             // Zero is independent of both report and program units.
