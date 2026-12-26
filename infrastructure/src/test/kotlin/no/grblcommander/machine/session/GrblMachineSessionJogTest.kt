@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import no.grblcommander.machine.protocol.Axis
 
 class GrblMachineSessionJogTest {
     @Test fun `custom confirmation window accepts Idle beyond the default timeout`() = runBlocking<Unit> {
@@ -45,7 +46,7 @@ class GrblMachineSessionJogTest {
             val session = GrblMachineSession(transport, this)
             try {
                 identify(session, transport)
-                val move = async { session.jog(JogRequest(JogRequest.Axis.X, -0.25, 100.0)) }
+                val move = async { session.jog(JogRequest(Axis.X, -0.25, 100.0)) }
                 assertEquals("\$J=G91 X-0.25 F100\n", transport.writes.receive())
                 transport.emit("ok\n")
                 assertTrue(move.await().accepted)
@@ -57,17 +58,17 @@ class GrblMachineSessionJogTest {
     }
 
     @Test fun `extra axis words preserve signed distance and feed`() {
-        for (axis in JogRequest.Axis.entries) {
+        for (axis in Axis.entries) {
             assertEquals("\$J=G91 ${axis.name}-1 F2", JogRequest(axis, -1.0, 2.0).command())
         }
-        assertFailsWith<IllegalArgumentException> { JogRequest.Axis.valueOf("F") }
-        assertFailsWith<IllegalArgumentException> { JogRequest.Axis.valueOf("A1 X") }
+        assertFailsWith<IllegalArgumentException> { Axis.valueOf("F") }
+        assertFailsWith<IllegalArgumentException> { Axis.valueOf("A1 X") }
     }
 
     @Test fun `invalid JogRequest is rejected`() = runBlocking<Unit> {
         withTimeout(SESSION_TEST_TIMEOUT) {
             assertFailsWith<IllegalArgumentException> {
-                JogRequest(JogRequest.Axis.X, 0.0, 10.0)
+                JogRequest(Axis.X, 0.0, 10.0)
             }
         }
     }
@@ -80,7 +81,7 @@ class GrblMachineSessionJogTest {
             try {
                 identify(session, transport)
                 transport.onWrite = { if (it.startsWith("\$J=")) finishWrite.await() }
-                val request = JogRequest(JogRequest.Axis.Y, 1.0, 20.0)
+                val request = JogRequest(Axis.Y, 1.0, 20.0)
                 val jog = async { runCatching { session.jog(request) } }
                 assertEquals("\$J=G91 Y1 F20\n", transport.writes.receive())
                 val queued = async(start = CoroutineStart.UNDISPATCHED) { runCatching { session.executeLine("\$G") } }
@@ -118,7 +119,7 @@ class GrblMachineSessionJogTest {
                 val current = async { session.executeLine("\$G") }
                 assertEquals("\$G\n", transport.writes.receive())
                 val jog = async(start = CoroutineStart.UNDISPATCHED) {
-                    runCatching { session.jog(JogRequest(JogRequest.Axis.X, 0.1, 10.0)) }
+                    runCatching { session.jog(JogRequest(Axis.X, 0.1, 10.0)) }
                 }
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
                 assertEquals(RealtimeCommand.JOG_CANCEL.encodeAsString(),transport.writes.receive())
@@ -143,7 +144,7 @@ class GrblMachineSessionJogTest {
             val session = GrblMachineSession(transport, this)
             try {
                 identify(session, transport)
-                val jog = async { runCatching { session.jog(JogRequest(JogRequest.Axis.X, 1.0, 10.0)) } }
+                val jog = async { runCatching { session.jog(JogRequest(Axis.X, 1.0, 10.0)) } }
                 assertEquals("\$J=G91 X1 F10\n", transport.writes.receive())
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
                 assertIs<CommandCorrelationException>(jog.await().exceptionOrNull())
@@ -164,7 +165,7 @@ class GrblMachineSessionJogTest {
             val session = GrblMachineSession(transport, this)
             try {
                 identify(session, transport)
-                val jog = async { session.jog(JogRequest(JogRequest.Axis.Z, 0.1, 10.0)) }
+                val jog = async { session.jog(JogRequest(Axis.Z, 0.1, 10.0)) }
                 assertEquals("\$J=G91 Z0.1 F10\n", transport.writes.receive())
                 transport.emit("ok\n")
                 assertTrue(jog.await().accepted)
@@ -189,7 +190,7 @@ class GrblMachineSessionJogTest {
             val session = GrblMachineSession(transport, this)
             try {
                 identify(session, transport)
-                val jog = async { runCatching { session.jog(JogRequest(JogRequest.Axis.X, 1.0, 10.0)) } }
+                val jog = async { runCatching { session.jog(JogRequest(Axis.X, 1.0, 10.0)) } }
                 assertEquals("\$J=G91 X1 F10\n", transport.writes.receive())
                 assertIs<RealtimeOutcome.Success>(session.jogCancel())
                 assertEquals(RealtimeCommand.JOG_CANCEL.encodeAsString(),transport.writes.receive())

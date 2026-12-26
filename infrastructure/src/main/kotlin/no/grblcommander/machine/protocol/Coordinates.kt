@@ -10,11 +10,6 @@ data class Coordinates(
     val size get() = values.size
     fun isEmpty() = values.isEmpty()
 
-    // Temporary positional access for downstream callers during migration.
-    fun getOrNull(index: Int) = values.getOrNull(index)
-    fun first() = values.first()
-    fun drop(count: Int) = values.drop(count)
-
     operator fun get(axis: Axis): Double? = values.getOrNull(labels.indexOf(axis.name))
 
     /** Presentation may also read unknown labels, but only at their observed slot. */
