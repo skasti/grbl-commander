@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.ControllerActionException.Reason
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest
 import no.grblcommander.machine.session.MachineSession
@@ -117,14 +118,14 @@ internal class DefaultJogHandler(
             require(value.isFinite() && value > 0)
             field = value
         }
-    override var axis = JogRequest.Axis.X
+    override var axis = Axis.X
     override var feedRate = 600f
         set(value) {
             require(value.isFinite() && value > 0)
             field = value
         }
 
-    override fun step(length: Float, axis: JogRequest.Axis, feedRate: Float, continuous: Boolean) {
+    override fun step(length: Float, axis: Axis, feedRate: Float, continuous: Boolean) {
         val request = request(length, axis, feedRate)
         synchronized(gate) {
             val target = inputSession() ?: return
@@ -244,7 +245,7 @@ internal class DefaultJogHandler(
         }
     }
 
-    private fun request(length: Float, axis: JogRequest.Axis, feed: Float) =
+    private fun request(length: Float, axis: Axis, feed: Float) =
         JogRequest(axis, length.toString().toDouble(), feed.toString().toDouble())
 
     private fun inputSession(): MachineSession? {

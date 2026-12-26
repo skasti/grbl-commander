@@ -1,7 +1,7 @@
 package no.grblcommander.core.controller
 
 import kotlinx.coroutines.flow.StateFlow
-import no.grblcommander.machine.session.JogRequest
+import no.grblcommander.machine.protocol.Axis
 
 /** Manual motion inputs. Distance and feed use active controller units. */
 interface JogHandler {
@@ -15,7 +15,7 @@ interface JogHandler {
     val failure: StateFlow<ControllerActionException?>
 
     var stepLength: Float
-    var axis: JogRequest.Axis
+    var axis: Axis
     var feedRate: Float
 
     /**
@@ -25,7 +25,7 @@ interface JogHandler {
      */
     fun step(
         length: Float = stepLength,
-        axis: JogRequest.Axis = this.axis,
+        axis: Axis = this.axis,
         feedRate: Float = this.feedRate,
         continuous: Boolean = false,
     )
