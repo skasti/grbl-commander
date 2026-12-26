@@ -538,7 +538,14 @@ under both sources with its own value.
 · [FlexiHAL `e22aa46c`](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L858-L960)
 
 `axes` holds the letters from `AXS` as a list in report order when the
-supplied count matches the letters. `auxIO` is `null` until a valid `AUX IO`
+supplied count matches the letters. `reportedAxes` retains each zero-based
+slot and label, including unknown words whose `axis` is null. The protocol
+`Axis` enum defines valid words for jogging and coordinate commands.
+`FirmwareInfo.coordinate(axis, position)` looks up a work or machine value
+in that order and returns null for missing axes or values. For XYZBA, B
+uses index 3 and A uses index 4 regardless of enum order.
+
+`auxIO` is `null` until a valid `AUX IO`
 record supplies four non-negative integers. The `AuxIO` fields follow
 the report order of `digitalInputs`, `digitalOutputs`, `analogInputs` and
 `analogOutputs`. An invalid record preserves the last valid counts.

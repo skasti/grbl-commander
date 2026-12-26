@@ -9,6 +9,7 @@ import kotlinx.coroutines.withTimeout
 import no.grblcommander.machine.firmware.OptionKey.NewOpt
 import no.grblcommander.machine.firmware.OptionKey.OptField
 import no.grblcommander.machine.firmware.OptionKey.OptFlag
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.WorkCoordinateOffset
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.GrblMachineSession
@@ -24,6 +25,25 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FirmwareInfoTest {
+    @Test fun `axis words use firmware slots even across unknown axes and short positions`() {
+        val info = MutableFirmwareInfo()
+        val position = listOf(1.0, 2.0, 3.0, 4.0, 5.0)
+        assertNull(info.snapshot().coordinate(Axis.X, position))
+        info.accept("[AXS:3:XYZ]")
+        assertEquals(3.0, info.snapshot().coordinate(Axis.Z, position))
+        assertNull(info.snapshot().coordinate(Axis.A, position))
+        info.accept("[AXS:5:XYZBA]")
+        assertEquals(4.0, info.snapshot().coordinate(Axis.B, position))
+        assertEquals(5.0, info.snapshot().coordinate(Axis.A, position))
+        info.accept("[AXS:5:XYZFB]")
+        val report = info.snapshot()
+        assertNull(report.reportedAxes[3].axis)
+        assertEquals(Axis.B, report.reportedAxes[4].axis)
+        assertEquals(5.0, report.coordinate(Axis.B, position))
+        assertNull(report.coordinate(Axis.B, position.dropLast(1)))
+        assertNull(report.coordinate(Axis.B, null))
+    }
+
     private fun scenario(
         test: suspend CoroutineScope.(GrblMachineSession, InMemoryTransport) -> Unit,
     ) = runBlocking {
