@@ -1,6 +1,7 @@
 package no.grblcommander.machine.firmware
 
 import java.util.Collections
+import no.grblcommander.machine.protocol.Axis
 
 /** A snapshot of build information observed on the current session. */
 sealed interface FirmwareInfo {
@@ -12,6 +13,13 @@ sealed interface FirmwareInfo {
     val supportedWCOs: List<String>?
     val axes: List<String>
     val auxIO: AuxIO?
+
+    /** Unknown words retain their slots in position reports and rotary masks. */
+    val reportedAxes: List<ReportedAxis>
+        get() = axes.mapIndexed(::ReportedAxis)
+
+    fun coordinate(axis: Axis, position: List<Double>?): Double? =
+        reportedAxes.firstOrNull { it.axis == axis }?.coordinate(position)
 
     /** Returns whether [option] has the Boolean value `true`. */
     fun enabled(option: OptionKey): Boolean = this.option<Boolean>(option) == true
@@ -36,6 +44,12 @@ sealed interface FirmwareInfo {
         override val auxIO: AuxIO? = null,
         override val supportedWCOs: List<String>? = null,
     ) : FirmwareInfo
+}
+
+data class ReportedAxis(val index: Int, val label: String) {
+    val axis: Axis? = Axis.fromWord(label)
+
+    fun coordinate(position: List<Double>?): Double? = position?.getOrNull(index)
 }
 
 /** Returns the observed value for [key] when it has the requested type. */
