@@ -25,12 +25,12 @@ import kotlinx.coroutines.test.runTest
 import no.grblcommander.core.commands.CommandSource
 import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.firmware.FirmwareInfo
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.CommandAcknowledgment
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.JogRequest
-import no.grblcommander.machine.session.JogRequest.Axis
 import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand

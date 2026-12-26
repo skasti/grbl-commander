@@ -24,7 +24,8 @@ existing one.
 
 ## Jogging
 
-`controller.jogging` exposes one core `JogHandler`. Its defaults are X,
+`controller.jogging` exposes one core `JogHandler`. Its axis and per-step overrides
+use the protocol `Axis` word independently of report order. Its defaults are X,
 a step of 0.01 and F600 in [controller units](grbl-session.md#jogging-and-cancellation). Select the axis, step length and feed
 independently. The caller translates device events into these inputs.
 
