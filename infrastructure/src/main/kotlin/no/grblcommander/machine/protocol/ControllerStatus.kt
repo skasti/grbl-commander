@@ -23,15 +23,6 @@ data class ControllerStatus(
         else -> null
     },
 ) {
-    // Source compatibility for callers constructing status fixtures during migration.
-    constructor(
-        executionState: String, machinePosition: List<Double>?, workPosition: List<Double>?,
-        workCoordinateOffset: List<Double>?, fields: Map<String, String>,
-    ) : this(
-        executionState, Coordinates(machinePosition.orEmpty()), Coordinates(workPosition.orEmpty()),
-        Coordinates(workCoordinateOffset.orEmpty()), fields,
-    )
-
     /** Case-insensitive state type and numeric substate; [executionState] retains the exact token. */
     val state: ControllerState = ControllerState.fromExecutionState(executionState)
 
