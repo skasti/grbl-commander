@@ -16,9 +16,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import no.grblcommander.desktop.ui.components.controls.editor.GCodeEditor
 import no.grblcommander.desktop.ui.components.controls.editor.Render
 import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
@@ -29,7 +26,11 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.machine.firmware.ReportedAxis
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class DigitalReadoutTest {
@@ -132,9 +133,9 @@ class DigitalReadoutTest {
             inchCoordinates = true,
             activeWorkCoordinateSystem = "G59",
             axes = listOf(
-                ReadoutAxis("X", -0.00001, 1.23456),
-                ReadoutAxis("Y", null, -0.5),
-                ReadoutAxis("Z", 2.0, Double.NaN),
+                ReadoutAxis(ReportedAxis(0, "X"), -0.00001, 1.23456),
+                ReadoutAxis(ReportedAxis(1, "Y"), null, -0.5),
+                ReadoutAxis(ReportedAxis(2, "Z"), 2.0, Double.NaN),
             ),
         )
         setContent { ReadoutFixture(stale) }
@@ -214,12 +215,12 @@ class DigitalReadoutTest {
 
 private val sampleReadout = DigitalReadoutState(
     axes = listOf(
-        ReadoutAxis("X", 20.125, 120.125),
-        ReadoutAxis("Y", -15.0, 85.0),
-        ReadoutAxis("Z", 5.125, -42.0),
-        ReadoutAxis("A", 270.0, 79.05),
-        ReadoutAxis("B", 0.0, 42.5),
-        ReadoutAxis("C", -180.0, -225.0),
+        ReadoutAxis(ReportedAxis(0, "X"), 20.125, 120.125),
+        ReadoutAxis(ReportedAxis(1, "Y"), -15.0, 85.0),
+        ReadoutAxis(ReportedAxis(2, "Z"), 5.125, -42.0),
+        ReadoutAxis(ReportedAxis(3, "A"), 270.0, 79.05),
+        ReadoutAxis(ReportedAxis(4, "B"), 0.0, 42.5),
+        ReadoutAxis(ReportedAxis(5, "C"), -180.0, -225.0),
     ),
     availability = ReadoutAvailability.Live,
     availableWorkCoordinateSystems = WorkCoordinateSystem.entries.take(6),

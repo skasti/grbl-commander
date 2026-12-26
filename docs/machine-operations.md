@@ -202,8 +202,9 @@ uses the width of the CODE and NUM+ keypads and the space above them. The
 same control during editing and execution. Manual displays it in its upper-right
 workspace. The control sends no status requests.
 
-The mapping pairs confirmed firmware axis labels in report order with the
-[session's resolved positions](grbl-session.md#protocol-framing) by index.
+The readout follows firmware order and reads the
+[session's resolved positions](grbl-session.md#coordinate-observations)
+by reported axis. A label that no longer matches its slot shows a placeholder.
 It uses the existing status updates and [Controller freshness policy](controller.md#session-and-execution-ownership).
 While connecting, waiting for a report or missing axis metadata, the panel
 shows unavailable data. A failed or closed connection counts as disconnected.
@@ -233,7 +234,8 @@ establish report precision. Feed, spindle and override readouts are planned.
 
 In Manual, MDI and Program, tapping a confirmed axis key requests zero for that work
 axis in the displayed coordinate system without a confirmation dialog.
-Firmware report order maps each position to its axis. Only grblHAL axis
+The DRO retains the firmware slot with each reading. Unknown labels remain
+visible without zero or edit actions. Only protocol axis
 words (X, Y, Z, A, B, C, U, V, W) can be sent. The button requires a live, finite work coordinate,
 a known WCS and a connected, synchronized controller in Idle or Tool with
 no alarm, reset or active operation. An exclusive MPG gesture blocks input.
@@ -242,7 +244,7 @@ The shared DRO builds the command and checks its admission conditions.
 It uses `ComposableController.request` for window-scoped execution and
 failure reporting. The DRO calls `Controller.executeLine` with `G10 L20`, the displayed WCS
 as P1–P9 (G54–G59.3) and one axis word, for example `G10 L20 P2 Z0` for G55.
-Admission rechecks the session, WCS, axis and controller state. The command
+Admission rechecks the session, WCS, axis at the captured slot and controller state. The command
 requests no motion. Firmware accounts for G92 and tool length compensation
 when calculating the stored offset for the specified axis
 ([grblHAL](https://github.com/grblHAL/core/blob/bf39ad25b71159b59b8ad602e3c36f0767b57b48/gcode.c#L3168-L3179),
