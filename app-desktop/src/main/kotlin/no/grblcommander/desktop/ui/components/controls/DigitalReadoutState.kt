@@ -1,5 +1,6 @@
 package no.grblcommander.desktop.ui.components.controls
 
+import no.grblcommander.machine.firmware.ReportedAxis
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -12,7 +13,9 @@ internal data class DigitalReadoutState(
     val inchCoordinates: Boolean = false,
 )
 
-internal data class ReadoutAxis(val label: String, val work: Double?, val machine: Double?)
+internal data class ReadoutAxis(val slot: ReportedAxis, val work: Double?, val machine: Double?) {
+    val label get() = slot.label
+}
 
 internal enum class ReadoutAvailability {
     Live, Stale, Disconnected, Unavailable,
@@ -21,7 +24,7 @@ internal enum class ReadoutAvailability {
 private val standardSystems = WorkCoordinateSystem.entries.takeWhile { it <= WorkCoordinateSystem.G59 }
 
 internal fun MachineSnapshot.digitalReadoutState(
-    axes: List<String>,
+    axes: List<ReportedAxis>,
     fresh: Boolean,
     supportedWCOs: List<String>? = null,
 ): DigitalReadoutState {
@@ -39,8 +42,8 @@ internal fun MachineSnapshot.digitalReadoutState(
         it in standardSystems || it == active || supportedWCOs?.contains(it.code) == true
     }
     return DigitalReadoutState(
-        axes = axes.mapIndexed { index, label ->
-            ReadoutAxis(label, observation?.workPosition?.getOrNull(index), observation?.machinePosition?.getOrNull(index))
+        axes = axes.map { slot ->
+            ReadoutAxis(slot, observation?.workPosition?.get(slot), observation?.machinePosition?.get(slot))
         },
         availability = availability,
         availableWorkCoordinateSystems = systems,

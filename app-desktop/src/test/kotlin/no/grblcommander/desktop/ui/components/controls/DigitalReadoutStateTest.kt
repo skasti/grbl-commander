@@ -5,19 +5,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import no.grblcommander.machine.firmware.ReportedAxis
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.protocol.Coordinates
 import no.grblcommander.machine.protocol.GCodeParserState
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 
 class DigitalReadoutStateTest {
-    private val axes = listOf("Z", "X", "A")
+    private val labels = listOf("Z", "X", "A")
+    private val axes = labels.mapIndexed(::ReportedAxis)
     private val status = ControllerStatus(
         executionState = "Idle",
-        machinePosition = listOf(12.0, 4.0),
-        workPosition = listOf(-3.0),
-        workCoordinateOffset = null,
+        machinePosition = Coordinates(listOf(12.0, 4.0), labels),
+        workPosition = Coordinates(listOf(-3.0), labels),
         fields = emptyMap(),
     )
     private val connected = MachineSnapshot(
@@ -28,7 +30,7 @@ class DigitalReadoutStateTest {
         val live = connected.digitalReadoutState(axes, fresh = true)
         assertEquals(ReadoutAvailability.Live, live.availability)
         assertEquals(
-            listOf(ReadoutAxis("Z", -3.0, 12.0), ReadoutAxis("X", null, 4.0), ReadoutAxis("A", null, null)),
+            listOf(ReadoutAxis(axes[0], -3.0, 12.0), ReadoutAxis(axes[1], null, 4.0), ReadoutAxis(axes[2], null, null)),
             live.axes,
         )
         assertEquals(listOf("G54", "G55", "G56", "G57", "G58", "G59"), live.availableWorkCoordinateSystems.map { it.code })
@@ -36,6 +38,12 @@ class DigitalReadoutStateTest {
         assertFalse(live.inchCoordinates)
         val stale = connected.digitalReadoutState(axes, fresh = false)
         assertEquals(live.copy(availability = ReadoutAvailability.Stale), stale)
+    }
+
+    @Test fun changedLabelsDoNotRedirectStoredReadings() {
+        val reordered = listOf("X", "Z", "A").mapIndexed(::ReportedAxis)
+        val state = connected.digitalReadoutState(reordered, fresh = true)
+        assertTrue(state.axes.all { it.machine == null && it.work == null })
     }
 
     @Test fun requiresConfirmedAxesAndWorkSystem() {

@@ -57,8 +57,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -77,10 +75,11 @@ import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.rememberCurrentTime
-import no.grblcommander.machine.session.JogRequest.Axis
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
 
-private val jogWords = Axis.entries.map { it.name }.toSet()
 private val jogIncrements = listOf(
     0.001f, 0.002f, 0.005f,
     0.01f, 0.02f, 0.05f,
@@ -180,7 +179,7 @@ private fun JogButtons(
     modifier: Modifier,
     keyWidth: Dp,
     gap: Dp,
-    axes: List<String>,
+    axes: List<Axis>,
     extraAxes: List<Axis>,
     enabled: Boolean,
     stopEnabled: Boolean,
@@ -195,7 +194,7 @@ private fun JogButtons(
         val label = axis.name + if (sign > 0) "+" else "−"
         JogKey(
             onClick = { onStep(axis, sign) },
-            enabled = enabled && axis.name in axes,
+            enabled = enabled && axis in axes,
             modifier = key.semantics { contentDescription = "Jog $label" },
         ) { color ->
             Text("$arrow $label", color = color, style = MaterialTheme.typography.titleMedium)
@@ -302,7 +301,7 @@ internal class ManualMode(
         }
         // Firmware metadata can arrive independently of a state update.
         rememberCurrentTime()
-        val reportedAxes = controller.firmwareInfo.axes
+        val reportedAxes = controller.firmwareInfo.reportedAxes
         // Routine status reports can arrive before Compose collects them. Only a change
         // of session, connection or command epoch invalidates the axis metadata here.
         val latest = controller.state.value
@@ -310,12 +309,12 @@ internal class ManualMode(
             controller.sessionIdentity.value == session && latest.connection == Connection.CONNECTED &&
             latest.commandEpoch == snapshot.commandEpoch
         ) {
-            reportedAxes.filter(jogWords::contains)
+            reportedAxes.mapNotNull { it.axis }
         } else {
             emptyList()
         }
 
-        var requestedAxis by remember(session) { mutableStateOf<String?>(null) }
+        var requestedAxis by remember(session) { mutableStateOf<Axis?>(null) }
         val selectedAxis = requestedAxis?.takeIf(axes::contains) ?: axes.firstOrNull()
         val jogAvailable = selectedAxis != null && jogging.enabled
         val jogActive by jogging.jogging.collectAsState(context = Dispatchers.Main)
@@ -327,8 +326,7 @@ internal class ManualMode(
         val increment = jogIncrements[incrementIndex]
         SideEffect {
             if (selectedAxis != null) {
-                val axis = Axis.valueOf(selectedAxis)
-                if (jogging.axis != axis) jogging.axis = axis
+                if (jogging.axis != selectedAxis) jogging.axis = selectedAxis
             }
             if (jogging.stepLength != increment) jogging.stepLength = increment
         }
@@ -351,7 +349,7 @@ internal class ManualMode(
                 val wheelMargin = ((belowReadout - minimumWheelSize) / 2).coerceIn(verticalInset, 60.dp)
                 val wheelEnd = (wheelMargin - horizontalInset).coerceAtLeast(0.dp)
                 val wheelSize = minOf(belowReadout - wheelMargin * 2, droWidth - wheelEnd)
-                val extraAxes = axes.map(Axis::valueOf).filter { it != Axis.X && it != Axis.Y && it != Axis.Z }
+                val extraAxes = axes.filter { it != Axis.X && it != Axis.Y && it != Axis.Z }
                 // Leave room for both fourth-axis buttons at both compact workspace heights.
                 val keyWidth = maxOf(if (extraAxes.isEmpty()) 72.dp else 60.dp, LocalGridUnit.current)
                 val gap = LocalGridUnit.current * standardKeyGapRatio
@@ -381,7 +379,7 @@ internal class ManualMode(
                                         selected = selectedAxis == axis,
                                         onClick = { if (exclusivePointer == null) requestedAxis = axis },
                                         enabled = exclusivePointer == null,
-                                        label = { Text(axis) },
+                                        label = { Text(axis.name) },
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("manual-axis-$axis"),
                                     )
                                 }
@@ -455,9 +453,9 @@ internal class ManualMode(
                         ) { axis, sign ->
                             if (exclusivePointer == null && jogging.enabled && session == controller.sessionIdentity.value &&
                                 snapshot.commandEpoch == controller.state.value.commandEpoch &&
-                                axis.name in controller.firmwareInfo.axes
+                                axis in axes && reportedAxes == controller.firmwareInfo.reportedAxes
                             ) {
-                                requestedAxis = axis.name
+                                requestedAxis = axis
                                 jogging.axis = axis
                                 jogging.step(length = sign * increment, axis = axis)
                             }
@@ -485,12 +483,13 @@ internal class ManualMode(
                             parent = this@ManualMode,
                         )
                         // A session or supported-axis change ends the current wheel gesture.
-                        key(session, selectedAxis, snapshot.commandEpoch, gestureCancellation) {
+                        key(session, reportedAxes, selectedAxis, snapshot.commandEpoch, gestureCancellation) {
                             VirtualMpg(
                                 onTicks = { ticks ->
                                     if (session == controller.sessionIdentity.value &&
                                         snapshot.commandEpoch == controller.state.value.commandEpoch &&
-                                        selectedAxis != null && selectedAxis in controller.firmwareInfo.axes
+                                        selectedAxis != null && selectedAxis == jogging.axis &&
+                                        reportedAxes == controller.firmwareInfo.reportedAxes
                                     ) {
                                         pulseLog.record(ticks)
                                         submitMpgTicks(ticks)

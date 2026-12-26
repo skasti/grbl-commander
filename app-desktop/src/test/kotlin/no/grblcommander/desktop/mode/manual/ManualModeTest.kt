@@ -31,11 +31,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.test.waitUntilExactlyOneExists
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -57,8 +52,13 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.navigation.ScreenStack
 import no.grblcommander.desktop.ui.navigation.ScreenStackHost
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.ControllerStateType
-import no.grblcommander.machine.session.JogRequest.Axis
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ManualModeTest {
@@ -315,8 +315,9 @@ class ManualModeTest {
             onNodeWithTag("manual-increment-0.1").performClick()
             runBlocking { fixture.transport.emit("[AXS:4:XYZA]\n") }
             waitUntilExactlyOneExists(hasTestTag("manual-axis-A"), timeoutMillis = 5_000)
-            runBlocking { fixture.transport.emit("[AXS:5:XYZAB]\n") }
+            runBlocking { fixture.transport.emit("[AXS:6:XYZFBA]\n") }
             waitUntilExactlyOneExists(hasTestTag("manual-axis-B"), timeoutMillis = 5_000)
+            onNodeWithTag("manual-axis-F").assertDoesNotExist()
             for ((label, step) in listOf(
                 "↑ Y+" to (Axis.Y to 0.1f), "↓ Y−" to (Axis.Y to -0.1f),
                 "← X−" to (Axis.X to -0.1f), "→ X+" to (Axis.X to 0.1f),
@@ -622,6 +623,11 @@ class ManualModeTest {
                 }
                 runOnIdle { windowFocused = true }
                 finishInvalidated(beforeFocus)
+
+                val beforeRemap = start()
+                runBlocking { fixture.transport.emit("[AXS:3:YXZ]\n") }
+                waitUntil(timeoutMillis = 5_000) { manual.exclusivePointer == null }
+                finishInvalidated(beforeRemap)
 
                 val beforeReset = start()
                 val epoch = fixture.owner.state.value.commandEpoch

@@ -73,7 +73,8 @@ those limits (for example, 0.01, 0.02, 0.05, 0.1). The wheel requires a
 confirmed axis and an enabled [jog handler](machine-operations.md#jogging).
 Turning the wheel forwards signed ticks to the handler.
 
-The selector follows firmware order. Additional confirmed axes have a pair
+The selector follows firmware order and skips unknown axis words. A change
+to the reported mapping interrupts a held wheel gesture. Additional confirmed axes have a pair
 of direction keys beside Z in that order. Scroll the selector or the pairs
 horizontally when needed. XY and Stop stay fixed. Check the active parser
 mode before jogging. The same increment represents inches in G20 and

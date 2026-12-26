@@ -8,13 +8,11 @@ import no.grblcommander.core.controller.Controller
 import no.grblcommander.core.controller.ControllerActionException
 import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.desktop.ui.ComposableController
+import no.grblcommander.machine.firmware.ReportedAxis
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.protocol.GCodeParserState.Units
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot
-
-// AXS accepts arbitrary capital letters. Never interpolate another G-code word as an axis.
-internal fun String.isCoordinateWord() = length == 1 && first() in "XYZABCUVW"
 
 private val mmPerInch = BigDecimal("25.4")
 private val coordinatePrecision = MathContext(9)
@@ -25,34 +23,35 @@ internal fun MachineSnapshot.canZeroAxis() =
         inState(ControllerStateType.IDLE, ControllerStateType.TOOL)
 
 internal fun zeroWorkAxis(
-    controller: ComposableController, axis: String, system: WorkCoordinateSystem, session: Controller.SessionIdentity,
+    controller: ComposableController, slot: ReportedAxis, system: WorkCoordinateSystem, session: Controller.SessionIdentity,
 ) {
-    setCoordinate(controller, "Zero $axis", axis, system, session, BigDecimal.ZERO)
+    setCoordinate(controller, "Zero ${slot.label}", slot, system, session, BigDecimal.ZERO)
 }
 
 internal fun editWorkCoordinate(
     controller: ComposableController,
-    axis: String, system: WorkCoordinateSystem, session: Controller.SessionIdentity,
-    epoch: Long, initial: Double, value: BigDecimal, index: Int,
+    slot: ReportedAxis, system: WorkCoordinateSystem, session: Controller.SessionIdentity,
+    epoch: Long, initial: Double, value: BigDecimal,
 ) {
-    setCoordinate(controller, "Set $axis", axis, system, session, value, index) { snapshot ->
+    setCoordinate(controller, "Set ${slot.label}", slot, system, session, value) { snapshot ->
         snapshot.commandEpoch == epoch &&
-            snapshot.status?.workPosition?.getOrNull(index) == initial
+            snapshot.status?.workPosition?.get(slot) == initial
     }
 }
 
 private fun setCoordinate(
     controller: ComposableController,
-    name: String, axis: String, system: WorkCoordinateSystem, session: Controller.SessionIdentity,
-    value: BigDecimal, index: Int = controller.firmwareInfo.axes.indexOf(axis),
+    name: String, slot: ReportedAxis, system: WorkCoordinateSystem, session: Controller.SessionIdentity,
+    value: BigDecimal,
     unchanged: (MachineSnapshot) -> Boolean = { true },
 ) {
-    require(axis.isCoordinateWord())
+    val axis = requireNotNull(slot.axis)
+    val index = slot.index
     controller.request(name) {
         fun ready(snapshot: MachineSnapshot) =
             controller.sessionIdentity.value == session && snapshot.parserState.activeWorkCoordinateSystem == system &&
-                snapshot.canZeroAxis() && index >= 0 && controller.firmwareInfo.axes.getOrNull(index) == axis &&
-                snapshot.status?.workPosition?.getOrNull(index)?.isFinite() == true && unchanged(snapshot)
+                snapshot.canZeroAxis() && controller.firmwareInfo.reportedAxes.getOrNull(index) == slot &&
+                snapshot.status?.workPosition?.get(axis)?.isFinite() == true && unchanged(snapshot)
 
         try {
             // Zero is independent of both report and program units.
@@ -65,7 +64,7 @@ private fun setCoordinate(
                 else -> value.divide(mmPerInch, coordinatePrecision)
             }.stripTrailingZeros().toPlainString()
             // G10 numbers G54 through G59.3 as P1 through P9.
-            val reply = controller.executeLine("G10 L20 P${system.ordinal + 1} $axis$target") { snapshot ->
+            val reply = controller.executeLine("G10 L20 P${system.ordinal + 1} ${axis.name}$target") { snapshot ->
                 ready(snapshot) && (units == null || snapshot.parserState.units == units.second)
             }
             if (!reply.accepted) throw ControllerActionException(Reason.REJECTED, "error:${reply.errorCode}")
