@@ -25,6 +25,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import no.grblcommander.filesystem.File
 import no.grblcommander.filesystem.grbl.GrblFileSystem
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.session.CommandCorrelationException
 import no.grblcommander.machine.session.CommunicationEvent
 import no.grblcommander.machine.session.GrblMachineSession
@@ -275,7 +276,7 @@ class GrblHalSimulatorTest {
                     for ((mode, travel) in listOf("G21" to 0.5, "G20" to 12.7)) {
                         assertTrue(session.executeLine("$mode G90").accepted)
                         val start = assertNotNull(session.queryStatus().machinePosition).first()
-                        assertTrue(session.jog(JogRequest(JogRequest.Axis.X, -0.5, 30.0)).accepted)
+                        assertTrue(session.jog(JogRequest(Axis.X, -0.5, 30.0)).accepted)
                         // Wait for completed travel, independently of any one realtime status request.
                         val poller = pollJogStatus(session)
                         val end = try {
@@ -311,7 +312,7 @@ class GrblHalSimulatorTest {
                     val modal = session.executeLine("\$G").responseLines.single { it.startsWith("[GC:") }
                     assertEquals("Idle", session.queryStatus().executionState)
                     repeat(2) {
-                        assertTrue(session.jog(JogRequest(JogRequest.Axis.X, 4.0, 30.0)).accepted)
+                        assertTrue(session.jog(JogRequest(Axis.X, 4.0, 30.0)).accepted)
                     }
                     withTimeout(2.seconds) {
                         while (session.queryStatus().executionState != "Jog") delay(SIMULATOR_POLL_INTERVAL)
