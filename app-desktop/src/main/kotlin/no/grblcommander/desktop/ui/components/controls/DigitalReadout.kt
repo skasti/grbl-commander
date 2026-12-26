@@ -42,8 +42,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.math.BigDecimal
-import java.math.RoundingMode
 import kotlinx.coroutines.Dispatchers
 import no.grblcommander.desktop.ui.ComposableController
 import no.grblcommander.desktop.ui.components.dialogs.WorkCoordinateDialog
@@ -56,6 +54,8 @@ import no.grblcommander.desktop.ui.navigation.NavigationParent
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.firmware.ReportedAxis
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 private val readoutPadding = 10.dp
 
