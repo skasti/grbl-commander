@@ -1,28 +1,35 @@
 package no.grblcommander.machine.session
 
 import no.grblcommander.machine.protocol.ControllerStatus
-import java.util.Collections
+import no.grblcommander.machine.protocol.Coordinates
+
+internal fun ControllerStatus.withLabels(axes: List<String>) = copy(
+    machinePosition = machinePosition.withLabels(axes),
+    workPosition = workPosition.withLabels(axes),
+    workCoordinateOffset = workCoordinateOffset.withLabels(axes),
+)
 
 internal fun ControllerStatus.resolveCoordinates(previous: ControllerStatus?, wcsChanged: Boolean): ControllerStatus {
     val diameter = if ("D" in fields) diameterMode else previous?.diameterMode
     val contextChanged = wcsChanged ||
         ("D" in fields && (diameter == null || diameter != previous?.diameterMode))
     val retained = if ("WCO" in fields || contextChanged) null else previous?.workCoordinateOffset
-    val offset = (workCoordinateOffset ?: retained)?.takeIf {
-        (machinePosition == null || machinePosition.size == it.size) &&
-            (workPosition == null || workPosition.size == it.size)
-    }
+    val offset = if (workCoordinateOffset.isEmpty()) retained ?: Coordinates() else workCoordinateOffset
+    fun compatible(position: Coordinates) = position.isEmpty() ||
+        (position.size == offset.size && position.labels == offset.labels)
 
-    fun derive(position: List<Double>?, operation: (Double, Double) -> Double): List<Double>? {
-        if (position == null || offset == null) return null
-        val result = position.zip(offset, operation)
-        return if (result.all { it.isFinite() }) Collections.unmodifiableList(result) else null
+    val effective = if (compatible(machinePosition) && compatible(workPosition)) offset else Coordinates()
+
+    fun derive(position: Coordinates, operation: (Double, Double) -> Double): Coordinates {
+        if (position.isEmpty() || effective.isEmpty()) return Coordinates()
+        val result = position.values.zip(effective.values, operation)
+        return if (result.all { it.isFinite() }) Coordinates(result, position.labels) else Coordinates()
     }
 
     return copy(
-        machinePosition = machinePosition ?: derive(workPosition, Double::plus),
-        workPosition = workPosition ?: derive(machinePosition, Double::minus),
-        workCoordinateOffset = offset,
+        machinePosition = if (machinePosition.isEmpty()) derive(workPosition, Double::plus) else machinePosition,
+        workPosition = if (workPosition.isEmpty()) derive(machinePosition, Double::minus) else workPosition,
+        workCoordinateOffset = effective,
         diameterMode = diameter,
     )
 }
@@ -30,7 +37,7 @@ internal fun ControllerStatus.resolveCoordinates(previous: ControllerStatus?, wc
 /** A modal report has no simultaneous WCO. Keep only positions supplied on the wire. */
 internal fun ControllerStatus.withoutWorkCoordinateOffset(): ControllerStatus =
     copy(
-        workCoordinateOffset = null,
-        machinePosition = machinePosition.takeIf { "MPos" in fields },
-        workPosition = workPosition.takeIf { "WPos" in fields },
+        workCoordinateOffset = Coordinates(),
+        machinePosition = if ("MPos" in fields) machinePosition else Coordinates(),
+        workPosition = if ("WPos" in fields) workPosition else Coordinates(),
     )
