@@ -8,7 +8,7 @@ data class JogRequest(
     val distance: Double,
     val feedRate: Double,
 ) {
-    enum class Axis { X, Y, Z, A, B, C, U, V, W }
+    typealias Axis = no.grblcommander.machine.protocol.Axis
 
     init {
         require(distance.isFinite() && distance.toFloat().isFinite() && distance.toFloat() != 0f)
