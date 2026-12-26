@@ -54,8 +54,9 @@ class ZeroAxisSimulatorTest {
                     onNodeWithText("4.000").assertIsDisplayed()
                     waitUntil(timeoutMillis = 5_000) { controller.activeOperation.value == null }
                     editWorkCoordinate(
-                        window, "X", WorkCoordinateSystem.G55, requireNotNull(controller.sessionIdentity.value),
-                        controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"), index = 0,
+                        window, controller.firmwareInfo.reportedAxes.first(), WorkCoordinateSystem.G55,
+                        requireNotNull(controller.sessionIdentity.value),
+                        controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"),
                     )
                     waitUntil(timeoutMillis = 5_000) {
                         controller.state.value.status?.workPosition == listOf(1.5, 4.0, 0.0)
