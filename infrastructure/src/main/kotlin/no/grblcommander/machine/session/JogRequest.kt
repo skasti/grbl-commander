@@ -1,6 +1,7 @@
 package no.grblcommander.machine.session
 
 import java.math.BigDecimal
+import no.grblcommander.machine.protocol.Axis
 
 /** One relative displacement, not a continuous-motion policy. */
 data class JogRequest(
@@ -8,8 +9,6 @@ data class JogRequest(
     val distance: Double,
     val feedRate: Double,
 ) {
-    typealias Axis = no.grblcommander.machine.protocol.Axis
-
     init {
         require(distance.isFinite() && distance.toFloat().isFinite() && distance.toFloat() != 0f)
         require(feedRate.isFinite() && feedRate.toFloat().isFinite() && feedRate.toFloat() > 0f)
