@@ -1,7 +1,20 @@
 package no.grblcommander.machine.protocol
 
-/** Stored offset for one work coordinate system, in reported axis order. */
-data class WorkCoordinateOffset(
+/** Stored offsets reported by $#, independent of the effective realtime WCO. */
+@ConsistentCopyVisibility
+data class WorkCoordinateOffsets internal constructor(
+    private val entries: Map<WorkCoordinateSystem, Coordinates> = emptyMap(),
+) {
+    operator fun get(system: WorkCoordinateSystem): Coordinates = entries[system] ?: Coordinates()
+
+    internal fun updated(offset: WorkCoordinateOffset, axes: List<String>) =
+        WorkCoordinateOffsets(entries + (offset.system to Coordinates(offset.offsets, axes)))
+
+    internal fun withLabels(axes: List<String>) =
+        WorkCoordinateOffsets(entries.mapValues { it.value.withLabels(axes) })
+}
+
+internal data class WorkCoordinateOffset(
     val system: WorkCoordinateSystem,
     val offsets: List<Double>,
 ) {

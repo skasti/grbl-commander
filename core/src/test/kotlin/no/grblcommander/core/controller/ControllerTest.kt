@@ -62,7 +62,7 @@ class ControllerTest {
         assertEquals(WorkCoordinateSystem.G54, controller.state.value.parserState.activeWorkCoordinateSystem)
         report(controller, transport, "Tool|WCS:G59.2")
         assertEquals(WorkCoordinateSystem.G59_2, controller.state.value.parserState.activeWorkCoordinateSystem)
-        assertNull(controller.state.value.status?.workCoordinateOffset)
+        assertTrue(assertNotNull(controller.state.value.status).workCoordinateOffset.isEmpty())
         assertTrue(change.enabled)
         val rejected = async { assertFailsWith<ControllerActionException> { change(WorkCoordinateSystem.G55) } }
         assertEquals("G55\n", transport.nextNonStatusWrite())

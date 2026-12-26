@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.GCodeParserState
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import no.grblcommander.machine.session.MachineSnapshot.Connection
@@ -72,21 +73,21 @@ class GrblMachineSessionTest {
                 assertEquals(WorkCoordinateSystem.G55, session.state.value.parserState.activeWorkCoordinateSystem)
                 transport.emit("[GC:G55 G20]\n")
                 val same = session.state.first { it.parserState.units == GCodeParserState.Units.INCHES }
-                assertEquals(listOf(1.0, 2.0), same.status?.workPosition)
+                assertEquals(listOf(1.0, 2.0), same.status?.workPosition?.values)
                 transport.emit("[GC:G59.1]\n")
                 val changed = session.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G59_1 }
                 val status = assertNotNull(changed.status)
-                assertEquals(listOf(2.0, 3.0), status.machinePosition)
-                assertEquals(null, status.workCoordinateOffset)
-                assertEquals(null, status.workPosition)
+                assertEquals(listOf(2.0, 3.0), status.machinePosition.values)
+                assertTrue(status.workCoordinateOffset.isEmpty())
+                assertTrue(status.workPosition.isEmpty())
                 assertEquals(same.status?.fields, status.fields)
                 transport.statusReport = "<Idle|WPos:1,2|WCS:G56|WCO:2,3>"
-                assertNotNull(session.queryStatus().machinePosition)
+                assertEquals(listOf(3.0, 5.0), session.queryStatus().machinePosition.values)
                 assertEquals(WorkCoordinateSystem.G56, session.state.value.parserState.activeWorkCoordinateSystem)
                 transport.emit("[GC:G54]\n")
                 val next = session.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G54 }
-                assertEquals(null, next.status?.machinePosition)
-                assertEquals(listOf(1.0, 2.0), next.status?.workPosition)
+                assertTrue(next.status?.machinePosition?.isEmpty() == true)
+                assertEquals(listOf(1.0, 2.0), next.status.workPosition.values)
             } finally { session.close(); session.awaitClosed() }
         }
     }
@@ -100,36 +101,36 @@ class GrblMachineSessionTest {
                 session.queryStatus()
             }
             try {
-                assertEquals(null, session.state.value.status?.workPosition)
+                assertTrue(session.state.value.status?.workPosition?.isEmpty() == true)
                 val first = report("MPos:5,3,2,90|WCO:2,-1,0,30|WCS:G54")
-                assertEquals(listOf(3.0, 4.0, 2.0, 60.0), first.workPosition)
+                assertEquals(listOf(3.0, 4.0, 2.0, 60.0), first.workPosition.values)
                 val next = report("WPos:4,5,6,10")
-                assertEquals(listOf(6.0, 4.0, 6.0, 40.0), next.machinePosition)
+                assertEquals(listOf(6.0, 4.0, 6.0, 40.0), next.machinePosition.values)
                 assertEquals(WorkCoordinateSystem.G54, session.state.value.parserState.activeWorkCoordinateSystem)
                 assertEquals(setOf("WPos"), next.fields.keys)
-                assertEquals(null, report("WCO:1,2,3,4").machinePosition)
-                assertEquals(listOf(0.0, 0.0, 0.0, 0.0), report("MPos:1,2,3,4|WCS:G54").workPosition)
+                assertTrue(report("WCO:1,2,3,4").machinePosition.isEmpty())
+                assertEquals(listOf(0.0, 0.0, 0.0, 0.0), report("MPos:1,2,3,4|WCS:G54").workPosition.values)
                 val changed = report("WCS:G59.1|MPos:1,2,3,4")
                 assertEquals(WorkCoordinateSystem.G59_1, session.state.value.parserState.activeWorkCoordinateSystem)
-                assertEquals(null, changed.workCoordinateOffset)
-                assertEquals(null, changed.workPosition)
+                assertTrue(changed.workCoordinateOffset.isEmpty())
+                assertTrue(changed.workPosition.isEmpty())
                 val switched = report("MPos:5,7|WCO:2,3|WCS:G55")
                 assertEquals(WorkCoordinateSystem.G55, session.state.value.parserState.activeWorkCoordinateSystem)
-                assertEquals(listOf(3.0, 4.0), switched.workPosition)
-                assertEquals(null, report("MPos:5,7|WCS:G99").workCoordinateOffset)
+                assertEquals(listOf(3.0, 4.0), switched.workPosition.values)
+                assertTrue(report("MPos:5,7|WCS:G99").workCoordinateOffset.isEmpty())
                 assertEquals(null, session.state.value.parserState.activeWorkCoordinateSystem)
                 val both = report("MPos:1,2|WPos:3,4|WCO:0,0")
-                assertEquals(listOf(3.0, 4.0), both.workPosition)
-                assertEquals(listOf(1.0, 2.0), both.machinePosition)
-                assertEquals(null, report("MPos:1,2,3").workPosition)
-                assertEquals(null, report("MPos:1,2").workPosition)
+                assertEquals(listOf(3.0, 4.0), both.workPosition.values)
+                assertEquals(listOf(1.0, 2.0), both.machinePosition.values)
+                assertTrue(report("MPos:1,2,3").workPosition.isEmpty())
+                assertTrue(report("MPos:1,2").workPosition.isEmpty())
                 report("WCO:1,2|D:0")
-                assertEquals(null, report("MPos:1,2|D:1").workPosition)
+                assertTrue(report("MPos:1,2|D:1").workPosition.isEmpty())
                 report("WCO:1,2")
                 val invalid = report("WPos:1,2|WCO:NaN,0")
-                assertEquals(listOf(1.0, 2.0), invalid.workPosition)
-                assertEquals(null, invalid.machinePosition)
-                assertEquals(null, report("WPos:1,2").machinePosition)
+                assertEquals(listOf(1.0, 2.0), invalid.workPosition.values)
+                assertTrue(invalid.machinePosition.isEmpty())
+                assertTrue(report("WPos:1,2").machinePosition.isEmpty())
             } finally { session.close(); session.awaitClosed() }
         }
     }
@@ -139,23 +140,25 @@ class GrblMachineSessionTest {
             val transport = InMemoryTransport()
             val session = connected(this, transport)
             try {
+                transport.emit("[AXS:3:XYZ]\n")
                 transport.statusReport = "<Idle|MPos:1,2,3|WCO:1,2,3|WCS:G55>"
-                assertNotNull(session.queryStatus().workPosition)
+                assertEquals(0.0, session.queryStatus().workPosition[Axis.X])
                 transport.statusReport = "<Idle|MPos:1,2,3>"
                 transport.emit("[GC:G55 G21]\n")
                 session.state.first { it.parserState.units != null }
                 assertIs<RealtimeOutcome.Success>(session.reset())
                 assertEquals(GCodeParserState(), session.state.value.parserState)
                 val reset = assertNotNull(session.state.value.status)
-                assertEquals(null, reset.workPosition)
+                assertEquals(null, reset.workPosition[Axis.X])
                 transport.statusReport = "<Idle|MPos:1,2,3|WCO:1,2,3|WCS:G56>"
-                assertNotNull(session.queryStatus().workPosition)
+                assertEquals(0.0, session.queryStatus().workPosition[Axis.X])
             } finally { session.close(); session.awaitClosed() }
             val replacement = connected(this, InMemoryTransport())
             try {
                 assertEquals(GCodeParserState(), replacement.state.value.parserState)
                 val status = assertNotNull(replacement.state.value.status)
-                assertEquals(null, status.workPosition)
+                assertEquals(null, status.machinePosition[Axis.X])
+                assertTrue(status.workPosition.isEmpty())
             } finally { replacement.close(); replacement.awaitClosed() }
         }
     }
@@ -505,7 +508,7 @@ class GrblMachineSessionTest {
                 assertFalse(connection.isCompleted)
                 transport.emit("<Idle|MPos:1,2,3>\n")
                 connection.await()
-                assertEquals(listOf(1.0, 2.0, 3.0), session.state.value.status?.machinePosition)
+                assertEquals(listOf(1.0, 2.0, 3.0), session.state.value.status?.machinePosition?.values)
             } finally { session.close(); session.awaitClosed() }
         }
     }

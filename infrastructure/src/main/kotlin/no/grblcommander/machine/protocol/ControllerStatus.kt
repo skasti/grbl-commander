@@ -12,9 +12,9 @@ enum class WorkCoordinateSystem(val code: String) {
 /** The session resolves coordinates across reports. [fields] always contains only the current report. */
 data class ControllerStatus(
     val executionState: String,
-    val machinePosition: List<Double>?,
-    val workPosition: List<Double>?,
-    val workCoordinateOffset: List<Double>?,
+    val machinePosition: Coordinates = Coordinates(),
+    val workPosition: Coordinates = Coordinates(),
+    val workCoordinateOffset: Coordinates = Coordinates(),
     /** Includes optional/unknown grblHAL fields without assuming capability support. */
     val fields: Map<String, String>,
     val diameterMode: Boolean? = when (fields["D"]) {
@@ -23,6 +23,15 @@ data class ControllerStatus(
         else -> null
     },
 ) {
+    // Source compatibility for callers constructing status fixtures during migration.
+    constructor(
+        executionState: String, machinePosition: List<Double>?, workPosition: List<Double>?,
+        workCoordinateOffset: List<Double>?, fields: Map<String, String>,
+    ) : this(
+        executionState, Coordinates(machinePosition.orEmpty()), Coordinates(workPosition.orEmpty()),
+        Coordinates(workCoordinateOffset.orEmpty()), fields,
+    )
+
     /** Case-insensitive state type and numeric substate; [executionState] retains the exact token. */
     val state: ControllerState = ControllerState.fromExecutionState(executionState)
 

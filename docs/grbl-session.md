@@ -93,7 +93,26 @@ also updates parser WCS from realtime status.
 ### Coordinate observations
 
 `MachineSnapshot.status` exposes the current report's positions in controller
-report units. Direct readings take precedence. The session computes a missing
+report units. For a non-null status, the following lookups return `Double?`:
+
+```kotlin
+snapshot.wco[G54][Axis.X]
+status.workPosition[Axis.X]
+status.machinePosition[Axis.X]
+status.workCoordinateOffset[Axis.X]
+```
+
+Each lookup reads a non-null `Coordinates` collection. An unreported system,
+position or offset gives an empty collection. Missing axes and short reports
+give null for the individual coordinate. A reported zero remains zero.
+
+The session binds readings to its first valid `AXS` report, including values
+received before the labels. Until then axis lookups return null. Learning
+the labels leaves the observation time and report sequence unchanged.
+Later mappings apply to subsequent readings. A retained WCO with different
+labels cannot supply a derived position.
+
+Direct readings take precedence. The session computes a missing
 position axis by axis using `MPos = WPos + WCO`. It never carries positions
 forward. The parser and the status `fields` map describe only the wire report.
 
@@ -106,7 +125,7 @@ An invalid explicit realtime WCS clears the selection. A newly
 observed or changed WCS or diameter mode without a simultaneous WCO discards
 the prior offset. A malformed offset or incompatible axis count also clears
 it. Direct readings remain available. Without a compatible offset the missing
-position is null. Clearing status, including at a reset banner, or replacing
+position is empty. Clearing status, including at a reset banner, or replacing
 the session discards this context.
 
 [Core 0d15751](https://github.com/grblHAL/core/blob/0d15751/report.c#L1533-L1550)
@@ -488,10 +507,8 @@ Session termination clears them.
 The session also observes work coordinate records from the ordinary `$#`
 parameter query or unsolicited information lines. Each valid record from
 `[G54:...]` through `[G59.3:...]` replaces only that system's entry in
-`MachineSnapshot.wco`. This list contains one `WorkCoordinateOffset` per observed system in
-first-seen order. Each entry exposes its `system`, the corresponding G-code
-as `name`, and `offsets` in the reported axis
-order and units. An optional rotation angle is separate from the axis values
+`MachineSnapshot.wco`. Index it by `WorkCoordinateSystem` to read stored
+coordinates in report units. An optional rotation angle is separate from the axis values
 and is ignored. Empty, malformed or non-finite values leave observations intact.
 
 The session registers only the system code with the firmware information
@@ -541,8 +558,9 @@ under both sources with its own value.
 supplied count matches the letters. `reportedAxes` retains each zero-based
 slot and label, including unknown words whose `axis` is null. The protocol
 `Axis` enum defines valid words for jogging and coordinate commands.
-`FirmwareInfo.coordinate(axis, position)` looks up a work or machine value
-in that order and returns null for missing axes or values. For XYZBA, B
+The [coordinate collections](#coordinate-observations) also accept a
+`ReportedAxis` for presentation, including unknown labels. Its label must
+match the recorded slot. For XYZBA, B
 uses index 3 and A uses index 4 regardless of enum order.
 
 `auxIO` is `null` until a valid `AUX IO`

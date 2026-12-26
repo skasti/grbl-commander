@@ -53,7 +53,10 @@ object GrblProtocol {
         val work = position("WPos")
         val offset = position("WCO")
         if (("MPos" in fields && machine == null) || ("WPos" in fields && work == null)) return null
-        return ControllerStatus(parts[0], machine, work, offset, Collections.unmodifiableMap(fields))
+        return ControllerStatus(
+            parts[0], Coordinates(machine.orEmpty()), Coordinates(work.orEmpty()),
+            Coordinates(offset.orEmpty()), Collections.unmodifiableMap(fields),
+        )
     }
 
     /** Returns a framing error for a command that cannot be sent as an ordinary GRBL line. */

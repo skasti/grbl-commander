@@ -13,8 +13,8 @@ class GrblProtocolTest {
             "<Hold:0|MPos:1.000,-2.000,0.500,42|WCO:0,1,2,3|FS:120,8000|Ov:100,100,90|Pn:P|Foo:bar>"
         ))
         assertEquals("Hold:0", message.report.executionState)
-        assertEquals(listOf(1.0, -2.0, 0.5, 42.0), message.report.machinePosition)
-        assertNull(message.report.workPosition)
+        assertEquals(listOf(1.0, -2.0, 0.5, 42.0), message.report.machinePosition.values)
+        assertNull(message.report.workPosition[Axis.X])
         assertEquals("bar", message.report.fields["Foo"])
         assertEquals("120,8000", message.report.fields["FS"])
     }

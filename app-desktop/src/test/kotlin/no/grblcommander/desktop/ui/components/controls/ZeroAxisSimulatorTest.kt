@@ -1,21 +1,22 @@
 package no.grblcommander.desktop.ui.components.controls
 
 import androidx.compose.ui.test.*
-import java.math.BigDecimal
-import java.nio.file.Path
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.controller.DefaultController
 import no.grblcommander.desktop.mode.forTestWindow
 import no.grblcommander.machine.Simulator
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.io.TempDir
+import java.math.BigDecimal
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @Tag("simulator")
 @OptIn(ExperimentalTestApi::class)
@@ -48,7 +49,7 @@ class ZeroAxisSimulatorTest {
                     waitUntilExactlyOneExists(hasText("5.000"), timeoutMillis = 5_000)
                     onNodeWithText("Z").assertIsEnabled().performClick()
                     waitUntil(timeoutMillis = 5_000) {
-                        controller.state.value.status?.workPosition?.getOrNull(2) == 0.0
+                        controller.state.value.status?.workPosition?.get(Axis.Z) == 0.0
                     }
                     onNodeWithText("3.000").assertIsDisplayed()
                     onNodeWithText("4.000").assertIsDisplayed()
@@ -58,7 +59,9 @@ class ZeroAxisSimulatorTest {
                         controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"), index = 0,
                     )
                     waitUntil(timeoutMillis = 5_000) {
-                        controller.state.value.status?.workPosition == listOf(1.5, 4.0, 0.0)
+                        controller.state.value.status?.workPosition?.let {
+                            it[Axis.X] == 1.5 && it[Axis.Y] == 4.0 && it[Axis.Z] == 0.0
+                        } == true
                     }
                     assertEquals(before.machinePosition, controller.state.value.status?.machinePosition)
                 }
