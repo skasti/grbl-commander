@@ -46,6 +46,10 @@ jobs:
         env:
           RELEASE_VERSION: "0.1.1"
         run: gradle ${{ matrix.gradle-tasks }} --no-daemon --stacktrace
+      - name: Verify runtime supports TextMate grammar loading
+        shell: bash
+        run: |
+          grep -wF 'jdk.unsupported' app-desktop/build/compose/tmp/main/runtime/release
       - name: Verify Linux packages include third-party license notices
         if: runner.os == 'Linux'
         shell: bash

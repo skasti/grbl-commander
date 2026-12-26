@@ -159,6 +159,8 @@ compose.desktop {
         mainClass = "no.grblcommander.desktop.MainKt"
 
         nativeDistributions {
+            // Gson uses sun.misc.Unsafe to construct TextMate grammars at startup.
+            modules("jdk.unsupported")
             targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Msi)
             licenseFile.set(rootProject.file("LICENSE.md"))
             appResourcesRootDir.set(project.layout.projectDirectory.dir("packaging"))
