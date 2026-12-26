@@ -61,4 +61,6 @@ for PRs that affect packaging. It builds DEB and RPM with
 `gradle :app-desktop:packageDeb :app-desktop:packageRpm` on Linux (with RPM
 packaging tools installed) and MSI with `gradle :app-desktop:packageMsi` on
 Windows. It checks the legal resource files in both Linux packages and the MSI
-Start menu shortcut.
+Start menu shortcut. On both platforms it checks that the bundled runtime
+includes `jdk.unsupported`. Gson uses `sun.misc.Unsafe` from this module to
+instantiate TextMate grammar objects during startup.
