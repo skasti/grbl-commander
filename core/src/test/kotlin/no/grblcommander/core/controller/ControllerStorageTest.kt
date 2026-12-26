@@ -24,6 +24,7 @@ import no.grblcommander.filesystem.Folder
 import no.grblcommander.filesystem.Permissions
 import no.grblcommander.filesystem.grbl.GrblStorageException
 import no.grblcommander.filesystem.grbl.GrblStorageException.Kind
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 
@@ -37,6 +38,7 @@ class ControllerStorageTest {
             val transport = ConnectionTestTransport()
             val session = GrblMachineSession(transport, this)
             try {
+                transport.emit("[AXS:3:XYZ]\n")
                 if (firmwareReports.isNotEmpty()) transport.emit(firmwareReports)
                 controller.connect(session)
                 block(controller, transport)
@@ -143,7 +145,7 @@ class ControllerStorageTest {
         transport.drainWrites()
         transport.statusReport = "<Idle|MPos:23,0,0>"
         assertEquals("?", transport.writes.receive())
-        controller.state.first { it.status?.machinePosition?.first() == 23.0 }
+        controller.state.first { it.status?.machinePosition?.get(Axis.X) == 23.0 }
         val reports = (1..300).joinToString("\n") { "[FILE:/littlefs/parts/p$it.nc|SIZE:$it]" }
         transport.emit("$reports\n[FILE:/littlefs/tool-table.txt|SIZE:8]\nok\n")
 
@@ -276,7 +278,7 @@ class ControllerStorageTest {
         assertEquals(MachineSnapshot.Connection.CONNECTED, controller.state.value.connection)
         assertNull(controller.storageRoot(identity))
         transport.emit(currentPlugin + "<Idle|MPos:7,0,0>\n")
-        controller.state.first { it.status?.machinePosition?.first() == 7.0 }
+        controller.state.first { it.status?.machinePosition?.get(Axis.X) == 7.0 }
         assertTrue(controller.firmwareInfo.plugins.orEmpty().isNotEmpty())
         assertNull(controller.storageRoot(identity))
         assertTrue(transport.drainWrites().all { it == "?" })
@@ -285,7 +287,7 @@ class ControllerStorageTest {
     @Test
     fun laterReportsDoNotReplaceProviders() = scenario(legacyPlugin) { controller, transport ->
         transport.emit(currentPlugin + "<Idle|MPos:7,0,0>\n")
-        controller.state.first { it.status?.machinePosition?.first() == 7.0 }
+        controller.state.first { it.status?.machinePosition?.get(Axis.X) == 7.0 }
         val discovery = async { controller.discoverStorage() }
         transport.reply("\$F+", "[FILE:/part.nc|SIZE:1]")
         assertEquals(Permissions(read = true, write = false, delete = false), discovery.await().single().permissions)
