@@ -1,8 +1,7 @@
 package no.grblcommander.machine.session
 
-import java.io.IOException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -206,7 +205,7 @@ class GrblAlarmProtocolTest {
                     assertEquals("\u0018", transport.writes.receive())
                     assertEquals("?", transport.writes.receive())
                     transport.emit("ok\nerror:9\n<Idle|MPos:9,9,9>\n")
-                    session.state.first { it.status?.machinePosition == listOf(9.0, 9.0, 9.0) }
+                    session.state.first { it.status?.machinePosition?.values == listOf(9.0, 9.0, 9.0) }
                     assertFalse(reset.isCompleted)
                     assertTrue(session.state.value.resetRequired)
                     transport.autoStatus = false
