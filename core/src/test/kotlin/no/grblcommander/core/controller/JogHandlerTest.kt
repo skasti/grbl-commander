@@ -59,7 +59,7 @@ class JogHandlerTest {
             val current = state.value
             state.value = current.copy(
                 connection = MachineSnapshot.Connection.CONNECTED,
-                status = ControllerStatus(name, null, null, null, emptyMap()),
+                status = ControllerStatus(name, fields = emptyMap()),
                 reportedAt = Instant.EPOCH,
                 reportSequence = current.reportSequence + 1,
             )
