@@ -282,14 +282,15 @@ class GrblHalSimulatorTest {
                         val poller = pollJogStatus(session)
                         val end = try {
                             session.state.first { snapshot ->
-                                val status = snapshot.status
-                                val x = status?.machinePosition?.get(Axis.X)
-                                status?.executionState == "Idle" && x != null && x != start
+                                val status = snapshot.status ?: return@first false
+                                val x = status.machinePosition[Axis.X] ?: return@first false
+                                status.executionState == "Idle" && x != start
                             }
                         } finally {
                             poller.cancelAndJoin()
                         }
-                        assertEquals(start - travel, assertNotNull(end.status?.machinePosition?.get(Axis.X)), 0.01)
+                        val status = assertNotNull(end.status)
+                        assertEquals(start - travel, assertNotNull(status.machinePosition[Axis.X]), 0.01)
                         assertTrue(session.executeLine("\$G").responseLines.any { " $mode " in it })
                     }
                 }

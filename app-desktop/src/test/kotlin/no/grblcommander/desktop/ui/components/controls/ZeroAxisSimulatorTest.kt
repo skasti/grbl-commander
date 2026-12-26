@@ -49,7 +49,8 @@ class ZeroAxisSimulatorTest {
                     waitUntilExactlyOneExists(hasText("5.000"), timeoutMillis = 5_000)
                     onNodeWithText("Z").assertIsEnabled().performClick()
                     waitUntil(timeoutMillis = 5_000) {
-                        controller.state.value.status?.workPosition?.get(Axis.Z) == 0.0
+                        val status = controller.state.value.status ?: return@waitUntil false
+                        status.workPosition[Axis.Z] == 0.0
                     }
                     onNodeWithText("3.000").assertIsDisplayed()
                     onNodeWithText("4.000").assertIsDisplayed()
@@ -59,9 +60,8 @@ class ZeroAxisSimulatorTest {
                         controller.state.value.commandEpoch, 3.0, BigDecimal("1.5"), index = 0,
                     )
                     waitUntil(timeoutMillis = 5_000) {
-                        controller.state.value.status?.workPosition?.let {
-                            it[Axis.X] == 1.5 && it[Axis.Y] == 4.0 && it[Axis.Z] == 0.0
-                        } == true
+                        val work = controller.state.value.status?.workPosition ?: return@waitUntil false
+                        work[Axis.X] == 1.5 && work[Axis.Y] == 4.0 && work[Axis.Z] == 0.0
                     }
                     assertEquals(before.machinePosition, controller.state.value.status?.machinePosition)
                 }
