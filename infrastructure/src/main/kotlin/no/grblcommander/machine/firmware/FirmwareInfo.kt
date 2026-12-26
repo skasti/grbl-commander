@@ -1,5 +1,6 @@
 package no.grblcommander.machine.firmware
 
+import no.grblcommander.machine.protocol.Axis
 import java.util.Collections
 
 /** A snapshot of build information observed on the current session. */
@@ -12,6 +13,10 @@ sealed interface FirmwareInfo {
     val supportedWCOs: List<String>?
     val axes: List<String>
     val auxIO: AuxIO?
+
+    /** Unknown words retain their slots in position reports and rotary masks. */
+    val reportedAxes: List<ReportedAxis>
+        get() = axes.mapIndexed(::ReportedAxis)
 
     /** Returns whether [option] has the Boolean value `true`. */
     fun enabled(option: OptionKey): Boolean = this.option<Boolean>(option) == true
@@ -38,6 +43,10 @@ sealed interface FirmwareInfo {
     ) : FirmwareInfo
 }
 
+data class ReportedAxis(val index: Int, val label: String) {
+    val axis: Axis? = Axis.fromWord(label)
+}
+
 /** Returns the observed value for [key] when it has the requested type. */
 inline fun <reified ValueType> FirmwareInfo.option(key: OptionKey): ValueType? =
     options.firstOrNull { it.key == key }?.value as? ValueType
@@ -49,7 +58,8 @@ internal class MutableFirmwareInfo {
     private var name: String? = null
     private var version: String? = null
     private var options: MutableMap<OptionKey, FirmwareOption<*>>? = null
-    private var axes: List<String> = emptyList()
+    var axes: List<String> = emptyList()
+        private set
     private var auxIO: AuxIO? = null
     private val plugins = linkedMapOf<String, FirmwarePlugin>()
     private val supportedWCOs = linkedSetOf<String>()

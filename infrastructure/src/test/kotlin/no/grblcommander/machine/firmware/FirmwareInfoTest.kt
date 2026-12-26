@@ -9,8 +9,9 @@ import kotlinx.coroutines.withTimeout
 import no.grblcommander.machine.firmware.OptionKey.NewOpt
 import no.grblcommander.machine.firmware.OptionKey.OptField
 import no.grblcommander.machine.firmware.OptionKey.OptFlag
-import no.grblcommander.machine.protocol.WorkCoordinateOffset
+import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
+import no.grblcommander.machine.protocol.WorkCoordinateSystem.G54
 import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.InMemoryTransport
 import no.grblcommander.machine.session.RealtimeOutcome
@@ -20,10 +21,53 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FirmwareInfoTest {
+    @Test fun coordinatesFollowSessionMappingWithoutRelabellingOldReports() = scenario { session, transport ->
+        transport.emit("[G54:0,2,3,4,5]\n<Idle|MPos:10,20,30,40,50|WCO:1,2,3,4,5>\n")
+        val early = session.state.first { it.status?.fields?.containsKey("WCO") == true }
+        assertNull(early.wco[G54][Axis.X])
+        assertNull(assertNotNull(early.status).machinePosition[Axis.X])
+
+        transport.emit("[AXS:5:XYZBA]\n")
+        val snapshot = session.state.first { it.lastMessage == "[AXS:5:XYZBA]" }
+        val status = assertNotNull(snapshot.status)
+        assertEquals(0.0, snapshot.wco[G54][Axis.X])
+        assertEquals(9.0, status.workPosition[Axis.X])
+        assertEquals(10.0, status.machinePosition[Axis.X])
+        assertEquals(1.0, status.workCoordinateOffset[Axis.X])
+        assertEquals(36.0, status.workPosition[Axis.B])
+        assertEquals(50.0, status.machinePosition[Axis.A])
+        assertEquals(4.0, snapshot.wco[G54][Axis.B])
+        assertNull(snapshot.wco[G54][Axis.U])
+        assertTrue(snapshot.wco[WorkCoordinateSystem.G55].isEmpty())
+        assertNull(snapshot.wco[WorkCoordinateSystem.G55][Axis.X])
+        assertNull(early.wco[G54][Axis.X])
+        assertEquals(early.reportedAt, snapshot.reportedAt)
+
+        transport.emit("[AXS:5:XYZFB]\n<Idle|WPos:1,2,3,4,5>\n")
+        val changed = session.state.first { it.reportSequence > snapshot.reportSequence }
+        val direct = assertNotNull(changed.status)
+        val unknown = session.firmwareInfo.reportedAxes[3]
+        assertNull(unknown.axis)
+        assertEquals(4.0, direct.workPosition[unknown])
+        assertEquals(5.0, direct.workPosition[Axis.B])
+        assertNull(direct.workPosition[Axis.A])
+        assertNull(direct.machinePosition[Axis.B])
+        assertNull(direct.workCoordinateOffset[Axis.B])
+        assertEquals(4.0, changed.wco[G54][Axis.B])
+
+        transport.emit("[G54:1,2,3,4]\n<Idle|WPos:1,2,3,4|WCO:1,1,1,1>\n")
+        val short = session.state.first { it.reportSequence > changed.reportSequence }
+        assertNull(short.wco[G54][Axis.B])
+        val reading = assertNotNull(short.status)
+        assertNull(reading.workPosition[Axis.B])
+        assertEquals(2.0, reading.machinePosition[Axis.X])
+    }
+
     private fun scenario(
         test: suspend CoroutineScope.(GrblMachineSession, InMemoryTransport) -> Unit,
     ) = runBlocking {
@@ -43,41 +87,37 @@ class FirmwareInfoTest {
     }
 
     @Test fun `unsolicited offsets update only their own systems and preserve effective WCO`() = scenario { session, transport ->
-        transport.emit("<Idle|MPos:10,20,30|WCS:G54|WCO:1,2,8>\n")
+        transport.emit("[AXS:3:XYZ]\n<Idle|MPos:10,20,30|WCS:G54|WCO:1,2,8>\n")
         val before = session.state.first { it.parserState.activeWorkCoordinateSystem == WorkCoordinateSystem.G54 }
         assertNull(session.firmwareInfo.supportedWCOs)
         transport.emit("[G54:1,2,3]\n")
-        session.state.first { it.wco.size == 1 }
+        session.state.first { it.wco[G54][Axis.X] == 1.0 }
         val initialInfo = session.firmwareInfo
         transport.emit("[G59.1:4,-5.5,6,90:30.0]\n")
-        val first = session.state.first { it.wco.size == 2 }
+        val first = session.state.first { it.wco[WorkCoordinateSystem.G59_1][Axis.X] == 4.0 }
         assertEquals(listOf("G54"), initialInfo.supportedWCOs)
         assertEquals(listOf("G54", "G59.1"), session.firmwareInfo.supportedWCOs)
         transport.emit("[G54:7,8,9]\n")
         val updated = session.state.first { it.lastMessage == "[G54:7,8,9]" }
-        assertEquals(WorkCoordinateOffset(WorkCoordinateSystem.G54, listOf(1.0, 2.0, 3.0)), first.wco.first())
-        assertEquals(
-            listOf(
-                WorkCoordinateOffset(WorkCoordinateSystem.G54, listOf(7.0, 8.0, 9.0)),
-                WorkCoordinateOffset(WorkCoordinateSystem.G59_1, listOf(4.0, -5.5, 6.0, 90.0)),
-            ),
-            updated.wco,
-        )
+        assertEquals(1.0, first.wco[G54][Axis.X])
+        assertEquals(7.0, updated.wco[G54][Axis.X])
+        assertEquals(-5.5, updated.wco[WorkCoordinateSystem.G59_1][Axis.Y])
+        assertEquals(8.0, assertNotNull(updated.status).workCoordinateOffset[Axis.Z])
         assertEquals(listOf("G54", "G59.1"), session.firmwareInfo.supportedWCOs)
         assertEquals(before.status, updated.status)
         assertEquals(before.parserState, updated.parserState)
         session.close()
-        assertTrue(session.state.value.wco.isEmpty())
+        assertTrue(session.state.value.wco[G54].isEmpty())
         assertEquals(FirmwareInfo.NotQueried, session.firmwareInfo)
     }
 
     @Test fun `parameter replies ignore malformed offsets and unrelated records`() = scenario { session, transport ->
         val reply = async { session.executeLine("$#") }
         assertEquals("$#\n", transport.writes.receive())
-        transport.emit("[G59.3:-1,2]\n[G59.3:3,]\n[G59.2:NaN,2]\n[G55:]\n[G56:1,2\n[G92:0,0]\nok\n")
+        transport.emit("[AXS:3:XYZ]\n[G59.3:-1,2]\n[G59.3:3,]\n[G59.2:NaN,2]\n[G55:]\n[G56:1,2\n[G92:0,0]\nok\n")
         assertTrue(reply.await().accepted)
         assertEquals(listOf("G59.3"), session.firmwareInfo.supportedWCOs)
-        assertEquals(listOf(WorkCoordinateOffset(WorkCoordinateSystem.G59_3, listOf(-1.0, 2.0))), session.state.value.wco)
+        assertEquals(-1.0, session.state.value.wco[WorkCoordinateSystem.G59_3][Axis.X])
     }
 
     @Test fun `extended information is visible as the reply arrives`() = scenario { session, transport ->
