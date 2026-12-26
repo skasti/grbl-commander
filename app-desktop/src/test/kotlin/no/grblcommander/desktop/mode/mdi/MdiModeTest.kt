@@ -5,6 +5,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import java.util.*
+import kotlin.concurrent.schedule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -14,13 +21,6 @@ import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.ScreenshotCheckpoint
 import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
-import java.util.*
-import kotlin.concurrent.schedule
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {
@@ -36,24 +36,42 @@ class MdiModeTest {
             expectCommand(fixture, "G10 L20 P1 B0")
             fixture.receive("ok")
             for ((reading, target) in listOf("90.000" to "B45", "50.800" to "A1")) {
-                val work = readoutText(reading) and hasClickAction()
-                waitUntilExactlyOneExists(work, timeoutMillis = 5_000)
-                onNode(work).performScrollTo().performClick()
-                onNodeWithTag("softkey-R1").performClick()
-                onNodeWithTag("softkey-F1").performClick()
-                expectCommand(fixture, "\$13")
-                fixture.receive("\$13=0")
-                fixture.receive("ok")
-                expectCommand(fixture, "\$G")
-                fixture.receive("[GC:G54 G20 G90]")
-                fixture.receive("ok")
-                expectCommand(fixture, "\$376")
-                fixture.receive("\$376=1")
-                fixture.receive("ok")
-                expectCommand(fixture, "G10 L20 P1 $target")
-                fixture.receive("ok")
+                checkMidpoint(fixture, reading, mask = 1, target = target)
             }
         }
+    }
+
+    @Test fun `unknown words are display only and preserve subsequent rotary bits`() = runComposeUiTest {
+        ControllerFixture().use { fixture ->
+            openMdi(fixture)
+            fixture.transport.autoStatus = false
+            fixture.receive("[AXS:5:XYZFB]")
+            fixture.report("<Idle|MPos:1,2,3,40,90|WCO:0,0,0,0,0|WCS:G54>")
+            val work = readoutText("90.000") and hasClickAction()
+            waitUntilExactlyOneExists(work, timeoutMillis = 5_000)
+            onNode(readoutText("F")).assertHasNoClickAction()
+            onNode(readoutText("40.000")).assertHasNoClickAction()
+            checkMidpoint(fixture, "90.000", mask = 2, target = "B45")
+        }
+    }
+
+    private fun ComposeUiTest.checkMidpoint(fixture: ControllerFixture, reading: String, mask: Int, target: String) {
+        val work = readoutText(reading) and hasClickAction()
+        waitUntilExactlyOneExists(work, timeoutMillis = 5_000)
+        onNode(work).performScrollTo().performClick()
+        onNodeWithTag("softkey-R1").performClick()
+        onNodeWithTag("softkey-F1").performClick()
+        expectCommand(fixture, "\$13")
+        fixture.receive("\$13=0")
+        fixture.receive("ok")
+        expectCommand(fixture, "\$G")
+        fixture.receive("[GC:G54 G20 G90]")
+        fixture.receive("ok")
+        expectCommand(fixture, "\$376")
+        fixture.receive("\$376=$mask")
+        fixture.receive("ok")
+        expectCommand(fixture, "G10 L20 P1 $target")
+        fixture.receive("ok")
     }
 
     @Test fun `missing rotary flags block ambiguous conversion`() = runComposeUiTest {

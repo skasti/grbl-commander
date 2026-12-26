@@ -54,6 +54,7 @@ import no.grblcommander.desktop.ui.layout.standardKeyGapRatio
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.NavigationParent
 import no.grblcommander.desktop.ui.rememberCurrentTime
+import no.grblcommander.machine.firmware.ReportedAxis
 import no.grblcommander.machine.protocol.WorkCoordinateSystem
 
 private val readoutPadding = 10.dp
@@ -102,7 +103,7 @@ internal fun DigitalReadout(
     val snapshot = controller.state.value
     val firmware = controller.firmwareInfo.takeIf { controller.sessionIdentity.value == session }
     val state = snapshot.digitalReadoutState(
-        firmware?.axes.orEmpty(), controller.statusIsFresh(), firmware?.supportedWCOs,
+        firmware?.reportedAxes.orEmpty(), controller.statusIsFresh(), firmware?.supportedWCOs,
     )
     val system = snapshot.parserState.activeWorkCoordinateSystem
     val zeroEnabled = inputEnabled && controller.activeOperation.value == null && snapshot.canZeroAxis()
@@ -119,8 +120,7 @@ internal fun DigitalReadout(
                     val initial = requireNotNull(axis.work)
                     WorkCoordinateDialog(axis.label, system, displayed).open(parent) { value ->
                         if (value != null) editWorkCoordinate(
-                            controller, axis.label, system, session, snapshot.commandEpoch, initial, value,
-                            index = state.axes.indexOf(axis),
+                            controller, axis.slot, system, session, snapshot.commandEpoch, initial, value,
                         )
                     }
                 }
@@ -135,7 +135,7 @@ internal fun DigitalReadoutPanel(
     modifier: Modifier = Modifier,
     enabled: Boolean = false,
     onSelect: ((WorkCoordinateSystem) -> Unit)? = null,
-    onZero: ((String) -> Unit)? = null,
+    onZero: ((ReportedAxis) -> Unit)? = null,
     onEdit: ((ReadoutAxis, String) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(6.dp)
@@ -172,7 +172,7 @@ private fun ReadoutContent(
     state: DigitalReadoutState,
     enabled: Boolean,
     onSelect: ((WorkCoordinateSystem) -> Unit)?,
-    onZero: ((String) -> Unit)?,
+    onZero: ((ReportedAxis) -> Unit)?,
     onEdit: ((ReadoutAxis, String) -> Unit)?,
 ) {
     val showReadings = state.availability == ReadoutAvailability.Live ||
@@ -358,7 +358,7 @@ private fun AxisCoordinates(
     machineSize: TextUnit,
     decimals: Int,
     modifier: Modifier,
-    onZero: ((String) -> Unit)?,
+    onZero: ((ReportedAxis) -> Unit)?,
     onEdit: ((ReadoutAxis, String) -> Unit)?,
 ) {
     Row(
@@ -366,10 +366,10 @@ private fun AxisCoordinates(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val supported = axis.label.isCoordinateWord()
+        val supported = axis.slot.axis != null
         val enabled = supported && onZero != null && axis.work?.isFinite() == true
         CoordinateTile(axis.label, false, enabled, supported, clickLabel = "Zero ${axis.label}") {
-            onZero?.invoke(axis.label)
+            onZero?.invoke(axis.slot)
         }
         val sample = if (decimals == 4) "-000.0000" else "-000.000"
         val edit = if (enabled && onEdit != null) {
