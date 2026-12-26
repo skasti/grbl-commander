@@ -5,13 +5,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import java.util.*
-import kotlin.concurrent.schedule
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -21,6 +14,13 @@ import no.grblcommander.desktop.ui.CommanderApp
 import no.grblcommander.desktop.ui.ScreenshotCheckpoint
 import no.grblcommander.desktop.ui.components.controls.editor.highlightedLine
 import no.grblcommander.desktop.ui.runAtScreenshotSizes
+import java.util.*
+import kotlin.concurrent.schedule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalTestApi::class)
 class MdiModeTest {

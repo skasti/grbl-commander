@@ -34,8 +34,8 @@ internal fun editWorkCoordinate(
     epoch: Long, initial: Double, value: BigDecimal,
 ) {
     setCoordinate(controller, "Set ${slot.label}", slot, system, session, value) { snapshot ->
-        snapshot.commandEpoch == epoch &&
-            slot.coordinate(snapshot.status?.workPosition) == initial
+        val status = snapshot.status ?: return@setCoordinate false
+        snapshot.commandEpoch == epoch && status.workPosition[slot] == initial
     }
 }
 
@@ -48,10 +48,12 @@ private fun setCoordinate(
     val axis = requireNotNull(slot.axis)
     val index = slot.index
     controller.request(name) {
-        fun ready(snapshot: MachineSnapshot) =
-            controller.sessionIdentity.value == session && snapshot.parserState.activeWorkCoordinateSystem == system &&
+        fun ready(snapshot: MachineSnapshot): Boolean {
+            val status = snapshot.status ?: return false
+            return controller.sessionIdentity.value == session && snapshot.parserState.activeWorkCoordinateSystem == system &&
                 snapshot.canZeroAxis() && controller.firmwareInfo.reportedAxes.getOrNull(index) == slot &&
-                slot.coordinate(snapshot.status?.workPosition)?.isFinite() == true && unchanged(snapshot)
+                status.workPosition[axis]?.isFinite() == true && unchanged(snapshot)
+        }
 
         try {
             // Zero is independent of both report and program units.

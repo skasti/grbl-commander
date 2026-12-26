@@ -57,8 +57,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -79,6 +77,8 @@ import no.grblcommander.desktop.ui.navigation.Screen
 import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
 
 private val jogIncrements = listOf(
     0.001f, 0.002f, 0.005f,

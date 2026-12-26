@@ -202,8 +202,9 @@ uses the width of the CODE and NUM+ keypads and the space above them. The
 same control during editing and execution. Manual displays it in its upper-right
 workspace. The control sends no status requests.
 
-The mapping pairs confirmed firmware axis labels in report order with the
-[session's resolved positions](grbl-session.md#protocol-framing) by index.
+The readout follows firmware order and reads the
+[session's resolved positions](grbl-session.md#coordinate-observations)
+by reported axis. A label that no longer matches its slot shows a placeholder.
 It uses the existing status updates and [Controller freshness policy](controller.md#session-and-execution-ownership).
 While connecting, waiting for a report or missing axis metadata, the panel
 shows unavailable data. A failed or closed connection counts as disconnected.

@@ -43,7 +43,8 @@ internal fun MachineSnapshot.digitalReadoutState(
     }
     return DigitalReadoutState(
         axes = axes.map { slot ->
-            ReadoutAxis(slot, slot.coordinate(observation?.workPosition), slot.coordinate(observation?.machinePosition))
+            if (observation == null) ReadoutAxis(slot, null, null)
+            else ReadoutAxis(slot, observation.workPosition[slot], observation.machinePosition[slot])
         },
         availability = availability,
         availableWorkCoordinateSystems = systems,
