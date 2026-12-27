@@ -107,16 +107,9 @@ internal class DefaultJogHandler(
 
     override val enabled: Boolean
         get() = synchronized(gate) {
-            try {
-                sessionState.inState(
-                    ControllerStateType.IDLE,
-                    ControllerStateType.JOG,
-                    ControllerStateType.TOOL,
-                )
-            } catch (_: NullPointerException) {
-                // The session may have been closed while this property was being read.
-                false
-            }
+            sessionFlow.value?.state?.value?.inState(
+                ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL,
+            ) == true
         }
 
     override var stepLength = 0.01f
@@ -132,9 +125,9 @@ internal class DefaultJogHandler(
         }
 
     override fun step(length: Float, axis: Axis, feedRate: Float, continuous: Boolean) {
-        val request = request(length, axis, feedRate)
         synchronized(gate) {
-            if (inputSession() == null) return
+            if (!acceptInput()) return
+            val request = request(length, axis, feedRate)
             if (continuous) {
                 stopInput()
                 startContinuous(request, session.normalCommandEpoch)
@@ -158,9 +151,9 @@ internal class DefaultJogHandler(
     }
 
     override fun pulse(direction: Int) {
-        require(direction == 1 || direction == -1)
         synchronized(gate) {
-            if (inputSession() == null) return
+            if (!acceptInput()) return
+            require(direction == 1 || direction == -1)
             val request = request(direction * stepLength, axis, feedRate)
             val source = selectSeries(request, fromPulse = true) ?: return
             val interval = PulseWindow.interval(stepLength, feedRate)
@@ -247,18 +240,21 @@ internal class DefaultJogHandler(
     private fun request(length: Float, axis: Axis, feed: Float) =
         JogRequest(axis, length.toString().toDouble(), feed.toString().toDouble())
 
-    private fun inputSession(): MachineSession? {
-        if (sessionState.connection == MachineSnapshot.Connection.CONNECTED) {
-            if (state == State.CANCELLING) return null
-            if (state == State.RECOVERING && (!sessionState.normalCommandsSynchronized ||
-                        sessionState.reportSequence < resumeAtReport || !sessionState.inState(ControllerStateType.IDLE, ControllerStateType.TOOL))
-            ) return null
-            state = State.READY
-            if (enabled) return session
+    private fun acceptInput(): Boolean {
+        if (!enabled || sessionState.connection != MachineSnapshot.Connection.CONNECTED) {
+            stopInput()
+            error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
+            return false
         }
-        stopInput()
-        error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
-        return null
+        if (state == State.CANCELLING) return false
+        if (state == State.RECOVERING) {
+            val snapshot = sessionState
+            if (!snapshot.normalCommandsSynchronized || snapshot.reportSequence < resumeAtReport ||
+                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.TOOL)
+            ) return false
+            state = State.READY
+        }
+        return true
     }
 
     private suspend fun sendMove(move: JogRequest, epoch: Long): ControllerActionException? {

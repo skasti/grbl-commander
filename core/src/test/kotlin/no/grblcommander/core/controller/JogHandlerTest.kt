@@ -277,6 +277,12 @@ class JogHandlerTest {
         assertNull(c.activeOperation.value)
         c.disconnect()
         assertFalse(jog.enabled)
+        jog.step()
+        val stepFailure = assertNotNull(jog.failure.value)
+        assertEquals(Reason.NOT_SENT, stepFailure.reason)
+        jog.pulse(1)
+        assertEquals(Reason.NOT_SENT, jog.failure.value?.reason)
+        assertNotSame(stepFailure, jog.failure.value)
     }
 
     @Test fun `jog and cancel during a tool change leave the program active`() = scenario { c, s, _ ->
