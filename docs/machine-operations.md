@@ -81,7 +81,8 @@ observed reset or a disconnect can still retire the pending moves directly.
 `jogging.enabled` is true exactly when the reported state is Idle, Jog or
 Tool. This matches the jog states in [upstream grblHAL](https://github.com/grblHAL/core/blob/bf39ad2/system.c#L242)
 and the [FlexiHAL fork](https://github.com/skasti/grblHal-core/blob/e22aa46/system.c#L180).
-Steps and pulses use this flag. Jog Cancel is independent of it.
+Steps and pulses also require the handler to have finished recovering from any
+Jog Cancel. Jog Cancel is independent of this flag.
 
 The handler calls [MachineSession.jog and jogCancel](grbl-session.md#jogging-and-cancellation)
 directly. A program retains its operation during a manual tool change.
@@ -147,6 +148,14 @@ is awaiting a line reply could advance the epoch and invalidate its own
 Jog Cancel. The handler discards queued steps and stops renewal without
 waiting for confirmation. Both paths allow one second for confirmation to
 accommodate deceleration and status polling.
+
+The handler drops steps and pulses while cancellation is pending. A fresh
+request can start a new series when the controller is in Idle or Tool and the
+session's ordinary command correlation is synchronized. If cancellation is
+unconfirmed, admission also requires a status report received after the
+attempt finished. Input dropped during cancellation does not contribute to
+pulse cadence. A cancellation from a replaced session or an older attempt
+cannot publish an outcome on the current jog handler.
 Use Jog Cancel only for jogging because firmware can
 [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 

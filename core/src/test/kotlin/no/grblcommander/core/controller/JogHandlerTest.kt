@@ -274,7 +274,7 @@ class JogHandlerTest {
         assertFalse(c.jogging.jogging.value)
     }
 
-    @Test fun `confirmed cancel retires a missing reply but not a later move`() = scenario { c, s, _ ->
+    @Test fun `confirmed cancel retires activity and discards steps that arrived while waiting`() = scenario { c, s, _ ->
         val jog = c.jogging
         val reply = CompletableDeferred<Unit>()
         s.reply = reply
@@ -290,14 +290,103 @@ class JogHandlerTest {
         val cancel = CompletableDeferred<Unit>()
         s.cancelReply = cancel
         jog.jogCancel()
+        val submitted = s.moves.size
         jog.step()
         cancel.complete(Unit)
         runCurrent()
+        assertEquals(submitted, s.moves.size)
+        assertFalse(jog.jogging.value)
+        jog.step()
+        assertEquals(submitted + 1, s.moves.size)
         assertTrue(jog.jogging.value)
         s.report()
         reply.complete(Unit)
         runCurrent()
         assertFalse(jog.jogging.value)
+    }
+
+    @Test fun `pulse inactivity drops input during cancellation and Idle cannot replace a pending reply`() = scenario { _, s, jog ->
+        jog.stepLength = 0.1f
+        val confirmation = CompletableDeferred<Unit>()
+        s.cancelReply = confirmation
+        repeat(3) { jog.pulse(1) }
+        runCurrent()
+        s.report("Jog")
+        advanceTimeBy(51.milliseconds)
+        runCurrent()
+        assertEquals(1, s.cancels)
+        val submitted = s.moves.toList()
+
+        repeat(3) { jog.pulse(1) }
+        s.state.value = s.state.value.copy(normalCommandsSynchronized = false)
+        s.report()
+        jog.pulse(1)
+        s.cancelResult = RealtimeOutcome.Success(s.state.value.status, s.state.value.reportSequence, 0)
+        confirmation.complete(Unit)
+        runCurrent()
+        repeat(3) { jog.pulse(1) }
+        assertEquals(submitted, s.moves)
+
+        // A late acknowledgment can restore correlation without another status report.
+        s.state.value = s.state.value.copy(normalCommandsSynchronized = true)
+        runCurrent()
+        assertEquals(submitted, s.moves)
+        jog.pulse(1)
+        advanceTimeBy(250.milliseconds)
+        assertEquals(listOf(0.1), s.moves.drop(submitted.size).map { it.distance })
+        assertEquals(1, s.cancels)
+    }
+
+    @Test fun `unconfirmed cancel waits for a newer non Jog report before admitting fresh input`() = scenario { _, s, jog ->
+        s.cancelResult = RealtimeOutcome.Unconfirmed("No confirmation")
+        jog.jogCancel()
+        runCurrent()
+        jog.pulse(1)
+        s.report("Jog")
+        jog.pulse(1)
+        assertTrue(s.moves.isEmpty())
+        assertEquals("No confirmation", jog.failure.value?.message)
+
+        s.report("Tool")
+        jog.pulse(1)
+        assertEquals(1, s.moves.size)
+        assertNull(jog.failure.value)
+    }
+
+    @Test fun `an older cancel result cannot overwrite the result of a later cancel`() = scenario { _, s, jog ->
+        val previous = CompletableDeferred<Unit>()
+        s.cancelReply = previous
+        jog.jogCancel()
+
+        s.cancelReply = null
+        s.cancelResult = RealtimeOutcome.Success(s.state.value.status, s.state.value.reportSequence, 0)
+        jog.jogCancel()
+        runCurrent()
+        s.errorCode = 20
+        jog.step()
+        runCurrent()
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+
+        s.cancelResult = RealtimeOutcome.Unconfirmed("Old cancellation")
+        previous.complete(Unit)
+        runCurrent()
+        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+    }
+
+    @Test fun `a pending cancel from a retired session cannot block or report failure on the replacement`() = scenario { controller, s, _ ->
+        val confirmation = CompletableDeferred<Unit>()
+        s.cancelReply = confirmation
+        val jog = controller.jogging
+        jog.jogCancel()
+
+        val replacement = Session()
+        controller.connect(replacement)
+        jog.pulse(1)
+        assertEquals(1, replacement.moves.size)
+        s.cancelResult = RealtimeOutcome.Unconfirmed("Retired cancellation")
+        confirmation.complete(Unit)
+        runCurrent()
+        assertNull(jog.failure.value)
     }
 
     @Test fun `only the reported state determines availability`() = scenario { c, s, _ ->
