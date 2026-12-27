@@ -66,9 +66,12 @@ internal class DefaultJogHandler(
     private var lastMove = 0L
     private var reportBoundary = -1L
 
-    // Helpers
     private val session get() = sessionFlow.value!!
     private val sessionState get() = session.state.value
+    private val connected: Boolean
+        get() = synchronized(gate) {
+            sessionFlow.value?.state?.value?.connection == MachineSnapshot.Connection.CONNECTED
+        }
 
     init {
         scope.launch {
@@ -107,9 +110,11 @@ internal class DefaultJogHandler(
 
     override val enabled: Boolean
         get() = synchronized(gate) {
-            val snapshot = sessionFlow.value?.state?.value ?: return@synchronized false
-            snapshot.connection == MachineSnapshot.Connection.CONNECTED &&
-                snapshot.inState(ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL)
+            connected && sessionState.inState(
+                ControllerStateType.IDLE,
+                ControllerStateType.JOG,
+                ControllerStateType.TOOL
+            )
         }
 
     override var stepLength = 0.01f
@@ -317,6 +322,9 @@ internal class DefaultJogHandler(
 
     suspend fun cancel(publishFailure: Boolean = false, epoch: Long? = null): RealtimeOutcome {
         return synchronized(gate) {
+            if (!connected) {
+                return setError(publishFailure, RealtimeOutcome.Unavailable("No controller connected"))
+            }
             if (state == State.CANCELLING) return RealtimeOutcome.Unavailable("Jog cancellation already in progress")
             state = State.CANCELLING
             // Admit the cancel before stopping jobs that can retire its epoch.
@@ -324,6 +332,15 @@ internal class DefaultJogHandler(
                 cancelMoves(epoch ?: session.normalCommandEpoch, publishFailure)
             }.also { stopMoves() }
         }.await()
+    }
+
+    private fun <T: RealtimeOutcome?> setError(
+        publishFailure: Boolean,
+        outcome: T
+    ): T {
+        if (outcome == null) return outcome
+        if (publishFailure) error.value = ControllerActionException.from(outcome)
+        return outcome
     }
 
     private suspend fun cancelMoves(epoch: Long, publishFailure: Boolean): RealtimeOutcome {
@@ -340,7 +357,7 @@ internal class DefaultJogHandler(
                 reportBoundary = maxOf(reportBoundary, reply.reportSequence)
                 updateActivity(confirmedCancel = true)
             }
-            if (publishFailure && reply != null) error.value = ControllerActionException.from(reply)
+            setError(publishFailure, reply)
         }
         return outcome.getOrThrow()
     }

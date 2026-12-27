@@ -286,6 +286,10 @@ class JogHandlerTest {
         jog.pulse(1)
         assertEquals(Reason.NOT_SENT, jog.failure.value?.reason)
         assertNotSame(stepFailure, jog.failure.value)
+        assertIs<RealtimeOutcome.Unavailable>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+        val replacement = Session().also { c.connect(it) }
+        jog.step()
+        assertEquals(1, replacement.moves.size)
     }
 
     @Test fun `jog and cancel during a tool change leave the program active`() = scenario { c, s, _ ->
