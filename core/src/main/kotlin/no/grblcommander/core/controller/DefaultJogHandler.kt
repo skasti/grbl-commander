@@ -48,7 +48,7 @@ internal class DefaultJogHandler(
     private val origin = clock.markNow()
     private val pulses = PulseWindow()
     private val pending = Channel<PendingStep>(MAX_PENDING_STEPS)
-    private val motion = SupervisorJob(scope.coroutineContext[Job])
+    private val motion = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
     private var series: StepSeries? = null
     private var worker: Job? = null
     private var renewal: Job? = null
@@ -170,7 +170,7 @@ internal class DefaultJogHandler(
         // Keep the existing FIFO when full. Never suspend the input caller.
         if (pending.trySend(PendingStep(source, arrival)).isFailure) return
         if (worker?.isActive != true) {
-            scope.launch(motion, start = CoroutineStart.UNDISPATCHED) {
+            motion.launch(start = CoroutineStart.UNDISPATCHED) {
                 worker = coroutineContext[Job]
                 consumeSteps()
             }
@@ -214,7 +214,7 @@ internal class DefaultJogHandler(
         }
     }
 
-    private fun monitorPulses(source: StepSeries, limit: Duration) = scope.launch(motion) {
+    private fun monitorPulses(source: StepSeries, limit: Duration) = motion.launch {
         while (true) {
             val remaining = synchronized(gate) {
                 if (!isActive || series !== source) return@launch
@@ -289,7 +289,7 @@ internal class DefaultJogHandler(
         error.value = null
         val distance = request.feedRate * segmentDuration.inWholeMilliseconds / 60_000.0
         val move = request.copy(distance = distance.withSign(request.distance))
-        scope.launch(motion, start = CoroutineStart.UNDISPATCHED) {
+        motion.launch(start = CoroutineStart.UNDISPATCHED) {
             renewal = coroutineContext[Job]
             do {
                 sendMove(move, epoch)?.let { failure ->
@@ -319,7 +319,7 @@ internal class DefaultJogHandler(
             if (state == State.CANCELLING) return RealtimeOutcome.Unavailable("Jog cancellation already in progress")
             state = State.CANCELLING
             // Admit the cancel before stopping jobs that can retire its epoch.
-            scope.async(motion, start = CoroutineStart.UNDISPATCHED) {
+            motion.async(start = CoroutineStart.UNDISPATCHED) {
                 cancelMoves(target, epoch ?: target.normalCommandEpoch, publishFailure)
             }.also { stopMoves() }
         }.await()
@@ -345,7 +345,7 @@ internal class DefaultJogHandler(
     }
 
     fun stopJogging() {
-        motion.cancelChildren()
+        motion.coroutineContext.cancelChildren()
         stopMoves()
         state = State.READY
         clearActivity()
