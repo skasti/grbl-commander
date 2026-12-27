@@ -70,7 +70,7 @@ internal class DefaultJogHandler(
         scope.launch {
             try {
                 session.collectLatest { target ->
-                    target?.state?.collect { synchronized(gate) { updateActivity() } }
+                    target?.state?.collect { snapshot -> synchronized(gate) { updateActivity(snapshot) } }
                         ?: synchronized(gate) { updateActivity() }
                 }
             } finally {
@@ -86,8 +86,8 @@ internal class DefaultJogHandler(
         active.value = false
     }
 
-    private fun updateActivity(confirmedCancel: Boolean = false) {
-        val snapshot = session.value?.state?.value ?: return clearActivity()
+    private fun updateActivity(snapshot: MachineSnapshot? = session.value?.state?.value, confirmedCancel: Boolean = false) {
+        if (snapshot == null) return clearActivity()
         if (snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
             awaitingReply.clear()
             reportBoundary = snapshot.reportSequence
