@@ -6,13 +6,12 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,7 +40,8 @@ internal class DefaultJogHandler(
 ) : JogHandler {
     private class StepSeries(val target: MachineSession, val epoch: Long, val request: JogRequest, val fromPulse: Boolean)
     private data class PendingStep(val series: StepSeries, val arrival: Duration)
-    private class JogCancellation(val target: MachineSession) {
+    private class JogCancellation(val target: MachineSession, var publishFailure: Boolean) {
+        val result = CompletableDeferred<RealtimeOutcome>()
         // Null while the session is still waiting for confirmation.
         var resumeAtReport: Long? = null
     }
@@ -239,7 +239,7 @@ internal class DefaultJogHandler(
                 }
                 val elapsed = origin.elapsedNow() - pulses.lastPulse
                 if (elapsed >= limit) {
-                    startCancellation(scope, source.target, source.epoch, publishFailure = true)
+                    requestCancellation(source.target, source.epoch, publishFailure = true)
                     return@launch
                 }
                 limit - elapsed
@@ -329,52 +329,54 @@ internal class DefaultJogHandler(
         }
     }
 
-    suspend fun cancel(publishFailure: Boolean = false): RealtimeOutcome = coroutineScope {
+    suspend fun cancel(publishFailure: Boolean = false): RealtimeOutcome {
         val request = synchronized(gate) {
             val target = session.value
             if (target == null) {
                 val outcome = RealtimeOutcome.Unavailable("No controller connected")
                 if (publishFailure) error.value = ControllerActionException.from(outcome)
-                return@coroutineScope outcome
+                return outcome
             }
-            startCancellation(this, target, target.normalCommandEpoch, publishFailure)
+            requestCancellation(target, target.normalCommandEpoch, publishFailure)
         }
-        request.await()
+        return request.await()
     }
 
     // Call with gate held. Admit the cancel before stopping jobs that can retire its epoch.
-    private fun startCancellation(
-        owner: CoroutineScope,
+    private fun requestCancellation(
         target: MachineSession,
         epoch: Long,
         publishFailure: Boolean,
     ): Deferred<RealtimeOutcome> {
-        val request = JogCancellation(target)
+        val pending = cancellation
+        if (pending?.target === target && pending.resumeAtReport == null) {
+            pending.publishFailure = pending.publishFailure || publishFailure
+            return pending.result
+        }
+
+        val request = JogCancellation(target, publishFailure)
         cancellation = request
         val through = lastMove
-        val result = owner.async(start = CoroutineStart.UNDISPATCHED) {
-            var outcome: RealtimeOutcome? = null
-            try {
-                target.jogCancel(epoch, cancelConfirmationTimeout).also { outcome = it }
-            } finally {
-                synchronized(gate) {
-                    if (cancellation === request && session.value === target) {
-                        val confirmation = outcome as? RealtimeOutcome.Success
-                        request.resumeAtReport = if (confirmation == null) {
-                            target.state.value.reportSequence + 1
-                        } else {
-                            awaitingReply.removeAll { it <= through }
-                            reportBoundary = maxOf(reportBoundary, confirmation.reportSequence)
-                            updateActivity(confirmedCancel = true)
-                            confirmation.reportSequence
-                        }
-                        if (publishFailure) outcome?.let { error.value = ControllerActionException.from(it) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val outcome = runCatching { target.jogCancel(epoch, cancelConfirmationTimeout) }
+            synchronized(gate) {
+                if (cancellation === request && session.value === target) {
+                    val reply = outcome.getOrNull()
+                    request.resumeAtReport = if (reply is RealtimeOutcome.Success) {
+                        awaitingReply.removeAll { it <= through }
+                        reportBoundary = maxOf(reportBoundary, reply.reportSequence)
+                        updateActivity(confirmedCancel = true)
+                        reply.reportSequence
+                    } else {
+                        target.state.value.reportSequence + 1
                     }
+                    if (request.publishFailure && reply != null) error.value = ControllerActionException.from(reply)
                 }
             }
+            outcome.fold(request.result::complete, request.result::completeExceptionally)
         }
         stopJogging()
-        return result
+        return request.result
     }
 
     fun stopJogging() {

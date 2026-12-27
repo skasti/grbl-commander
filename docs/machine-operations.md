@@ -148,14 +148,16 @@ is awaiting a line reply could advance the epoch and invalidate its own
 Jog Cancel. The handler discards queued steps and stops renewal without
 waiting for confirmation. Both paths allow one second for confirmation to
 accommodate deceleration and status polling.
+Requests received during a pending cancellation share its result and send one
+Jog Cancel byte in total. A new request can retry after that result.
 
 The handler drops steps and pulses while cancellation is pending. A fresh
 request can start a new series when the controller is in Idle or Tool and the
 session's ordinary command correlation is synchronized. If cancellation is
 unconfirmed, admission also requires a status report received after the
 attempt finished. Input dropped during cancellation does not contribute to
-pulse cadence. A cancellation from a replaced session or an older attempt
-cannot publish an outcome on the current jog handler.
+pulse cadence. A cancellation from a replaced session cannot publish an
+outcome on the current jog handler.
 Use Jog Cancel only for jogging because firmware can
 [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 

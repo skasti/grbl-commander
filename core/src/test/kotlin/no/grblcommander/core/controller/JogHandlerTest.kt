@@ -14,6 +14,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -353,24 +354,48 @@ class JogHandlerTest {
         assertNull(jog.failure.value)
     }
 
-    @Test fun `an older cancel result cannot overwrite the result of a later cancel`() = scenario { _, s, jog ->
-        val previous = CompletableDeferred<Unit>()
-        s.cancelReply = previous
+    @Test fun `Stop shares the pending inactivity cancel and can retry afterwards`() = scenario { _, s, jog ->
+        val confirmation = CompletableDeferred<Unit>()
+        s.cancelReply = confirmation
+        jog.stepLength = 0.1f
+        repeat(3) { jog.pulse(1) }
+        runCurrent()
+        advanceTimeBy(51.milliseconds)
+        runCurrent()
         jog.jogCancel()
+        runCurrent()
+        assertEquals(1, s.cancels)
 
-        s.cancelReply = null
+        s.cancelResult = RealtimeOutcome.Unconfirmed("No confirmation")
+        confirmation.complete(Unit)
+        runCurrent()
+        assertEquals("No confirmation", jog.failure.value?.message)
+
         s.cancelResult = RealtimeOutcome.Success(s.state.value.status, s.state.value.reportSequence, 0)
         jog.jogCancel()
         runCurrent()
-        s.errorCode = 20
-        jog.step()
-        runCurrent()
-        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+        assertEquals(2, s.cancels)
+        assertNull(jog.failure.value)
+    }
 
-        s.cancelResult = RealtimeOutcome.Unconfirmed("Old cancellation")
-        previous.complete(Unit)
+    @Test fun `realtime callers share one cancel and can stop waiting independently`() = scenario { controller, s, _ ->
+        val confirmation = CompletableDeferred<Unit>()
+        s.cancelReply = confirmation
+        val first = async { controller.sendRealtime(RealtimeCommand.JOG_CANCEL) }
+        val second = async { controller.sendRealtime(RealtimeCommand.JOG_CANCEL) }
         runCurrent()
-        assertEquals(Reason.REJECTED, jog.failure.value?.reason)
+        assertEquals(1, s.cancels)
+        first.cancel()
+        runCurrent()
+        assertFalse(second.isCompleted)
+
+        val outcome = RealtimeOutcome.Unconfirmed("No confirmation")
+        s.cancelResult = outcome
+        controller.jogging.jogCancel()
+        confirmation.complete(Unit)
+        assertEquals(outcome, second.await())
+        assertEquals(1, s.cancels)
+        assertEquals("No confirmation", controller.jogging.failure.value?.message)
     }
 
     @Test fun `a pending cancel from a retired session cannot block or report failure on the replacement`() = scenario { controller, s, _ ->
