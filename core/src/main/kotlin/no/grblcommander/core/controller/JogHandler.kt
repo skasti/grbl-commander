@@ -5,6 +5,8 @@ import no.grblcommander.machine.protocol.Axis
 
 /** Manual motion inputs. Distance and feed use active controller units. */
 interface JogHandler {
+    enum class State { READY, CANCELLING, RECOVERING }
+
     /** True in Idle, Jog and Tool, independently of any active operation. */
     val enabled: Boolean
 

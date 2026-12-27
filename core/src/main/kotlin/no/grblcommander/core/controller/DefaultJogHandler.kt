@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import no.grblcommander.core.controller.ControllerActionException.Reason
+import no.grblcommander.core.controller.JogHandler.State
 import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.ControllerStateType
 import no.grblcommander.machine.session.JogRequest
@@ -40,26 +41,6 @@ internal class DefaultJogHandler(
 ) : JogHandler {
     private class StepSeries(val target: MachineSession, val epoch: Long, val request: JogRequest, val fromPulse: Boolean)
     private data class PendingStep(val series: StepSeries, val arrival: Duration)
-    private sealed interface JogAdmission {
-        val target: MachineSession?
-
-        data object Ready : JogAdmission {
-            override val target: MachineSession? = null
-        }
-
-        class Cancelling(override val target: MachineSession, var publishFailure: Boolean) : JogAdmission {
-            val result = CompletableDeferred<RealtimeOutcome>()
-        }
-
-        data class Recovering(override val target: MachineSession, val resumeAtReport: Long) : JogAdmission
-    }
-
-    private sealed interface AdmissionEvent {
-        data object SessionObserved : AdmissionEvent
-        data object InputRequested : AdmissionEvent
-        data class CancelStarted(val request: JogAdmission.Cancelling) : AdmissionEvent
-        data class CancelFinished(val request: JogAdmission.Cancelling, val reply: RealtimeOutcome?) : AdmissionEvent
-    }
 
     private val origin = clock.markNow()
     private val pulses = PulseWindow()
@@ -68,7 +49,14 @@ internal class DefaultJogHandler(
     private var worker: Job? = null
     private var renewal: Job? = null
     private var timeout: Job? = null
-    private var admission: JogAdmission = JogAdmission.Ready
+
+    // Guarded by gate.
+    private var state = State.READY
+    private var cancellationSession: MachineSession? = null
+    private var cancellationResult: CompletableDeferred<RealtimeOutcome>? = null
+    private var publishCancellationFailure = false
+    private var resumeAtReport = 0L
+
     private val error = MutableStateFlow<ControllerActionException?>(null)
     override val failure = error.asStateFlow()
 
@@ -107,14 +95,18 @@ internal class DefaultJogHandler(
 
     // A submission can reach the gate before collectLatest has switched sessions.
     private fun updateActivity(confirmedCancel: Boolean = false) {
-        val target = session.value
-        transitionAdmission(AdmissionEvent.SessionObserved)
-        if (target == null) return clearActivity()
+        val target = session.value ?: run {
+            clearCancellation()
+            return clearActivity()
+        }
+        val snapshot = target.state.value
+        if (state != State.READY && (cancellationSession !== target || snapshot.resetInProgress)) {
+            clearCancellation()
+        }
         if (activitySession !== target) {
             clearActivity()
             activitySession = target
         }
-        val snapshot = target.state.value
         if (snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
             awaitingReply.clear()
             reportBoundary = snapshot.reportSequence
@@ -264,38 +256,22 @@ internal class DefaultJogHandler(
     private fun request(length: Float, axis: Axis, feed: Float) =
         JogRequest(axis, length.toString().toDouble(), feed.toString().toDouble())
 
-    // Call with gate held. Returns true when the event changes the admission state.
-    private fun transitionAdmission(event: AdmissionEvent): Boolean {
-        val current = admission
-        val target = session.value
-        val snapshot = target?.state?.value
-        admission = when (event) {
-            AdmissionEvent.SessionObserved, AdmissionEvent.InputRequested -> when {
-                current.target !== target || snapshot?.resetInProgress == true -> JogAdmission.Ready
-                event == AdmissionEvent.InputRequested && current is JogAdmission.Recovering &&
-                    snapshot != null && snapshot.normalCommandsSynchronized &&
-                    snapshot.reportSequence >= current.resumeAtReport &&
-                    snapshot.inState(ControllerStateType.IDLE, ControllerStateType.TOOL) -> JogAdmission.Ready
-                else -> current
-            }
-
-            is AdmissionEvent.CancelStarted -> event.request
-            is AdmissionEvent.CancelFinished -> if (current === event.request && target === event.request.target && snapshot != null) {
-                val resumeAtReport = (event.reply as? RealtimeOutcome.Success)?.reportSequence
-                    ?: snapshot.reportSequence + 1
-                JogAdmission.Recovering(event.request.target, resumeAtReport)
-            } else {
-                current
-            }
-        }
-        return admission !== current
-    }
-
     private fun inputSession(): MachineSession? {
-        transitionAdmission(AdmissionEvent.InputRequested)
-        if (admission != JogAdmission.Ready) return null
         val target = session.value
-        if (target != null && enabled) return target
+        if (target != null) {
+            val snapshot = target.state.value
+            if (state != State.READY && (cancellationSession !== target || snapshot.resetInProgress)) {
+                clearCancellation()
+            }
+            if (state == State.CANCELLING) return null
+            if (state == State.RECOVERING) {
+                if (!snapshot.normalCommandsSynchronized || snapshot.reportSequence < resumeAtReport ||
+                    !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.TOOL)
+                ) return null
+                clearCancellation()
+            }
+            if (enabled) return target
+        }
         stopInput()
         error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
         return null
@@ -379,32 +355,45 @@ internal class DefaultJogHandler(
         epoch: Long,
         publishFailure: Boolean,
     ): Deferred<RealtimeOutcome> {
-        val pending = admission as? JogAdmission.Cancelling
-        if (pending?.target === target) {
-            pending.publishFailure = pending.publishFailure || publishFailure
-            return pending.result
+        if (state == State.CANCELLING && cancellationSession === target) {
+            publishCancellationFailure = publishCancellationFailure || publishFailure
+            return checkNotNull(cancellationResult)
         }
 
-        val request = JogAdmission.Cancelling(target, publishFailure)
-        transitionAdmission(AdmissionEvent.CancelStarted(request))
+        val result = CompletableDeferred<RealtimeOutcome>()
+        state = State.CANCELLING
+        cancellationSession = target
+        cancellationResult = result
+        publishCancellationFailure = publishFailure
         val through = lastMove
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val outcome = runCatching { target.jogCancel(epoch, cancelConfirmationTimeout) }
             synchronized(gate) {
                 val reply = outcome.getOrNull()
-                if (transitionAdmission(AdmissionEvent.CancelFinished(request, reply))) {
+                if (cancellationResult === result && session.value === target) {
+                    val reportFailure = publishCancellationFailure
+                    state = State.RECOVERING
+                    cancellationResult = null
+                    resumeAtReport = (reply as? RealtimeOutcome.Success)?.reportSequence
+                        ?: (target.state.value.reportSequence + 1)
                     if (reply is RealtimeOutcome.Success) {
                         awaitingReply.removeAll { it <= through }
                         reportBoundary = maxOf(reportBoundary, reply.reportSequence)
                         updateActivity(confirmedCancel = true)
                     }
-                    if (request.publishFailure && reply != null) error.value = ControllerActionException.from(reply)
+                    if (reportFailure && reply != null) error.value = ControllerActionException.from(reply)
                 }
             }
-            outcome.fold(request.result::complete, request.result::completeExceptionally)
+            outcome.fold(result::complete, result::completeExceptionally)
         }
         stopJogging()
-        return request.result
+        return result
+    }
+
+    private fun clearCancellation() {
+        state = State.READY
+        cancellationSession = null
+        cancellationResult = null
     }
 
     fun stopJogging() {

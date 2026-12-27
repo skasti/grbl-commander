@@ -155,9 +155,9 @@ The handler uses three states to decide whether to admit jog input.
 
 | State | Steps and pulses |
 | --- | --- |
-| `Ready` | Use the normal controller-state checks. |
-| `Cancelling` | Drop input while waiting for the shared cancellation result. |
-| `Recovering` | Return to `Ready` on fresh input if the controller is in Idle or Tool and ordinary command correlation is synchronized. After an unconfirmed cancellation, require a status report received after the attempt finished. |
+| `READY` | Use the normal controller-state checks. |
+| `CANCELLING` | Drop input while waiting for the shared cancellation result. |
+| `RECOVERING` | Return to `READY` on fresh input if the controller is in Idle or Tool and ordinary command correlation is synchronized. After an unconfirmed cancellation, require a status report received after the attempt finished. |
 
 Dropped input does not contribute to pulse cadence. A cancellation from a
 replaced session cannot publish an outcome on the current jog handler.
