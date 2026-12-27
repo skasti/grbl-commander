@@ -14,7 +14,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -275,145 +274,6 @@ class JogHandlerTest {
         assertFalse(c.jogging.jogging.value)
     }
 
-    @Test fun `confirmed cancel retires activity and discards steps that arrived while waiting`() = scenario { c, s, _ ->
-        val jog = c.jogging
-        val reply = CompletableDeferred<Unit>()
-        s.reply = reply
-        jog.step()
-        s.cancelResult = RealtimeOutcome.Unconfirmed("Still jogging")
-        jog.jogCancel()
-        assertTrue(jog.jogging.value)
-        s.cancelResult = RealtimeOutcome.Success(s.state.value.status, s.state.value.reportSequence, 0)
-        jog.jogCancel()
-        assertFalse(jog.jogging.value)
-        s.reply = null
-        jog.step()
-        val cancel = CompletableDeferred<Unit>()
-        s.cancelReply = cancel
-        jog.jogCancel()
-        val submitted = s.moves.size
-        jog.step()
-        cancel.complete(Unit)
-        runCurrent()
-        assertEquals(submitted, s.moves.size)
-        assertFalse(jog.jogging.value)
-        jog.step()
-        assertEquals(submitted + 1, s.moves.size)
-        assertTrue(jog.jogging.value)
-        s.report()
-        reply.complete(Unit)
-        runCurrent()
-        assertFalse(jog.jogging.value)
-    }
-
-    @Test fun `pulse inactivity drops input during cancellation and Idle cannot replace a pending reply`() = scenario { _, s, jog ->
-        jog.stepLength = 0.1f
-        val confirmation = CompletableDeferred<Unit>()
-        s.cancelReply = confirmation
-        repeat(3) { jog.pulse(1) }
-        runCurrent()
-        s.report("Jog")
-        advanceTimeBy(51.milliseconds)
-        runCurrent()
-        assertEquals(1, s.cancels)
-        val submitted = s.moves.toList()
-
-        repeat(3) { jog.pulse(1) }
-        s.state.value = s.state.value.copy(normalCommandsSynchronized = false)
-        s.report()
-        jog.pulse(1)
-        s.cancelResult = RealtimeOutcome.Success(s.state.value.status, s.state.value.reportSequence, 0)
-        confirmation.complete(Unit)
-        runCurrent()
-        repeat(3) { jog.pulse(1) }
-        assertEquals(submitted, s.moves)
-
-        // A late acknowledgment can restore correlation without another status report.
-        s.state.value = s.state.value.copy(normalCommandsSynchronized = true)
-        runCurrent()
-        assertEquals(submitted, s.moves)
-        jog.pulse(1)
-        advanceTimeBy(250.milliseconds)
-        assertEquals(listOf(0.1), s.moves.drop(submitted.size).map { it.distance })
-        assertEquals(1, s.cancels)
-    }
-
-    @Test fun `unconfirmed cancel waits for a newer non Jog report before admitting fresh input`() = scenario { _, s, jog ->
-        s.cancelResult = RealtimeOutcome.Unconfirmed("No confirmation")
-        jog.jogCancel()
-        runCurrent()
-        jog.pulse(1)
-        s.report("Jog")
-        jog.pulse(1)
-        assertTrue(s.moves.isEmpty())
-        assertEquals("No confirmation", jog.failure.value?.message)
-
-        s.report("Tool")
-        jog.pulse(1)
-        assertEquals(1, s.moves.size)
-        assertNull(jog.failure.value)
-    }
-
-    @Test fun `Stop shares the pending inactivity cancel and can retry afterwards`() = scenario { _, s, jog ->
-        val confirmation = CompletableDeferred<Unit>()
-        s.cancelReply = confirmation
-        jog.stepLength = 0.1f
-        repeat(3) { jog.pulse(1) }
-        runCurrent()
-        advanceTimeBy(51.milliseconds)
-        runCurrent()
-        jog.jogCancel()
-        runCurrent()
-        assertEquals(1, s.cancels)
-
-        s.cancelResult = RealtimeOutcome.Unconfirmed("No confirmation")
-        confirmation.complete(Unit)
-        runCurrent()
-        assertEquals("No confirmation", jog.failure.value?.message)
-
-        s.cancelResult = RealtimeOutcome.Success(s.state.value.status, s.state.value.reportSequence, 0)
-        jog.jogCancel()
-        runCurrent()
-        assertEquals(2, s.cancels)
-        assertNull(jog.failure.value)
-    }
-
-    @Test fun `realtime callers share one cancel and can stop waiting independently`() = scenario { controller, s, _ ->
-        val confirmation = CompletableDeferred<Unit>()
-        s.cancelReply = confirmation
-        val first = async { controller.sendRealtime(RealtimeCommand.JOG_CANCEL) }
-        val second = async { controller.sendRealtime(RealtimeCommand.JOG_CANCEL) }
-        runCurrent()
-        assertEquals(1, s.cancels)
-        first.cancel()
-        runCurrent()
-        assertFalse(second.isCompleted)
-
-        val outcome = RealtimeOutcome.Unconfirmed("No confirmation")
-        s.cancelResult = outcome
-        controller.jogging.jogCancel()
-        confirmation.complete(Unit)
-        assertEquals(outcome, second.await())
-        assertEquals(1, s.cancels)
-        assertEquals("No confirmation", controller.jogging.failure.value?.message)
-    }
-
-    @Test fun `a pending cancel from a retired session cannot block or report failure on the replacement`() = scenario { controller, s, _ ->
-        val confirmation = CompletableDeferred<Unit>()
-        s.cancelReply = confirmation
-        val jog = controller.jogging
-        jog.jogCancel()
-
-        val replacement = Session()
-        controller.connect(replacement)
-        jog.pulse(1)
-        assertEquals(1, replacement.moves.size)
-        s.cancelResult = RealtimeOutcome.Unconfirmed("Retired cancellation")
-        confirmation.complete(Unit)
-        runCurrent()
-        assertNull(jog.failure.value)
-    }
-
     @Test fun `only the reported state determines availability`() = scenario { c, s, _ ->
         val jog = c.jogging
         for (name in listOf("Run", "Hold:0", "Alarm", "Door", "Check", "Home", "Sleep", "Unknown")) {
@@ -594,20 +454,26 @@ class JogHandlerTest {
         assertNull(jog.failure.value)
     }
 
-    @Test fun `Stop discards queued button steps before cancel confirmation`() = scenario { _, s, jog ->
-        val reply = CompletableDeferred<Unit>()
+    @Test fun `Stop discards input and waits for ordinary reply correlation`() = scenario { c, s, _ ->
+        val jog = c.jogging
         val confirmation = CompletableDeferred<Unit>()
-        s.reply = reply
+        s.reply = CompletableDeferred()
         s.cancelReply = confirmation
-        repeat(5) { jog.step(1f) }
-        jog.jogCancel()
-        reply.complete(Unit)
-        runCurrent()
-        assertEquals(1, s.moves.size)
-        assertEquals(1, s.cancels)
+        repeat(5) { jog.step() }
+        repeat(2) { jog.jogCancel() }
+        assertIs<RealtimeOutcome.Unavailable>(c.sendRealtime(RealtimeCommand.JOG_CANCEL))
+        jog.step()
+        s.state.value = s.state.value.copy(normalCommandsSynchronized = false)
         confirmation.complete(Unit)
         runCurrent()
+        assertFalse(jog.jogging.value)
+        jog.pulse(1)
+        assertEquals(1, s.cancels)
         assertEquals(1, s.moves.size)
+        s.reply?.complete(Unit)
+        s.state.value = s.state.value.copy(normalCommandsSynchronized = true)
+        jog.step()
+        assertEquals(2, s.moves.size)
     }
 
     @Test fun `slow replies allow one active and at most five waiting incremental pulses`() = scenario { _, s, jog ->
@@ -757,6 +623,8 @@ class JogHandlerTest {
     @Test fun `deadline expires without another pulse even during a slow reply`() = scenario { _, s, jog ->
         s.reply = CompletableDeferred()
         for ((step, feed, timeout) in listOf(Triple(0.1f, 600f, 50L), Triple(1f, 1200f, 100L), Triple(10f, 600f, 200L))) {
+            val confirmation = CompletableDeferred<Unit>()
+            s.cancelReply = confirmation
             val previous = s.cancels
             jog.stepLength = step
             jog.feedRate = feed
@@ -769,8 +637,10 @@ class JogHandlerTest {
             assertEquals(previous, s.cancels)
             advanceTimeBy(1)
             runCurrent()
+            jog.pulse(-1)
             assertEquals(previous + 1, s.cancels)
             assertEquals((previous + 1) * 2, s.moves.size)
+            confirmation.complete(Unit)
             s.reply?.complete(Unit)
             s.reply = CompletableDeferred()
             s.report()
@@ -845,6 +715,9 @@ class JogHandlerTest {
         jog.jogCancel()
         runCurrent()
         assertEquals(Reason.UNCONFIRMED, jog.failure.value?.reason)
+        s.cancelResult = RealtimeOutcome.Success(s.state.value.status, s.state.value.reportSequence, 0)
+        jog.jogCancel()
+        assertFalse(jog.jogging.value)
     }
 
     @Test fun `explicit cancel reaches the session without a tracked jog or a Jog report`() = scenario { c, s, _ ->
@@ -858,9 +731,12 @@ class JogHandlerTest {
 
     @Test fun `a retired session cannot clear a replacement jog`() = scenario { controller, s, _ ->
         val reply = CompletableDeferred<Unit>()
+        val confirmation = CompletableDeferred<Unit>()
         s.reply = reply
+        s.cancelReply = confirmation
         controller.jogging.step()
         assertTrue(controller.jogging.jogging.value)
+        controller.jogging.jogCancel()
         val replacement = Session()
         controller.connect(replacement)
         assertFalse(controller.jogging.jogging.value)
@@ -868,8 +744,11 @@ class JogHandlerTest {
         assertEquals(1, replacement.moves.size)
         s.report()
         reply.complete(Unit)
+        s.cancelResult = RealtimeOutcome.Unconfirmed("Retired cancellation")
+        confirmation.complete(Unit)
         runCurrent()
         assertTrue(controller.jogging.jogging.value)
+        assertNull(controller.jogging.failure.value)
         replacement.report()
         runCurrent()
         assertFalse(controller.jogging.jogging.value)

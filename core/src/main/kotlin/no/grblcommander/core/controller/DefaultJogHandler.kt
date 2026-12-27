@@ -6,11 +6,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,14 +48,8 @@ internal class DefaultJogHandler(
     private var worker: Job? = null
     private var renewal: Job? = null
     private var timeout: Job? = null
-
-    // Guarded by gate.
     private var state = State.READY
-    private var cancellationSession: MachineSession? = null
-    private var cancellationResult: CompletableDeferred<RealtimeOutcome>? = null
-    private var publishCancellationFailure = false
     private var resumeAtReport = 0L
-
     private val error = MutableStateFlow<ControllerActionException?>(null)
     override val failure = error.asStateFlow()
 
@@ -73,11 +66,8 @@ internal class DefaultJogHandler(
         scope.launch {
             try {
                 session.collectLatest { target ->
-                    if (target == null) {
-                        synchronized(gate) { updateActivity() }
-                    } else {
-                        target.state.collect { synchronized(gate) { updateActivity() } }
-                    }
+                    target?.state?.collect { synchronized(gate) { updateActivity() } }
+                        ?: synchronized(gate) { updateActivity() }
                 }
             } finally {
                 // Controller shutdown may cancel collection before the null session is delivered.
@@ -87,6 +77,7 @@ internal class DefaultJogHandler(
     }
 
     private fun clearActivity() {
+        state = State.READY
         activitySession = null
         awaitingReply.clear()
         reportBoundary = -1L
@@ -95,18 +86,12 @@ internal class DefaultJogHandler(
 
     // A submission can reach the gate before collectLatest has switched sessions.
     private fun updateActivity(confirmedCancel: Boolean = false) {
-        val target = session.value ?: run {
-            clearCancellation()
-            return clearActivity()
-        }
-        val snapshot = target.state.value
-        if (state != State.READY && (cancellationSession !== target || snapshot.resetInProgress)) {
-            clearCancellation()
-        }
+        val target = session.value ?: return clearActivity()
         if (activitySession !== target) {
             clearActivity()
             activitySession = target
         }
+        val snapshot = target.state.value
         if (snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
             awaitingReply.clear()
             reportBoundary = snapshot.reportSequence
@@ -244,7 +229,7 @@ internal class DefaultJogHandler(
                 }
                 val elapsed = origin.elapsedNow() - pulses.lastPulse
                 if (elapsed >= limit) {
-                    requestCancellation(source.target, source.epoch, publishFailure = true)
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) { cancel(publishFailure = true, epoch = source.epoch) }
                     return@launch
                 }
                 limit - elapsed
@@ -258,20 +243,16 @@ internal class DefaultJogHandler(
 
     private fun inputSession(): MachineSession? {
         val target = session.value
-        if (target != null) {
-            val snapshot = target.state.value
-            if (state != State.READY && (cancellationSession !== target || snapshot.resetInProgress)) {
-                clearCancellation()
-            }
-            if (state == State.CANCELLING) return null
-            if (state == State.RECOVERING) {
-                if (!snapshot.normalCommandsSynchronized || snapshot.reportSequence < resumeAtReport ||
-                    !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.TOOL)
-                ) return null
-                clearCancellation()
-            }
-            if (enabled) return target
+        if (activitySession !== target) updateActivity()
+        if (state == State.CANCELLING) return null
+        if (state == State.RECOVERING) {
+            val snapshot = target?.state?.value ?: return null
+            if (!snapshot.normalCommandsSynchronized || snapshot.reportSequence < resumeAtReport ||
+                !snapshot.inState(ControllerStateType.IDLE, ControllerStateType.TOOL)
+            ) return null
+            state = State.READY
         }
+        if (enabled) return target
         stopInput()
         error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
         return null
@@ -336,64 +317,39 @@ internal class DefaultJogHandler(
         }
     }
 
-    suspend fun cancel(publishFailure: Boolean = false): RealtimeOutcome {
-        val request = synchronized(gate) {
-            val target = session.value
-            if (target == null) {
-                val outcome = RealtimeOutcome.Unavailable("No controller connected")
-                if (publishFailure) error.value = ControllerActionException.from(outcome)
-                return outcome
+    suspend fun cancel(publishFailure: Boolean = false, epoch: Long? = null): RealtimeOutcome {
+        return synchronized(gate) {
+            val target = session.value ?: return RealtimeOutcome.Unavailable("No controller connected").also {
+                if (publishFailure) error.value = ControllerActionException.from(it)
             }
-            requestCancellation(target, target.normalCommandEpoch, publishFailure)
-        }
-        return request.await()
+            if (activitySession !== target) updateActivity()
+            if (state == State.CANCELLING) return RealtimeOutcome.Unavailable("Jog cancellation already in progress")
+            state = State.CANCELLING
+            // Admit the cancel before stopping jobs that can retire its epoch.
+            scope.async(start = CoroutineStart.UNDISPATCHED) {
+                cancelMoves(target, epoch ?: target.normalCommandEpoch, publishFailure)
+            }.also { stopJogging() }
+        }.await()
     }
 
-    // Call with gate held. Admit the cancel before stopping jobs that can retire its epoch.
-    private fun requestCancellation(
-        target: MachineSession,
-        epoch: Long,
-        publishFailure: Boolean,
-    ): Deferred<RealtimeOutcome> {
-        if (state == State.CANCELLING && cancellationSession === target) {
-            publishCancellationFailure = publishCancellationFailure || publishFailure
-            return checkNotNull(cancellationResult)
-        }
-
-        val result = CompletableDeferred<RealtimeOutcome>()
-        state = State.CANCELLING
-        cancellationSession = target
-        cancellationResult = result
-        publishCancellationFailure = publishFailure
+    private suspend fun cancelMoves(target: MachineSession, epoch: Long, publishFailure: Boolean): RealtimeOutcome {
         val through = lastMove
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val outcome = runCatching { target.jogCancel(epoch, cancelConfirmationTimeout) }
-            synchronized(gate) {
+        val outcome = runCatching { target.jogCancel(epoch, cancelConfirmationTimeout) }
+        synchronized(gate) {
+            if (target === session.value) {
                 val reply = outcome.getOrNull()
-                if (cancellationResult === result && session.value === target) {
-                    val reportFailure = publishCancellationFailure
-                    state = State.RECOVERING
-                    cancellationResult = null
-                    resumeAtReport = (reply as? RealtimeOutcome.Success)?.reportSequence
-                        ?: (target.state.value.reportSequence + 1)
-                    if (reply is RealtimeOutcome.Success) {
-                        awaitingReply.removeAll { it <= through }
-                        reportBoundary = maxOf(reportBoundary, reply.reportSequence)
-                        updateActivity(confirmedCancel = true)
-                    }
-                    if (reportFailure && reply != null) error.value = ControllerActionException.from(reply)
+                state = State.RECOVERING
+                resumeAtReport = (reply as? RealtimeOutcome.Success)?.reportSequence
+                    ?: (target.state.value.reportSequence + 1)
+                if (reply is RealtimeOutcome.Success) {
+                    awaitingReply.removeAll { it <= through }
+                    reportBoundary = maxOf(reportBoundary, reply.reportSequence)
+                    updateActivity(confirmedCancel = true)
                 }
+                if (publishFailure && reply != null) error.value = ControllerActionException.from(reply)
             }
-            outcome.fold(result::complete, result::completeExceptionally)
         }
-        stopJogging()
-        return result
-    }
-
-    private fun clearCancellation() {
-        state = State.READY
-        cancellationSession = null
-        cancellationResult = null
+        return outcome.getOrThrow()
     }
 
     fun stopJogging() {

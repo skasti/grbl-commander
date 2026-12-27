@@ -81,8 +81,7 @@ observed reset or a disconnect can still retire the pending moves directly.
 `jogging.enabled` is true exactly when the reported state is Idle, Jog or
 Tool. This matches the jog states in [upstream grblHAL](https://github.com/grblHAL/core/blob/bf39ad2/system.c#L242)
 and the [FlexiHAL fork](https://github.com/skasti/grblHal-core/blob/e22aa46/system.c#L180).
-Steps and pulses also require the handler to have finished recovering from any
-Jog Cancel. Jog Cancel is independent of this flag.
+Steps and pulses use this flag. Jog Cancel is independent of it.
 
 The handler calls [MachineSession.jog and jogCancel](grbl-session.md#jogging-and-cancellation)
 directly. A program retains its operation during a manual tool change.
@@ -148,19 +147,9 @@ is awaiting a line reply could advance the epoch and invalidate its own
 Jog Cancel. The handler discards queued steps and stops renewal without
 waiting for confirmation. Both paths allow one second for confirmation to
 accommodate deceleration and status polling.
-Requests received during a pending cancellation share its result and send one
-Jog Cancel byte in total. A new request can retry after that result.
-
-The handler uses three states to decide whether to admit jog input.
-
-| State | Steps and pulses |
-| --- | --- |
-| `READY` | Use the normal controller-state checks. |
-| `CANCELLING` | Drop input while waiting for the shared cancellation result. |
-| `RECOVERING` | Return to `READY` on fresh input if the controller is in Idle or Tool and ordinary command correlation is synchronized. After an unconfirmed cancellation, require a status report received after the attempt finished. |
-
-Dropped input does not contribute to pulse cadence. A cancellation from a
-replaced session cannot publish an outcome on the current jog handler.
+The handler drops input and ignores repeat cancels while awaiting confirmation.
+Recovery requires Idle or Tool and synchronized command correlation. An
+unconfirmed cancel also requires a status report after the attempt finishes.
 Use Jog Cancel only for jogging because firmware can
 [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 
