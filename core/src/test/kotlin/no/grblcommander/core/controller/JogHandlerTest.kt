@@ -735,6 +735,7 @@ class JogHandlerTest {
         s.reply = reply
         s.cancelReply = confirmation
         controller.jogging.step()
+        controller.jogging.step()
         assertTrue(controller.jogging.jogging.value)
         controller.jogging.jogCancel()
         val replacement = Session()
