@@ -66,6 +66,9 @@ internal class DefaultJogHandler(
     private var lastMove = 0L
     private var reportBoundary = -1L
 
+    // Helpers
+    private val sessionState get() = session.value?.state?.value
+
     init {
         scope.launch {
             try {
@@ -86,7 +89,7 @@ internal class DefaultJogHandler(
         active.value = false
     }
 
-    private fun updateActivity(snapshot: MachineSnapshot? = session.value?.state?.value, confirmedCancel: Boolean = false) {
+    private fun updateActivity(snapshot: MachineSnapshot? = sessionState, confirmedCancel: Boolean = false) {
         if (snapshot == null) return clearActivity()
         if (snapshot.connection != MachineSnapshot.Connection.CONNECTED || snapshot.resetInProgress) {
             awaitingReply.clear()
@@ -103,7 +106,7 @@ internal class DefaultJogHandler(
 
     override val enabled: Boolean
         get() = synchronized(gate) {
-            session.value?.state?.value?.inState(
+            sessionState?.inState(
                 ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL,
             ) == true
         }
