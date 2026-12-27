@@ -107,9 +107,9 @@ internal class DefaultJogHandler(
 
     override val enabled: Boolean
         get() = synchronized(gate) {
-            sessionFlow.value?.state?.value?.inState(
-                ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL,
-            ) == true
+            val snapshot = sessionFlow.value?.state?.value ?: return@synchronized false
+            snapshot.connection == MachineSnapshot.Connection.CONNECTED &&
+                snapshot.inState(ControllerStateType.IDLE, ControllerStateType.JOG, ControllerStateType.TOOL)
         }
 
     override var stepLength = 0.01f
@@ -241,7 +241,7 @@ internal class DefaultJogHandler(
         JogRequest(axis, length.toString().toDouble(), feed.toString().toDouble())
 
     private fun acceptInput(): Boolean {
-        if (!enabled || sessionState.connection != MachineSnapshot.Connection.CONNECTED) {
+        if (!enabled) {
             stopInput()
             error.value = ControllerActionException(Reason.NOT_SENT, "Jog unavailable")
             return false

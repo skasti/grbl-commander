@@ -7,7 +7,7 @@ import no.grblcommander.machine.protocol.Axis
 interface JogHandler {
     enum class State { READY, CANCELLING, RECOVERING }
 
-    /** True in Idle, Jog and Tool, independently of any active operation. */
+    /** True when connected and in Idle, Jog or Tool, independently of any active operation. */
     val enabled: Boolean
 
     /** Submitted or reported jog activity, not confirmation of physical motion. */

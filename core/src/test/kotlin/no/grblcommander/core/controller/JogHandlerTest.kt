@@ -257,7 +257,7 @@ class JogHandlerTest {
         assertFalse(c.jogging.jogging.value)
     }
 
-    @Test fun `only the reported state determines availability`() = scenario { c, s, _ ->
+    @Test fun `availability requires a connection and an eligible report`() = scenario { c, s, _ ->
         val jog = c.jogging
         for (name in listOf("Run", "Hold:0", "Alarm", "Door", "Check", "Home", "Sleep", "Unknown")) {
             s.report(name)
@@ -275,6 +275,9 @@ class JogHandlerTest {
         }
         assertEquals(3, s.moves.size)
         assertNull(c.activeOperation.value)
+        s.report("Idle")
+        s.state.value = s.state.value.copy(connection = MachineSnapshot.Connection.FAILED)
+        assertFalse(jog.enabled)
         c.disconnect()
         assertFalse(jog.enabled)
         jog.step()
