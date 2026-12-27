@@ -1,23 +1,8 @@
 package no.grblcommander.core.controller
 
-import java.time.Instant
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -27,14 +12,12 @@ import no.grblcommander.core.controller.ControllerActionException.Reason
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.ControllerStatus
-import no.grblcommander.machine.session.CommandAcknowledgment
-import no.grblcommander.machine.session.CommandCorrelationException
-import no.grblcommander.machine.session.CommunicationEvent
-import no.grblcommander.machine.session.JogRequest
-import no.grblcommander.machine.session.MachineSession
-import no.grblcommander.machine.session.MachineSnapshot
-import no.grblcommander.machine.session.RealtimeCommand
-import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.machine.session.*
+import java.time.Instant
+import kotlin.test.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class JogHandlerTest {
@@ -335,10 +318,10 @@ class JogHandlerTest {
     @Test fun `continuous jogging renews without Idle until realtime cancel`() = scenario { c, s, _ ->
         s.report("Tool")
         c.jogging.step(-1f, Axis.Y, continuous = true)
-        advanceTimeBy(401)
+        advanceTimeBy(401.milliseconds)
         assertEquals(List(3) { JogRequest(Axis.Y, -2.0, 600.0) }, s.moves)
         c.sendRealtime(RealtimeCommand.JOG_CANCEL)
-        advanceTimeBy(500)
+        advanceTimeBy(500.milliseconds)
         assertEquals(3, s.moves.size)
         assertEquals(1, s.cancels)
     }
@@ -630,12 +613,12 @@ class JogHandlerTest {
             jog.feedRate = feed
             jog.pulse(-1)
             runCurrent()
-            advanceTimeBy(5)
+            advanceTimeBy(5.milliseconds)
             jog.pulse(-1)
-            advanceTimeBy(timeout - 1)
+            advanceTimeBy((timeout - 1).milliseconds)
             runCurrent()
             assertEquals(previous, s.cancels)
-            advanceTimeBy(1)
+            advanceTimeBy(1.milliseconds)
             runCurrent()
             jog.pulse(-1)
             assertEquals(previous + 1, s.cancels)
@@ -651,17 +634,17 @@ class JogHandlerTest {
     @Test fun `new pulses renew the deadline and invalid input cannot extend it`() = scenario { _, s, jog ->
         jog.stepLength = 0.1f
         jog.pulse(1)
-        advanceTimeBy(10)
+        advanceTimeBy(10.milliseconds)
         jog.pulse(1)
-        advanceTimeBy(40)
+        advanceTimeBy(40.milliseconds)
         jog.pulse(1)
-        advanceTimeBy(40)
+        advanceTimeBy(40.milliseconds)
         assertFailsWith<IllegalArgumentException> { jog.pulse(0) }
         assertFailsWith<IllegalArgumentException> { jog.pulse(2) }
-        advanceTimeBy(9)
+        advanceTimeBy(9.milliseconds)
         runCurrent()
         assertEquals(0, s.cancels)
-        advanceTimeBy(1)
+        advanceTimeBy(1.milliseconds)
         runCurrent()
         assertEquals(1, s.cancels)
         assertEquals(2, s.moves.size)
@@ -670,20 +653,20 @@ class JogHandlerTest {
     @Test fun `pulses keep jogging across multiple deadlines until the last pulse expires`() = scenario { _, s, jog ->
         jog.stepLength = 0.1f
         jog.pulse(1)
-        advanceTimeBy(5)
+        advanceTimeBy(5.milliseconds)
         jog.pulse(1)
         repeat(6) {
-            advanceTimeBy(40)
+            advanceTimeBy(40.milliseconds)
             jog.pulse(1)
         }
-        advanceTimeBy(49)
+        advanceTimeBy(49.milliseconds)
         runCurrent()
         assertEquals(0, s.cancels)
         assertEquals(listOf(0.1, 2.0, 2.0), s.moves.map { it.distance })
-        advanceTimeBy(1)
+        advanceTimeBy(1.milliseconds)
         runCurrent()
         assertEquals(1, s.cancels)
-        advanceTimeBy(500)
+        advanceTimeBy(500.milliseconds)
         assertEquals(1, s.cancels)
         assertEquals(3, s.moves.size)
     }
@@ -698,7 +681,7 @@ class JogHandlerTest {
         s.report()
         jog.pulse(-1)
         runCurrent()
-        advanceTimeBy(300)
+        advanceTimeBy(300.milliseconds)
         assertEquals(1, s.cancels)
         assertEquals(listOf(0.1, 2.0, -0.1), s.moves.map { it.distance })
     }
@@ -761,7 +744,7 @@ class JogHandlerTest {
         val replacement = Session()
         controller.connect(replacement)
         s.report()
-        advanceTimeBy(500)
+        advanceTimeBy(500.milliseconds)
         assertNull(controller.activeOperation.value)
         assertTrue(replacement.moves.isEmpty())
         assertEquals(0, replacement.cancels)
