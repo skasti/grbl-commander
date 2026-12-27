@@ -151,13 +151,16 @@ accommodate deceleration and status polling.
 Requests received during a pending cancellation share its result and send one
 Jog Cancel byte in total. A new request can retry after that result.
 
-The handler drops steps and pulses while cancellation is pending. A fresh
-request can start a new series when the controller is in Idle or Tool and the
-session's ordinary command correlation is synchronized. If cancellation is
-unconfirmed, admission also requires a status report received after the
-attempt finished. Input dropped during cancellation does not contribute to
-pulse cadence. A cancellation from a replaced session cannot publish an
-outcome on the current jog handler.
+The handler uses three states to decide whether to admit jog input.
+
+| State | Steps and pulses |
+| --- | --- |
+| `Ready` | Use the normal controller-state checks. |
+| `Cancelling` | Drop input while waiting for the shared cancellation result. |
+| `Recovering` | Return to `Ready` on fresh input if the controller is in Idle or Tool and ordinary command correlation is synchronized. After an unconfirmed cancellation, require a status report received after the attempt finished. |
+
+Dropped input does not contribute to pulse cadence. A cancellation from a
+replaced session cannot publish an outcome on the current jog handler.
 Use Jog Cancel only for jogging because firmware can
 [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 
