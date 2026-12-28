@@ -4,9 +4,38 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 class MachineSettingsTest {
+    @Test fun lookupObservesOnlyChangesToTheRequestedId() = runBlocking {
+        val settings = MutableMachineSettings()
+        val rate = settings[110]
+        assertSame(rate, settings[110])
+        assertTrue(settings.snapshot().isEmpty())
+        val values = mutableListOf<MachineSetting>()
+        val collector = launch(Dispatchers.Unconfined) { rate.collect { values.add(it) } }
+        try {
+            settings.accept("$120=100")
+            assertEquals(MachineSetting(120, "100"), settings[120].value)
+            settings.accept("$110=5000")
+            settings.accept("$110=5000")
+            settings.accept("$110")
+            settings.accept("$110=6000")
+            settings.clear()
+            assertSame(rate, settings[110])
+            assertEquals(
+                listOf(MachineSetting(110), MachineSetting(110, "5000"), MachineSetting(110, "6000"), MachineSetting(110)),
+                values,
+            )
+        } finally {
+            collector.cancel()
+        }
+    }
+
     @Test fun preservesReportedTextAndDistinguishesMissingZeroAndEmpty() {
         val settings = MutableMachineSettings()
         settings.accept("$0=10")
@@ -37,7 +66,7 @@ class MachineSettingsTest {
             "$1.1=1", "$2147483648=1", "$$=110", "[SETTING:110|0|X-axis maximum rate]", "<Idle|MPos:0,0,0>",
         ).forEach(settings::accept)
 
-        assertEquals(listOf(MachineSetting(110, "5000")), settings.snapshot().toList())
+        assertEquals(mapOf(110 to MachineSetting(110, "5000")), settings.snapshot())
     }
 
     @Test fun updatesOnlyTheReportedIdAndKeepsEarlierSnapshotsStable() {
@@ -54,7 +83,7 @@ class MachineSettingsTest {
         assertEquals("5000", first[110]?.value)
         assertEquals("6000", second[110]?.value)
         assertEquals("100", second[120]?.value)
-        assertEquals(setOf(110, 120), second.map { it.id }.toSet())
+        assertEquals(setOf(110, 120), second.keys)
         assertEquals(2, second.size)
         assertEquals(0, settings.snapshot().size)
     }

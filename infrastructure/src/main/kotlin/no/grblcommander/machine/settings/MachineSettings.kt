@@ -1,39 +1,50 @@
 package no.grblcommander.machine.settings
 
 import java.util.Collections
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/** Immutable observations keyed by the controller's numeric setting IDs. */
-class MachineSettings internal constructor(settings: Map<Int, MachineSetting>) : Iterable<MachineSetting> {
-    private val entries = Collections.unmodifiableMap(settings.toMap())
+/** Live observations keyed by the controller's numeric setting IDs. */
+interface MachineSettings {
+    /** The same read-only flow for each lookup of [id], initially unknown until reported. */
+    operator fun get(id: Int): StateFlow<MachineSetting>
 
-    val size: Int get() = entries.size
-
-    operator fun get(id: Int): MachineSetting? = entries[id]
-
-    operator fun contains(id: Int): Boolean = id in entries
-
-    override fun iterator(): Iterator<MachineSetting> = entries.values.iterator()
+    /** Immutable copy of reported settings. Looking up an ID does not add it to this map. */
+    fun snapshot(): Map<Int, MachineSetting>
 
     companion object {
-        val Empty = MachineSettings(emptyMap())
+        val Empty: MachineSettings = MutableMachineSettings()
     }
 }
 
-internal class MutableMachineSettings {
-    private val settings = mutableMapOf<Int, MachineSetting>()
-    private var cached: MachineSettings? = MachineSettings.Empty
-
-    fun accept(line: String) {
-        val setting = parseSetting(line) ?: return
-        if (settings.put(setting.id, setting) != setting) cached = null
+internal class MutableMachineSettings : MachineSettings {
+    private class Observation(initial: MachineSetting) {
+        val state = MutableStateFlow(initial)
+        val flow = state.asStateFlow()
     }
 
-    fun snapshot(): MachineSettings =
-        cached ?: MachineSettings(settings).also { cached = it }
+    private val reported = mutableMapOf<Int, MachineSetting>()
+    private val observations = mutableMapOf<Int, Observation>()
 
+    @Synchronized
+    override fun get(id: Int): StateFlow<MachineSetting> =
+        observations.getOrPut(id) { Observation(reported[id] ?: MachineSetting(id)) }.flow
+
+    @Synchronized
+    fun accept(line: String) {
+        val setting = parseSetting(line) ?: return
+        reported[setting.id] = setting
+        observations[setting.id]?.state?.value = setting
+    }
+
+    @Synchronized
+    override fun snapshot(): Map<Int, MachineSetting> = Collections.unmodifiableMap(reported.toMap())
+
+    @Synchronized
     fun clear() {
-        settings.clear()
-        cached = MachineSettings.Empty
+        reported.clear()
+        observations.toMap().forEach { (id, observation) -> observation.state.value = MachineSetting(id) }
     }
 }
 

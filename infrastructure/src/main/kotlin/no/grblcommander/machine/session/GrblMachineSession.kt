@@ -69,7 +69,7 @@ class GrblMachineSession(
     private val currentFirmwareInfo = MutableFirmwareInfo()
     override val firmwareInfo: FirmwareInfo get() = synchronized(gate) { currentFirmwareInfo.snapshot() }
     private val currentMachineSettings = MutableMachineSettings()
-    override val machineSettings: MachineSettings get() = synchronized(gate) { currentMachineSettings.snapshot() }
+    override val machineSettings: MachineSettings = currentMachineSettings
     private val traffic = CommunicationEvents(communicationBufferCapacity)
     override val communication = traffic.events
     override val recentCommunication: List<CommunicationEvent> get() = traffic.recent

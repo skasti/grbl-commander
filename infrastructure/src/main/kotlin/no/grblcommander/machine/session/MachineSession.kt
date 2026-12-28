@@ -17,7 +17,7 @@ interface MachineSession : Closeable {
 
     /** Current snapshot of observed firmware information. Reading it does not issue commands. */
     val firmwareInfo: FirmwareInfo
-    /** Last settings reported on this connection. Reading the snapshot never queries the controller. */
+    /** Stable live settings for this connection. Lookups and collection never issue commands. */
     val machineSettings: MachineSettings
     /** Passive, bounded, non-blocking multicast. Replays a bounded recent buffer. */
     val communication: Flow<CommunicationEvent>

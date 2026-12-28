@@ -1,5 +1,10 @@
 package no.grblcommander.machine.settings
 
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -9,11 +14,6 @@ import no.grblcommander.machine.session.GrblMachineSession
 import no.grblcommander.machine.session.InMemoryTransport
 import no.grblcommander.machine.session.RealtimeOutcome
 import no.grblcommander.machine.session.SESSION_TEST_TIMEOUT
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class MachineSessionSettingsTest {
     @Test fun reportsUpdateDuringAQueryWithoutConsumingItsReply() = scenario { session, transport ->
@@ -21,7 +21,7 @@ class MachineSessionSettingsTest {
         assertEquals("$$\n", transport.writes.receive())
         transport.emit("$110=5000.000\r\n<Idle|MPos:1,2,3>\n$120=100\n")
         session.state.first { it.lastMessage == "$120=100" }
-        val before = session.machineSettings
+        val before = session.machineSettings.snapshot()
         assertEquals("5000.000", before[110]?.value)
         assertFalse(query.isCompleted)
         transport.emit("ok\n")
@@ -33,25 +33,26 @@ class MachineSessionSettingsTest {
         assertEquals("$+\n", transport.writes.receive())
         transport.emit("$110=5500\n$110=6000\n$120\nerror:3\n")
         assertEquals(3, refresh.await().errorCode)
-        assertEquals("6000", session.machineSettings[110]?.value)
-        assertEquals("100", session.machineSettings[120]?.value)
+        assertEquals("6000", session.machineSettings[110].value.value)
+        assertEquals("100", session.machineSettings[120].value.value)
         assertEquals("5000.000", before[110]?.value)
     }
 
-    @Test fun anAcknowledgedWriteNeedsAReportedValueToRefreshTheSnapshot() = scenario { session, transport ->
+    @Test fun anAcknowledgedWriteNeedsAReportedValueToRefreshTheFlow() = scenario { session, transport ->
+        val rate = session.machineSettings[110]
+        assertEquals(MachineSetting(110), rate.value)
         transport.emit("$110=5000\n")
-        session.state.first { it.lastMessage == "$110=5000" }
-        assertEquals("5000", session.machineSettings[110]?.value)
+        assertEquals("5000", rate.first { it.value != null }.value)
         val write = async { session.executeLine("$110=6000") }
         assertEquals("$110=6000\n", transport.writes.receive())
         transport.emit("ok\n")
         assertTrue(write.await().accepted)
-        assertEquals("5000", session.machineSettings[110]?.value)
+        assertEquals("5000", rate.value.value)
         val read = async { session.executeLine("$110") }
         assertEquals("$110\n", transport.writes.receive())
         transport.emit("$110=6000.000\nok\n")
         assertTrue(read.await().accepted)
-        assertEquals("6000.000", session.machineSettings[110]?.value)
+        assertEquals("6000.000", rate.value.value)
         assertTrue(transport.writes.tryReceive().isFailure)
     }
 
@@ -59,17 +60,24 @@ class MachineSessionSettingsTest {
         transport.emit("$300= My CNC=a \r\n")
         session.state.first { it.lastMessage == "$300= My CNC=a " }
         assertIs<RealtimeOutcome.Success>(session.reset())
-        val saved = session.machineSettings
+        val name = session.machineSettings[300]
+        val saved = session.machineSettings.snapshot()
         assertEquals(" My CNC=a ", saved[300]?.value)
         session.close()
         session.awaitClosed()
-        assertEquals(0, session.machineSettings.size)
+        assertEquals(MachineSetting(300), name.value)
+        assertTrue(session.machineSettings.snapshot().isEmpty())
         assertEquals(" My CNC=a ", saved[300]?.value)
 
-        val replacement = GrblMachineSession(InMemoryTransport(), this)
+        val nextTransport = InMemoryTransport()
+        val replacement = GrblMachineSession(nextTransport, this)
         try {
             replacement.connect()
-            assertEquals(0, replacement.machineSettings.size)
+            val nextName = replacement.machineSettings[300]
+            assertEquals(MachineSetting(300), nextName.value)
+            nextTransport.emit("$300=Other CNC\n")
+            nextName.first { it.value == "Other CNC" }
+            assertEquals(MachineSetting(300), name.value)
         } finally {
             replacement.close()
             replacement.awaitClosed()
@@ -83,7 +91,7 @@ class MachineSessionSettingsTest {
             try {
                 session.connect()
                 assertEquals("?", transport.writes.receive())
-                assertEquals(0, session.machineSettings.size)
+                assertTrue(session.machineSettings.snapshot().isEmpty())
                 test(session, transport)
             } finally {
                 session.close()
