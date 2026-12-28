@@ -73,7 +73,9 @@ those limits (for example, 0.01, 0.02, 0.05, 0.1). The wheel requires a
 confirmed axis and an enabled [jog handler](machine-operations.md#jogging).
 Turning the wheel forwards signed ticks to the handler.
 
-The selector follows firmware order and skips unknown axis words. A change
+Manual reads the active session's confirmed axes when controller state changes.
+The selector updates on axis confirmation without waiting for another status
+report. It follows firmware order and skips unknown axis words. A change
 to the reported mapping interrupts a held wheel gesture. Additional confirmed axes have a pair
 of direction keys beside Z in that order. Scroll the selector or the pairs
 horizontally when needed. XY and Stop stay fixed. Check the active parser

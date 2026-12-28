@@ -36,7 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import no.grblcommander.core.connection.ControllerEndpoint
 import no.grblcommander.core.connection.noPostConnectActions
 import no.grblcommander.core.controller.Controller
@@ -59,6 +61,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalTestApi::class)
 class ManualModeTest {
@@ -641,6 +644,30 @@ class ManualModeTest {
                 runOnIdle { assertEquals(beforeReset, jogging.pulses.size) }
             }
         }
+
+    @Test
+    fun `Manual shows confirmed axes without another status report`() = runAtScreenshotSizes(capture = false) { _ ->
+        ControllerFixture().use { fixture ->
+            fixture.connect()
+            fixture.transport.autoStatus = false
+            val stack = ScreenStack(ManualMode(fixture.controller))
+            setContent { ScreenStackHost(stack) }
+            onNodeWithText("No confirmed axes").assertIsDisplayed()
+
+            val sequence = fixture.owner.state.value.reportSequence
+            val axes = "[AXS:3:XYZ]"
+            runBlocking {
+                fixture.transport.emit("$axes\n")
+                withTimeout(5.seconds) { fixture.owner.state.first { it.lastMessage == axes } }
+            }
+
+            onNodeWithTag("manual-axis-X").assertIsSelected()
+            onNodeWithTag("manual-axis-Y").assertIsDisplayed()
+            onNodeWithTag("manual-axis-Z").assertIsDisplayed()
+            onNodeWithText("No confirmed axes").assertDoesNotExist()
+            assertEquals(sequence, fixture.owner.state.value.reportSequence)
+        }
+    }
 
     @Test
     fun `A replacement session exposes only its own confirmed axes`() = runAtScreenshotSizes(capture = false) { _ ->

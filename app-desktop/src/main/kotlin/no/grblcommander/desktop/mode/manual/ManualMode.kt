@@ -74,7 +74,6 @@ import no.grblcommander.desktop.ui.layout.standardKeyGapRatio
 import no.grblcommander.desktop.ui.navigation.BottomSoftKeySlot
 import no.grblcommander.desktop.ui.navigation.LocalScreenActive
 import no.grblcommander.desktop.ui.navigation.Screen
-import no.grblcommander.desktop.ui.rememberCurrentTime
 import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import kotlin.math.abs
@@ -299,8 +298,6 @@ internal class ManualMode(
                 }
             }
         }
-        // Firmware metadata can arrive independently of a state update.
-        rememberCurrentTime()
         val reportedAxes = controller.firmwareInfo.reportedAxes
         // Routine status reports can arrive before Compose collects them. Only a change
         // of session, connection or command epoch invalidates the axis metadata here.
