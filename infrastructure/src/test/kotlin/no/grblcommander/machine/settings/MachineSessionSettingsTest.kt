@@ -56,12 +56,50 @@ class MachineSessionSettingsTest {
         assertTrue(transport.writes.tryReceive().isFailure)
     }
 
+    @Test fun descriptionsMergeByReportedIdAndPreserveTheCommandReply() = scenario { session, transport ->
+        val rate = session.machineSettings[110]
+        val query = async { session.executeLine("\$SED=110") }
+        assertEquals("\$SED=110\n", transport.writes.receive())
+        val report = "[SETTINGDESCR:110|Maximum rate [X] | rapid\\n\\nNOTE: reboot]"
+        transport.emit("$report\r\n<Idle|MPos:1,2,3>\n[SETTINGDESCR:120|Acceleration]\nok\n")
+        val reply = query.await()
+        assertTrue(reply.accepted)
+        assertEquals(listOf(report, "[SETTINGDESCR:120|Acceleration]"), reply.responseLines)
+        assertEquals(MachineSetting(110, description = "Maximum rate [X] | rapid\n\nNOTE: reboot"), rate.value)
+        assertEquals("Acceleration", session.machineSettings[120].value.description)
+
+        transport.emit("[SETTING:110|10|Rate|mm/min|6|0.000|||0|0]\n$110=5000\n")
+        val before = rate.first { it.value == "5000" }
+        assertEquals("Rate", before.name)
+        assertEquals("Maximum rate [X] | rapid\n\nNOTE: reboot", before.description)
+        transport.emit("[SETTINGDESCR:110|Updated] text]\n")
+        assertEquals(before.copy(description = "Updated] text"), rate.first { it.description == "Updated] text" })
+        assertTrue(transport.writes.tryReceive().isFailure)
+    }
+
+    @Test fun missingAndMalformedDescriptionsLeaveObservationsIntactUntilExplicitlyCleared() = scenario { session, transport ->
+        transport.emit("$0=10\n[SETTINGDESCR:0|Pulse length]\n")
+        val setting = session.machineSettings[0]
+        val before = setting.first { it.description != null }
+        val query = async { session.executeLine("\$SED=0") }
+        assertEquals("\$SED=0\n", transport.writes.receive())
+        transport.emit("[SETTINGDESCR:0]\n[SETTINGDESCR:0|truncated\n[SETTINGDESCR:|x]\n")
+        transport.emit("[SETTINGDESCR:-1|x]\n[SETTINGDESCR:2147483648|x]\n[SETTINGDESCR:+0|x]\nok\n")
+        assertTrue(query.await().accepted)
+        assertEquals(mapOf(0 to before), session.machineSettings.snapshot())
+        transport.emit("[SETTINGDESCR:0|]\n")
+        assertEquals(MachineSetting(0, "10"), setting.first { it.description == null })
+        assertTrue(transport.writes.tryReceive().isFailure)
+    }
+
     @Test fun observationsSurviveResetButStayWithTheirConnection() = scenario { session, transport ->
+        transport.emit("[SETTINGDESCR:300|Machine name]\n")
         transport.emit("$300= My CNC=a \r\n")
         session.state.first { it.lastMessage == "$300= My CNC=a " }
         assertIs<RealtimeOutcome.Success>(session.reset())
         val name = session.machineSettings[300]
         val saved = session.machineSettings.snapshot()
+        assertEquals("Machine name", name.value.description)
         assertEquals(" My CNC=a ", saved[300]?.value)
         session.close()
         session.awaitClosed()
@@ -77,6 +115,7 @@ class MachineSessionSettingsTest {
             assertEquals(MachineSetting(300), nextName.value)
             nextTransport.emit("$300=Other CNC\n")
             nextName.first { it.value == "Other CNC" }
+            assertEquals(MachineSetting(300, "Other CNC"), nextName.value)
             assertEquals(MachineSetting(300), name.value)
         } finally {
             replacement.close()

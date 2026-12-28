@@ -36,6 +36,7 @@ internal class MutableMachineSettings : MachineSettings {
         val setting = when {
             line.startsWith('$') -> parseValue(line)
             line.startsWith("[SETTING:") && line.endsWith(']') -> parseMetadata(line)
+            line.startsWith("[SETTINGDESCR:") && line.endsWith(']') -> parseDescription(line)
             else -> null
         } ?: return
         reported[setting.id] = setting
@@ -48,6 +49,14 @@ internal class MutableMachineSettings : MachineSettings {
         val id = line.substring(1, separator).unsignedInt() ?: return null
         val value = line.substring(separator + 1)
         return reported[id]?.copy(value = value) ?: MachineSetting(id, value)
+    }
+
+    private fun parseDescription(line: String): MachineSetting? {
+        val fields = line.substringAfter(':').dropLast(1).split('|', limit = 2)
+        if (fields.size != 2) return null
+        val id = fields[0].unsignedInt() ?: return null
+        val text = fields[1].replace("\\n", "\n")
+        return (reported[id] ?: MachineSetting(id)).copy(description = text.ifEmpty { null })
     }
 
     private fun parseMetadata(line: String): MachineSetting? {

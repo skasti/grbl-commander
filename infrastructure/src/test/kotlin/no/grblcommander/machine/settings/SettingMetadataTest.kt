@@ -59,7 +59,7 @@ class SettingMetadataTest {
             report.dropLast(1), "[SETTING:110|1|Truncated]", report.replace("110", "-1"),
             report.replace("110", "2147483648"), report.replace("|10|", "|x|"),
             report.replace("|6|", "|+5|"), report.replace("|1|0]", "|2|0]"),
-            report.replace("|1|0]", "|0|true]"), report.replace("SETTING:", "SETTINGDESCR:"),
+            report.replace("|1|0]", "|0|true]"), report.replace("SETTING:", "UNKNOWN:"),
         ).forEach(settings::accept)
         assertEquals(before, settings.snapshot())
     }
