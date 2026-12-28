@@ -581,10 +581,16 @@ illustrate plugin names with and without spaces.
 
 ## Machine setting values
 
-`machine.settings.MachineSettings` is an immutable snapshot of observations
-keyed by numeric setting ID. Use `settings[110]` to look up a `MachineSetting`,
-`110 in settings` to check presence, or iterate over the observed entries.
-`MachineSettings.Empty` has no observations. A missing ID returns null.
+`MachineSettings` exposes a stable, read-only `StateFlow<MachineSetting>`
+per numeric ID. Collect `settings[110]` for changes or read its current
+`MachineSetting` through `settings[110].value`. Before the first report,
+the flow holds the requested ID with unknown fields. Equal reports and
+updates to other IDs do not trigger a new emission. A slow collector
+can skip intermediate values.
+
+`settings.snapshot()` returns an immutable map of reported settings.
+Looking up an ID does not mark it as reported. Clearing the observations
+returns existing flows to unknown and empties subsequent snapshots.
 
 The value parser accepts a single `$<id>=<value>` line from a settings list
 (`$$` or `$+`) or an individual read. The ID consists of ASCII digits and
