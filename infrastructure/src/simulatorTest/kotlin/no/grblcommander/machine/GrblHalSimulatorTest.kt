@@ -34,6 +34,7 @@ import no.grblcommander.machine.session.JogRequest
 import no.grblcommander.machine.session.MachineSnapshot.Connection
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.machine.settings.SettingDataType
 import no.grblcommander.machine.transport.tcp.TcpTransport
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
@@ -84,6 +85,14 @@ class GrblHalSimulatorTest {
                 assertTrue(settings.accepted)
                 val rate = settings.responseLines.single { it.startsWith("$110=") }.substringAfter('=')
                 assertEquals(rate, rateFlow.value.value)
+                val enumeration = connected.executeLine("\$ES")
+                assertTrue(enumeration.accepted)
+                assertTrue(enumeration.responseLines.any { it.startsWith("[SETTING:110|") })
+                val observed = rateFlow.value
+                assertEquals(rate, observed.value)
+                assertEquals("X-axis maximum rate", observed.name)
+                assertEquals("mm/min", observed.metadata?.unit)
+                assertEquals(SettingDataType.DECIMAL, observed.metadata?.dataType)
                 val rejected = connected.executeLine("G999")
                 assertFalse(rejected.accepted)
                 assertEquals(20, rejected.errorCode)

@@ -33,9 +33,39 @@ internal class MutableMachineSettings : MachineSettings {
 
     @Synchronized
     fun accept(line: String) {
-        val setting = parseSetting(line) ?: return
+        val setting = when {
+            line.startsWith('$') -> parseValue(line)
+            line.startsWith("[SETTING:") && line.endsWith(']') -> parseMetadata(line)
+            else -> null
+        } ?: return
         reported[setting.id] = setting
         observations[setting.id]?.state?.value = setting
+    }
+
+    private fun parseValue(line: String): MachineSetting? {
+        val separator = line.indexOf('=')
+        if (separator < 2) return null
+        val id = line.substring(1, separator).unsignedInt() ?: return null
+        val value = line.substring(separator + 1)
+        return reported[id]?.copy(value = value) ?: MachineSetting(id, value)
+    }
+
+    private fun parseMetadata(line: String): MachineSetting? {
+        val fields = line.substringAfter(':').dropLast(1).split('|', limit = 11)
+        if (fields.size < 8) return null
+        val id = fields[0].unsignedInt() ?: return null
+        fun field(index: Int) = fields.getOrNull(index)?.ifEmpty { null }
+        val metadata = SettingMetadata(
+            groupId = field(1)?.let { it.unsignedInt() ?: return null },
+            unit = field(3),
+            dataTypeCode = field(4)?.let { it.unsignedInt() ?: return null },
+            format = field(5),
+            minValue = field(6),
+            maxValue = field(7),
+            rebootRequired = field(8)?.let { it.flag() ?: return null },
+            allowNull = field(9)?.let { it.flag() ?: return null },
+        )
+        return (reported[id] ?: MachineSetting(id)).copy(name = field(2), metadata = metadata)
     }
 
     @Synchronized
@@ -48,13 +78,10 @@ internal class MutableMachineSettings : MachineSettings {
     }
 }
 
-private fun parseSetting(line: String): MachineSetting? {
-    if (!line.startsWith('$')) return null
-    val separator = line.indexOf('=')
-    if (separator < 2) return null
+private fun String.unsignedInt(): Int? = if (all { it in '0'..'9' }) toIntOrNull() else null
 
-    val key = line.substring(1, separator)
-    if (!key.all { it in '0'..'9' }) return null
-    val id = key.toIntOrNull() ?: return null
-    return MachineSetting(id, line.substring(separator + 1))
+private fun String.flag(): Boolean? = when (this) {
+    "0" -> false
+    "1" -> true
+    else -> null
 }
