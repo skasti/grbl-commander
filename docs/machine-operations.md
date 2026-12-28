@@ -78,8 +78,8 @@ observed reset or a disconnect can still retire the pending moves directly.
 
 ### Session access
 
-`jogging.enabled` is true exactly when the reported state is Idle, Jog or
-Tool. This matches the jog states in [upstream grblHAL](https://github.com/grblHAL/core/blob/bf39ad2/system.c#L242)
+`jogging.enabled` is true when connected and the reported state is Idle, Jog
+or Tool. These states match [upstream grblHAL](https://github.com/grblHAL/core/blob/bf39ad2/system.c#L242)
 and the [FlexiHAL fork](https://github.com/skasti/grblHal-core/blob/e22aa46/system.c#L180).
 Steps and pulses use this flag. Jog Cancel is independent of it.
 
@@ -147,6 +147,9 @@ is awaiting a line reply could advance the epoch and invalidate its own
 Jog Cancel. The handler discards queued steps and stops renewal without
 waiting for confirmation. Both paths allow one second for confirmation to
 accommodate deceleration and status polling.
+The handler drops input and ignores repeat cancels while awaiting confirmation.
+Recovery requires Idle or Tool and synchronized command correlation. An
+unconfirmed cancel also requires a status report after the attempt finishes.
 Use Jog Cancel only for jogging because firmware can
 [discard unread input](research/manual-jog-cancellation.md#firmware-evidence).
 
