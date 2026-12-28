@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.ControllerStatus
+import no.grblcommander.machine.settings.MachineSettings
 import no.grblcommander.machine.transport.TransportLease
 
 /** Application integration boundary, owned above the UI mode/screen lifetime. */
@@ -16,6 +17,8 @@ interface MachineSession : Closeable {
 
     /** Current snapshot of observed firmware information. Reading it does not issue commands. */
     val firmwareInfo: FirmwareInfo
+    /** Stable live settings for this connection. Lookups and collection never issue commands. */
+    val machineSettings: MachineSettings
     /** Passive, bounded, non-blocking multicast. Replays a bounded recent buffer. */
     val communication: Flow<CommunicationEvent>
     /** Snapshot of the bounded recent replay tail, including events not yet handled by a collector. */
@@ -101,4 +104,3 @@ interface MachineSession : Closeable {
     /** Close is idempotent; wait for owned coroutines after closing when disposing a service. */
     suspend fun awaitClosed()
 }
-

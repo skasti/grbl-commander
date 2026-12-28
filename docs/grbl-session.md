@@ -602,7 +602,23 @@ Value reports supply neither `MachineSetting.name` nor `MachineSetting.descripti
 
 Each valid report replaces the value for its ID. Malformed records and
 unrelated lines leave observations intact. Updates and clearing the
-collection leave earlier snapshots unchanged. Session integration is pending.
+collection leave earlier snapshots unchanged.
+
+`MachineSession.machineSettings` is stable for the lifetime of a session.
+Reading, collecting and taking snapshots perform no I/O. On termination,
+existing flows return to unknown. A replacement session has independent
+flows, so collectors of the old session cannot see the new machine's values.
+The session observes incoming information lines as they arrive, including
+Terminal replies and unsolicited reports. A report remains part of the
+normal command response. Interleaved status reports and the final `ok` or
+`error` retain their usual roles. A partial or rejected query keeps any
+values already observed and leaves unreported IDs unchanged.
+
+An outgoing assignment and its acknowledgment do not establish the stored
+value. Use an ordinary setting read to refresh it. Observations survive
+soft reset and startup banners on the same connection. They represent the
+last reported values and can be stale. Session termination clears the
+collection, and each replacement session starts empty.
 
 ## Controller compatibility requirements
 

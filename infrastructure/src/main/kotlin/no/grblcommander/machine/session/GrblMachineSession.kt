@@ -10,6 +10,8 @@ import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.firmware.MutableFirmwareInfo
 import no.grblcommander.machine.protocol.*
 import no.grblcommander.machine.session.MachineSnapshot.Connection
+import no.grblcommander.machine.settings.MachineSettings
+import no.grblcommander.machine.settings.MutableMachineSettings
 import no.grblcommander.machine.transport.ExclusiveTransportLease
 import no.grblcommander.machine.transport.MachineTransport
 import no.grblcommander.machine.transport.TransportLease
@@ -66,6 +68,8 @@ class GrblMachineSession(
     override val state = mutableState.asStateFlow()
     private val currentFirmwareInfo = MutableFirmwareInfo()
     override val firmwareInfo: FirmwareInfo get() = synchronized(gate) { currentFirmwareInfo.snapshot() }
+    private val currentMachineSettings = MutableMachineSettings()
+    override val machineSettings: MachineSettings = currentMachineSettings
     private val traffic = CommunicationEvents(communicationBufferCapacity)
     override val communication = traffic.events
     override val recentCommunication: List<CommunicationEvent> get() = traffic.recent
@@ -698,6 +702,7 @@ class GrblMachineSession(
     private fun handleInformationMessage(line: String) {
         val awaitingAxes = currentFirmwareInfo.axes.isEmpty()
         currentFirmwareInfo.accept(line)
+        currentMachineSettings.accept(line)
         val axes = currentFirmwareInfo.axes
         if (awaitingAxes && axes.isNotEmpty()) {
             val previous = state.value
@@ -945,6 +950,7 @@ class GrblMachineSession(
             if (terminal()) return
             try { transport.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             currentFirmwareInfo.clear()
+            currentMachineSettings.clear()
             mutableState.value = state.value.copy(
                 wco = WorkCoordinateOffsets(),
                 parserState = GCodeParserState(),
@@ -967,4 +973,3 @@ class GrblMachineSession(
     override fun close() { terminate(IOException("Session closed"), Connection.CLOSED) }
     override suspend fun awaitClosed() { owner.join() }
 }
-

@@ -13,6 +13,7 @@ import no.grblcommander.machine.firmware.FirmwareInfo
 import no.grblcommander.machine.protocol.Axis
 import no.grblcommander.machine.protocol.ControllerStatus
 import no.grblcommander.machine.session.*
+import no.grblcommander.machine.settings.MachineSettings
 import java.time.Instant
 import kotlin.test.*
 import kotlin.time.Duration
@@ -24,6 +25,7 @@ class JogHandlerTest {
     private class Session : MachineSession {
         override val state = MutableStateFlow(MachineSnapshot())
         override val firmwareInfo = FirmwareInfo.Report("grblHAL", null, emptySet(), null, listOf("X", "Y"))
+        override val machineSettings = MachineSettings.Empty
         override val droppedCommunicationEvents = MutableStateFlow(0L)
         override val communication = emptyFlow<CommunicationEvent>()
         override val recentCommunication = emptyList<CommunicationEvent>()
