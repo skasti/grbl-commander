@@ -72,6 +72,9 @@ internal class DefaultJogHandler(
         get() = synchronized(gate) {
             sessionFlow.value?.state?.value?.connection == MachineSnapshot.Connection.CONNECTED
         }
+    private val sessionEpoch get() = synchronized(gate) {
+        sessionFlow.value?.normalCommandEpoch ?: -1L
+    }
 
     init {
         scope.launch {
@@ -135,7 +138,7 @@ internal class DefaultJogHandler(
             val request = request(length, axis, feedRate)
             if (continuous) {
                 stopInput()
-                startContinuous(request, session.normalCommandEpoch)
+                startContinuous(request, sessionEpoch)
             } else {
                 val source = selectSeries(request, fromPulse = false) ?: return
                 enqueue(source, origin.elapsedNow())
@@ -144,7 +147,7 @@ internal class DefaultJogHandler(
     }
 
     private fun selectSeries(request: JogRequest, fromPulse: Boolean): StepSeries? {
-        val epoch = session.normalCommandEpoch
+        val epoch = sessionEpoch
         val current = series?.takeIf { it.epoch == epoch }
         if (current?.request == request && current.fromPulse == fromPulse) return current
         if (fromPulse && timeout != null && current != null) {
@@ -198,7 +201,7 @@ internal class DefaultJogHandler(
                 if (series !== source || timeout != null || origin.elapsedNow() - arrival >= maxStepAge) {
                     return@synchronized null
                 }
-                if (!enabled || session.normalCommandEpoch != source.epoch) {
+                if (!enabled || sessionEpoch != source.epoch) {
                     stopInput()
                     return@synchronized null
                 }
@@ -227,7 +230,7 @@ internal class DefaultJogHandler(
         while (true) {
             val remaining = synchronized(gate) {
                 if (!isActive || series !== source) return@launch
-                if (session.normalCommandEpoch != source.epoch) {
+                if (sessionEpoch != source.epoch) {
                     stopInput()
                     return@launch
                 }
@@ -310,7 +313,7 @@ internal class DefaultJogHandler(
                     return@launch
                 }
                 delay(segmentDuration)
-            } while (enabled && session.normalCommandEpoch == epoch)
+            } while (enabled && sessionEpoch == epoch)
         }
     }
 
@@ -329,7 +332,7 @@ internal class DefaultJogHandler(
             state = State.CANCELLING
             // Admit the cancel before stopping jobs that can retire its epoch.
             motion.async(start = CoroutineStart.UNDISPATCHED) {
-                cancelMoves(epoch ?: session.normalCommandEpoch, publishFailure)
+                cancelMoves(epoch ?: sessionEpoch, publishFailure)
             }.also { stopMoves() }
         }.await()
     }
