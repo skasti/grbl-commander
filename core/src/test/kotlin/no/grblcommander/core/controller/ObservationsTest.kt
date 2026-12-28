@@ -27,6 +27,7 @@ import no.grblcommander.machine.session.MachineSession
 import no.grblcommander.machine.session.MachineSnapshot
 import no.grblcommander.machine.session.RealtimeCommand
 import no.grblcommander.machine.session.RealtimeOutcome
+import no.grblcommander.machine.settings.MachineSettings
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObservationsTest {
@@ -180,6 +181,7 @@ class ObservationsTest {
     private class Session : MachineSession {
         override val state = MutableStateFlow(MachineSnapshot())
         override val firmwareInfo = FirmwareInfo.NotQueried
+        override val machineSettings = MachineSettings.Empty
         override val droppedCommunicationEvents = MutableStateFlow(0L)
         private val events = MutableSharedFlow<CommunicationEvent>(replay = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         override val communication = events

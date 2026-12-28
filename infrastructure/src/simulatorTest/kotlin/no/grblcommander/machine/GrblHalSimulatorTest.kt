@@ -78,6 +78,10 @@ class GrblHalSimulatorTest {
                 assertEquals(3, status.machinePosition.size)
                 assertNotNull(connected.state.value.reportedAt)
                 if (status.isAlarm) assertTrue(connected.executeLine("\$X").accepted)
+                val settings = connected.executeLine("$$")
+                assertTrue(settings.accepted)
+                val rate = settings.responseLines.single { it.startsWith("$110=") }.substringAfter('=')
+                assertEquals(rate, connected.machineSettings[110]?.value)
                 val rejected = connected.executeLine("G999")
                 assertFalse(rejected.accepted)
                 assertEquals(20, rejected.errorCode)
@@ -89,6 +93,7 @@ class GrblHalSimulatorTest {
                 // Kill the actual peer and verify production EOF handling and observation health.
                 simulator.close()
                 connected.state.first { it.connection == Connection.FAILED }
+                assertEquals(0, connected.machineSettings.size)
                 assertNotNull(connected.state.value.status)
             }
         } catch (error: Throwable) {

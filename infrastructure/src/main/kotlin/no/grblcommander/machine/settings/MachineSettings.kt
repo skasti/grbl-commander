@@ -21,16 +21,20 @@ class MachineSettings internal constructor(settings: Map<Int, MachineSetting>) :
 
 internal class MutableMachineSettings {
     private val settings = mutableMapOf<Int, MachineSetting>()
+    private var cached: MachineSettings? = MachineSettings.Empty
 
     fun accept(line: String) {
         val setting = parseSetting(line) ?: return
-        settings[setting.id] = setting
+        if (settings.put(setting.id, setting) != setting) cached = null
     }
 
     fun snapshot(): MachineSettings =
-        if (settings.isEmpty()) MachineSettings.Empty else MachineSettings(settings)
+        cached ?: MachineSettings(settings).also { cached = it }
 
-    fun clear() = settings.clear()
+    fun clear() {
+        settings.clear()
+        cached = MachineSettings.Empty
+    }
 }
 
 private fun parseSetting(line: String): MachineSetting? {
