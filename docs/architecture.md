@@ -24,7 +24,7 @@ flowchart TD
 | --- | --- |
 | `:app-desktop` | `Main` wires startup and shutdown. `CommanderApp` shares one [Compose-aware controller](screen-stack.md#screen-owned-softkey-contract) across mode roots and shared UI. Screens own interaction, view state and drafts. |
 | `:core` | `core.connection` owns endpoint and draft models, persisted settings, validation and session construction. `core.commands` owns source-tagged commands, results and the bounded operation buffer. `core.controller` owns the application Controller, session lifetime, polling, traffic history and exclusive operation reservation. Each operation owns its execution policy. |
-| `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, and `machine.firmware` owns the build information model and tag parsing. `machine.transport` owns shared byte transport and exclusive transport views. Its `tcp` and `serial` subpackages own their I/O, and `serial` also owns discovery and configuration. `configuration` selects per-user paths and stores opaque text records. |
+| `:infrastructure` | `machine.session` owns session synchronization, `machine.protocol` owns GRBL framing, `machine.firmware` owns the build information model and tag parsing, and `machine.settings` owns setting observations and value parsing. `machine.transport` owns shared byte transport and exclusive transport views. Its `tcp` and `serial` subpackages own their I/O, and `serial` also owns discovery and configuration. `configuration` selects per-user paths and stores opaque text records. |
 
 Core re-exports the infrastructure API used in its public contracts.
 Presentation can read shared values such as `MachineSnapshot` and traffic

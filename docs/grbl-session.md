@@ -579,6 +579,25 @@ Their extended replies emit `NEWOPT` and invoke plugin report hooks. The
 and the [FS stream plugin at `5f269327`](https://github.com/grblHAL/Plugin_SD_card/blob/5f269327179404a2293a0a8d5e25998b9a68877e/fs_stream.c#L855)
 illustrate plugin names with and without spaces.
 
+## Machine setting values
+
+`machine.settings.MachineSettings` is an immutable snapshot of observations
+keyed by numeric setting ID. Use `settings[110]` to look up a `MachineSetting`,
+`110 in settings` to check presence, or iterate over the observed entries.
+`MachineSettings.Empty` has no observations. A missing ID returns null.
+
+The value parser accepts a single `$<id>=<value>` line from a settings list
+(`$$` or `$+`) or an individual read. The ID consists of ASCII digits and
+must fit a nonnegative Kotlin `Int`. Unknown IDs are accepted. The parser
+preserves everything after the first equals sign, including whitespace,
+further equals signs and numeric formatting. An empty string, `"0"` and
+`"N/A"` are distinct reported strings. A null field means unknown.
+Value reports supply neither `MachineSetting.name` nor `MachineSetting.description`.
+
+Each valid report replaces the value for its ID. Malformed records and
+unrelated lines leave observations intact. Updates and clearing the
+collection leave earlier snapshots unchanged. Session integration is pending.
+
 ## Controller compatibility requirements
 
 grblHAL is the primary target. Other GRBL-compatible firmware can use the
