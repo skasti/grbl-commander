@@ -97,3 +97,31 @@ Empty metadata fields are unknown. Extra trailing fields are ignored.
 Invalid framing, IDs, nonempty group or type codes outside the nonnegative
 decimal Int range, or invalid flags discard the record without changing
 observations. Human-readable and CSV listings are outside this parser.
+
+## Setting descriptions
+
+`$SED=<id>` requests help text for one setting. Extended build information
+advertises the command through `NEWOPT:SED` (`OptionKey.SettingDescriptions`).
+The session passively collects `[SETTINGDESCR:<id>|<text>]` information
+lines. Neither a lookup nor collection of a flow sends a request.
+
+The reported ID selects the flow, even for unsolicited records or when
+the value and metadata have yet to arrive. The first pipe separates the
+ID from the text. Only the final closing bracket is framing. Literal
+`\n` sequences become line feeds, including any paragraph break before
+the firmware's hard reset note. All other text is preserved. The original
+line remains intact in the command response.
+
+A valid record replaces only `MachineSetting.description`. An empty payload
+sets it to null. Malformed records and acknowledgments without a record
+leave observations unchanged. Both builds can acknowledge a request for
+a hidden or missing setting without sending a description.
+
+- grblHAL Core `23bf875` registers the [command](https://github.com/grblHAL/core/blob/23bf87570365a8daa33a735a98d42808a3266dbb/system.c#L978)
+  and advertises [SED](https://github.com/grblHAL/core/blob/23bf87570365a8daa33a735a98d42808a3266dbb/report.c#L1093).
+  See [response framing](https://github.com/grblHAL/core/blob/23bf87570365a8daa33a735a98d42808a3266dbb/report.c#L2097-L2120) and the
+  [escaped reset note](https://github.com/grblHAL/core/blob/23bf87570365a8daa33a735a98d42808a3266dbb/settings.h#L43).
+- FlexiHAL `e22aa46` can omit both the [command](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/system.c#L851-L853)
+  and [SED flag](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L1006-L1008) with `NO_SETTINGS_DESCRIPTIONS`.
+  See [response framing](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/report.c#L1922-L1948) and the
+  [escaped reset note](https://github.com/skasti/grblHal-core/blob/e22aa46c0839e2990cc822bd888d8df9fe0fb0a2/settings.h#L42).
