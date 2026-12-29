@@ -6,4 +6,5 @@ data class MachineSetting(
     val value: String? = null,
     val name: String? = null,
     val description: String? = null,
+    val metadata: SettingMetadata? = null,
 )
